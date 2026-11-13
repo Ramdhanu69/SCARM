@@ -1,0 +1,651 @@
+import { z } from 'zod';
+import { BlockSchema } from './blocks';
+import {
+  AbilityIdSchema,
+  AvatarStateSchema,
+  DirectorEventSchema,
+  EndingSchema,
+  MurphyCategorySchema,
+  PhaseSchema,
+  RoleSchema,
+  USERNAME_RE,
+} from './constants';
+
+// ---------------------------------------------------------------- settings (admin-overridable, persisted)
+
+const ability = <T extends z.ZodRawShape>(extra: T) =>
+  z.object({ uses: z.number().int().min(0).max(99), cooldownSeconds: z.number().min(0).max(3600), ...extra });
+
+export const SettingsSchema = z.object({
+  lobbyOpen: z.boolean(),
+  globalPaused: z.boolean(),
+  timerMinutes: z.number().min(1).max(600),
+  directorEnabled: z.boolean(),
+  directorIntensity: z.number().min(0.1).max(5),
+  leaderboardFrozen: z.boolean(),
+  adaptiveDifficulty: z.boolean(),
+  auxSwitchSeconds: z.number().min(0).max(600),
+  auxHiddenFraction: z.number().min(0).max(1),
+  auxAbilityCooldownMult: z.number().min(1).max(10),
+  scramWindowMs: z.number().int().min(500).max(600000),
+  scramWindowPerMissingMs: z.number().int().min(0).max(600000),
+  abilities: z.object({
+    hold_the_line: ability({ durationSeconds: z.number().min(1).max(3600) }),
+    forecast: ability({ horizonSeconds: z.number().min(1).max(3600) }),
+    field_repair: ability({ relief: z.number().min(0).max(100) }),
+    override: ability({ alarmPenalty: z.number().min(0).max(100) }),
+  }),
+});
+export type Settings = z.infer<typeof SettingsSchema>;
+
+export const SettingsPatchSchema = SettingsSchema.omit({ abilities: true })
+  .partial()
+  .extend({
+    abilities: z
+      .object({
+        hold_the_line: SettingsSchema.shape.abilities.shape.hold_the_line.partial(),
+        forecast: SettingsSchema.shape.abilities.shape.forecast.partial(),
+        field_repair: SettingsSchema.shape.abilities.shape.field_repair.partial(),
+        override: SettingsSchema.shape.abilities.shape.override.partial(),
+      })
+      .partial()
+      .optional(),
+  })
+  .strict();
+export type SettingsPatch = z.infer<typeof SettingsPatchSchema>;
+
+export const DEFAULT_SETTINGS: Settings = {
+  lobbyOpen: false,
+  globalPaused: false,
+  timerMinutes: 240,
+  directorEnabled: true,
+  directorIntensity: 1,
+  leaderboardFrozen: false,
+  adaptiveDifficulty: false,
+  auxSwitchSeconds: 20,
+  auxHiddenFraction: 0.4,
+  auxAbilityCooldownMult: 1.5,
+  scramWindowMs: 5000,
+  scramWindowPerMissingMs: 4000,
+  abilities: {
+    hold_the_line: { uses: 3, cooldownSeconds: 120, durationSeconds: 60 },
+    forecast: { uses: 5, cooldownSeconds: 180, horizonSeconds: 240 },
+    field_repair: { uses: 3, cooldownSeconds: 240, relief: 4 },
+    override: { uses: 3, cooldownSeconds: 240, alarmPenalty: 3 },
+  },
+};
+
+// ---------------------------------------------------------------- shared payload pieces
+
+const Ms = z.number();
+const Status = z.enum(['locked', 'open', 'solved']);
+
+export const ClockSchema = z.object({
+  serverNow: Ms,
+  endsAt: Ms,
+  paused: z.boolean(),
+  instability: z.number(),
+  driftPerMin: z.number(),
+  freezeUntil: Ms,
+});
+
+export const MurphyLineSchema = z.object({
+  id: z.string(),
+  category: MurphyCategorySchema,
+  text: z.string(),
+  avatarState: AvatarStateSchema,
+  typeSpeedHint: z.number(),
+  ts: Ms,
+  reveal: z.enum(['fake_alarm', 'bad_advice']).optional(),
+});
+export type MurphyLine = z.infer<typeof MurphyLineSchema>;
+
+const PuzzleNode = z.object({
+  id: z.string(),
+  isMeta: z.boolean(),
+  status: Status,
+  title: z.string().nullable(),
+  lockedUntil: Ms,
+  steps: z.array(z.object({ id: z.string(), prompt: z.string(), format: z.string(), solved: z.boolean() })),
+  hintsTaken: z.number().int(),
+});
+
+export const PlayerViewSchema = z.object({
+  rev: z.number().int(),
+  phase: PhaseSchema,
+  ending: EndingSchema.nullable(),
+  team: z.object({ key: z.string(), name: z.string() }),
+  you: z.object({
+    username: z.string(),
+    role: RoleSchema.nullable(),
+    console: RoleSchema.nullable(),
+    isAux: z.boolean(),
+    auxSwitchReadyAt: Ms,
+  }),
+  members: z.array(
+    z.object({
+      username: z.string(),
+      role: RoleSchema.nullable(),
+      console: RoleSchema.nullable(),
+      online: z.boolean(),
+      ready: z.boolean(),
+    }),
+  ),
+  lobby: z.object({
+    open: z.boolean(),
+    countdownEndsAt: Ms.nullable(),
+    minTeamSize: z.number().int(),
+    maxTeamSize: z.number().int(),
+  }),
+  clock: ClockSchema.nullable(),
+  zones: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      status: Status,
+      keyOwnerRole: RoleSchema,
+      puzzles: z.array(PuzzleNode),
+      meta: PuzzleNode,
+    }),
+  ),
+  consoleLocked: z.boolean(),
+  blocks: z.array(z.object({ puzzleId: z.string(), instanceId: z.string(), flooded: z.boolean(), blocks: z.array(BlockSchema) })),
+  inventory: z.array(
+    z.object({ kind: z.enum(['fragment', 'key']), zoneId: z.string(), puzzleId: z.string(), text: z.string() }),
+  ),
+  abilities: z.array(
+    z.object({
+      id: AbilityIdSchema,
+      role: RoleSchema,
+      usesLeft: z.number().int(),
+      cooldownUntil: Ms,
+      usable: z.boolean(),
+    }),
+  ),
+  effects: z.array(
+    z.object({
+      id: z.number().int(),
+      type: DirectorEventSchema,
+      endsAt: Ms,
+      targetRole: RoleSchema.nullable(),
+      targetPuzzleId: z.string().nullable(),
+    }),
+  ),
+  hints: z.object({
+    cooldownUntil: Ms,
+    pending: z.array(z.object({ puzzleId: z.string(), readyAt: Ms })),
+    delivered: z.array(
+      z.object({ puzzleId: z.string(), tier: z.number().int(), text: z.string(), revealedBad: z.boolean() }),
+    ),
+  }),
+  scram: z.object({
+    ready: z.boolean(),
+    requiredKeys: z.array(RoleSchema),
+    keysInserted: z.array(RoleSchema),
+    turned: z.array(RoleSchema),
+    windowEndsAt: Ms.nullable(),
+  }),
+  murphy: z.array(MurphyLineSchema),
+  alerts: z.object({
+    nearMeltdown: z.boolean(),
+    panic: z.boolean(),
+    flicker: z.boolean(),
+    paused: z.boolean(),
+  }),
+});
+export type PlayerView = z.infer<typeof PlayerViewSchema>;
+
+export const AckSchema = z.object({ ok: z.boolean(), error: z.string().optional(), serverNow: Ms.optional() });
+export type Ack = z.infer<typeof AckSchema>;
+
+export interface EventDef<T extends z.ZodTypeAny = z.ZodTypeAny> {
+  schema: T;
+  doc: string;
+  example: z.input<T>;
+}
+const def = <T extends z.ZodTypeAny>(schema: T, doc: string, example: z.input<T>): EventDef<T> => ({
+  schema,
+  doc,
+  example,
+});
+const Empty = z.object({});
+
+// ---------------------------------------------------------------- /play namespace
+
+/** Client -> server. Every event takes an ack callback that receives `Ack`. */
+export const PLAY_C2S = {
+  'lobby:claimRole': def(
+    z.object({ role: RoleSchema }),
+    'Claim a free role. Lobby, or mid-game for a member without a role.',
+    { role: 'ENGINEER' },
+  ),
+  'lobby:releaseRole': def(Empty, 'Release your role (lobby only). Also clears ready.', {}),
+  'lobby:ready': def(z.object({ ready: z.boolean() }), 'Set ready. Requires a role.', { ready: true }),
+  'aux:open': def(
+    z.object({ role: RoleSchema.nullable() }),
+    'Open the Aux Console of an unclaimed role, or null to return to your own console. Subject to the switch cooldown.',
+    { role: 'HACKER' },
+  ),
+  'puzzle:submit': def(
+    z.object({ puzzleId: z.string().max(32), stepId: z.string().max(32).optional(), answer: z.string().max(512) }),
+    'Submit an answer for the next unsolved step. The outcome arrives as `puzzle:result`.',
+    { puzzleId: 'z1p2', answer: 'R204, R117, R310' },
+  ),
+  'hint:request': def(
+    z.object({ puzzleId: z.string().max(32) }),
+    'Ask MOTHER for the next hint tier. Costs instability; the text appears in `room:view.hints` after the delay.',
+    { puzzleId: 'z1p2' },
+  ),
+  'ability:use': def(
+    z.object({ ability: AbilityIdSchema }),
+    'Use the ability of your current console. The outcome arrives as `ability:result`.',
+    { ability: 'hold_the_line' },
+  ),
+  'scram:insertKey': def(
+    z.object({ key: z.string().max(128) }),
+    'Final SCRAM: insert the key held by your current console role.',
+    { key: 'ROD-7Q4X-KILO' },
+  ),
+  'scram:turn': def(Empty, 'Final SCRAM: turn the key of your current console role.', {}),
+  ping: def(z.object({ t: z.number().optional() }), 'Latency probe. The ack carries `serverNow`.', { t: 1731500000000 }),
+} as const;
+export type PlayC2SEvent = keyof typeof PLAY_C2S;
+
+/** Server -> client. */
+export const PLAY_S2C = {
+  'session:ready': def(
+    z.object({
+      username: z.string(),
+      teamKey: z.string(),
+      teamName: z.string(),
+      serverNow: Ms,
+      protocolVersion: z.number().int(),
+    }),
+    'Sent once after a successful connection.',
+    { username: 'Asha', teamKey: 'team-01', teamName: 'Team 01', serverNow: 1731500000000, protocolVersion: 1 },
+  ),
+  'room:view': def(
+    PlayerViewSchema,
+    'Full per-player view. Sent on every state change; drop any view whose `rev` is lower than the last one applied.',
+    {
+      rev: 42,
+      phase: 'PLAYING',
+      ending: null,
+      team: { key: 'team-01', name: 'Team 01' },
+      you: { username: 'Asha', role: 'ENGINEER', console: 'ENGINEER', isAux: false, auxSwitchReadyAt: 0 },
+      members: [{ username: 'Asha', role: 'ENGINEER', console: 'ENGINEER', online: true, ready: true }],
+      lobby: { open: true, countdownEndsAt: null, minTeamSize: 2, maxTeamSize: 4 },
+      clock: {
+        serverNow: 1731500000000,
+        endsAt: 1731514400000,
+        paused: false,
+        instability: 23.4,
+        driftPerMin: 0.13,
+        freezeUntil: 0,
+      },
+      zones: [
+        {
+          id: 'Z2',
+          name: 'Turbine Hall',
+          status: 'open',
+          keyOwnerRole: 'HACKER',
+          puzzles: [
+            {
+              id: 'z1p1',
+              isMeta: false,
+              status: 'open',
+              title: 'Control Rods (Topological Sort)',
+              lockedUntil: 0,
+              steps: [{ id: 's1', prompt: 'Insertion order of rod IDs', format: 'ordered_list', solved: false }],
+              hintsTaken: 0,
+            },
+          ],
+          meta: { id: 'z1m', isMeta: true, status: 'locked', title: null, lockedUntil: 0, steps: [], hintsTaken: 0 },
+        },
+      ],
+      consoleLocked: false,
+      blocks: [
+        {
+          puzzleId: 'z1p1',
+          instanceId: 'a1b2c3d4e5',
+          flooded: false,
+          blocks: [
+            {
+              id: 'a1b2c3d4e5:e.graph',
+              kind: 'graph',
+              title: 'Rod interlock schematic',
+              tier: 'essential',
+              data: { directed: true, nodes: [{ id: 'D1' }, { id: 'D2' }], edges: [{ from: 'D1', to: 'D2' }] },
+            },
+          ],
+        },
+      ],
+      inventory: [{ kind: 'fragment', zoneId: 'Z2', puzzleId: 'z1p3', text: 'part 2 of 3: QXLT' }],
+      abilities: [{ id: 'field_repair', role: 'ENGINEER', usesLeft: 3, cooldownUntil: 0, usable: true }],
+      effects: [],
+      hints: { cooldownUntil: 0, pending: [], delivered: [] },
+      scram: { ready: false, requiredKeys: ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'], keysInserted: [], turned: [], windowEndsAt: null },
+      murphy: [],
+      alerts: { nearMeltdown: false, panic: false, flicker: false, paused: false },
+    },
+  ),
+  'clock:sync': def(
+    ClockSchema,
+    'Clock and gauge anchor. Sent on any change and every 5 s; animate locally in between. While paused, `endsAt - serverNow` is the frozen time remaining.',
+    { serverNow: 1731500000000, endsAt: 1731514400000, paused: false, instability: 23.4, driftPerMin: 0.13, freezeUntil: 0 },
+  ),
+  'lobby:countdown': def(
+    z.object({ endsAt: Ms.nullable() }),
+    'Start countdown began (`endsAt`) or was cancelled (`null`).',
+    { endsAt: 1731500005000 },
+  ),
+  'murphy:say': def(MurphyLineSchema, 'MURPHY speaks. A line always precedes a crisis.', {
+    id: 'pre_disaster_1',
+    category: 'pre_disaster',
+    text: '[PLACEHOLDER] pre_disaster line 1',
+    avatarState: 'talk',
+    typeSpeedHint: 30,
+    ts: 1731500000000,
+  }),
+  'director:telegraph': def(
+    z.object({ type: DirectorEventSchema, inMs: z.number() }),
+    'A crisis is about to hit in `inMs` (2-3 s).',
+    { type: 'pipe_burst', inMs: 2400 },
+  ),
+  'director:event': def(
+    z.object({
+      id: z.number().int(),
+      type: DirectorEventSchema,
+      state: z.enum(['start', 'end']),
+      endsAt: Ms,
+      targetRole: RoleSchema.nullable(),
+      targetPuzzleId: z.string().nullable(),
+      magnitude: z.number(),
+      reason: z.enum(['expired', 'repaired', 'overridden', 'instant']).optional(),
+    }),
+    'A Director effect started or ended.',
+    { id: 3, type: 'locked_console', state: 'start', endsAt: 1731500040000, targetRole: 'OPERATOR', targetPuzzleId: null, magnitude: 0 },
+  ),
+  'puzzle:result': def(
+    z.object({
+      puzzleId: z.string(),
+      stepId: z.string().nullable(),
+      ok: z.boolean(),
+      lockedUntil: Ms,
+      penalty: z.number(),
+      error: z.string().optional(),
+    }),
+    'Outcome of your `puzzle:submit` (sent to the submitter only).',
+    { puzzleId: 'z1p2', stepId: 's1', ok: false, lockedUntil: 0, penalty: 1.5 },
+  ),
+  'puzzle:solved': def(
+    z.object({ puzzleId: z.string(), title: z.string(), concept: z.string(), by: z.string(), isMeta: z.boolean() }),
+    'A puzzle was solved. Show "You just used: <concept>".',
+    { puzzleId: 'z1p2', title: 'Coolant Network (Max Flow)', concept: 'Max-flow / min-cut', by: 'Asha', isMeta: false },
+  ),
+  'zone:complete': def(
+    z.object({
+      zoneId: z.string(),
+      zoneIndex: z.number().int(),
+      name: z.string(),
+      keyOwnerRole: RoleSchema,
+      final: z.boolean(),
+    }),
+    'A zone meta was solved and its key delivered. `final` is true when the SCRAM sequence is now available.',
+    { zoneId: 'Z2', zoneIndex: 0, name: 'Turbine Hall', keyOwnerRole: 'HACKER', final: false },
+  ),
+  'ability:result': def(
+    z.object({
+      ability: AbilityIdSchema,
+      ok: z.boolean(),
+      error: z.string().optional(),
+      usesLeft: z.number().int(),
+      cooldownUntil: Ms,
+      forecast: z
+        .object({ quiet: z.boolean(), type: DirectorEventSchema.optional(), etaMs: z.number().optional() })
+        .optional(),
+      cancelled: DirectorEventSchema.optional(),
+    }),
+    'Outcome of your `ability:use` (sent to the user only; the team gets a `system:notice`).',
+    { ability: 'forecast', ok: true, usesLeft: 4, cooldownUntil: 1731500180000, forecast: { quiet: false, type: 'aftershock', etaMs: 95000 } },
+  ),
+  alarm: def(
+    z.object({ kind: z.enum(['override', 'core_critical']), by: z.string().nullable(), ts: Ms }),
+    'Team-wide alarm.',
+    { kind: 'override', by: 'Ravi', ts: 1731500000000 },
+  ),
+  'meltdown:begin': def(
+    z.object({ cause: z.enum(['MELTDOWN_TIMER', 'MELTDOWN_GAUGE', 'ADMIN_ABORT']) }),
+    'The game ended in failure. Play the explosion cutscene.',
+    { cause: 'MELTDOWN_GAUGE' },
+  ),
+  'victory:begin': def(
+    z.object({ timeRemainingMs: z.number(), instability: z.number() }),
+    'The four-key SCRAM succeeded.',
+    { timeRemainingMs: 1260000, instability: 71.2 },
+  ),
+  'system:notice': def(
+    z.object({ code: z.string(), level: z.enum(['info', 'warn']), message: z.string() }),
+    'Operator announcements and team notices (`announcement`, `ability_used`, `hint_ready`, `paused`, `resumed`, `time_adjusted`, `scram_missed`, `reset`).',
+    { code: 'announcement', level: 'info', message: 'Lunch is served in the lobby.' },
+  ),
+  kicked: def(
+    z.object({ reason: z.string() }),
+    'This socket is being closed (`logged_in_elsewhere`, `replaced`, `kicked_by_admin`, `removed`).',
+    { reason: 'logged_in_elsewhere' },
+  ),
+} as const;
+export type PlayS2CEvent = keyof typeof PLAY_S2C;
+
+// ---------------------------------------------------------------- /screen namespace
+
+export const GridTeamSchema = z.object({
+  teamName: z.string(),
+  status: z.enum(['lobby', 'countdown', 'playing', 'critical', 'paused', 'won', 'meltdown', 'aborted']),
+  instability: z.number(),
+  timeRemaining: z.number(),
+  zoneIndex: z.number().int(),
+  solvedCount: z.number().int(),
+  phase: PhaseSchema,
+  ending: EndingSchema.optional(),
+});
+
+export const LeaderboardSchema = z.object({
+  frozen: z.boolean(),
+  updatedAt: Ms,
+  rows: z.array(
+    z.object({
+      rank: z.number().int(),
+      teamName: z.string(),
+      ending: EndingSchema.nullable(),
+      solved: z.number().int(),
+      instability: z.number(),
+      timeRemainingMs: z.number(),
+    }),
+  ),
+});
+export type Leaderboard = z.infer<typeof LeaderboardSchema>;
+
+export const SCREEN_S2C = {
+  'grid:snapshot': def(
+    z.object({ serverNow: Ms, teams: z.array(GridTeamSchema) }),
+    'Every 1 s. One row per team; nothing puzzle-related.',
+    {
+      serverNow: 1731500000000,
+      teams: [{ teamName: 'Team 01', status: 'playing', instability: 23.4, timeRemaining: 14000000, zoneIndex: 0, solvedCount: 2, phase: 'PLAYING' }],
+    },
+  ),
+  'grid:event': def(
+    z.object({
+      type: z.enum(['meltdown', 'zone_clear', 'win', 'first_blood', 'near_meltdown']),
+      teamName: z.string(),
+      ts: Ms,
+    }),
+    'Notable moment for the big screen.',
+    { type: 'first_blood', teamName: 'Team 07', ts: 1731500000000 },
+  ),
+  leaderboard: def(LeaderboardSchema, 'Every 1 s. Stops changing while the leaderboard is frozen.', {
+    frozen: false,
+    updatedAt: 1731500000000,
+    rows: [{ rank: 1, teamName: 'Team 07', ending: null, solved: 5, instability: 31.0, timeRemainingMs: 9000000 }],
+  }),
+} as const;
+
+// ---------------------------------------------------------------- /admin namespace
+
+export const AdminStateSchema = z.object({
+  serverNow: Ms,
+  settings: SettingsSchema,
+  tick: z.object({ lastMs: z.number(), maxMs: z.number(), p95Ms: z.number() }),
+  teams: z.array(
+    z.object({
+      teamKey: z.string(),
+      teamName: z.string(),
+      hasPack: z.boolean(),
+      phase: PhaseSchema,
+      ending: EndingSchema.nullable(),
+      paused: z.boolean(),
+      instability: z.number(),
+      timeRemainingMs: z.number(),
+      zoneIndex: z.number().int(),
+      solved: z.number().int(),
+      members: z.array(
+        z.object({ username: z.string(), role: RoleSchema.nullable(), online: z.boolean(), ready: z.boolean() }),
+      ),
+    }),
+  ),
+});
+export type AdminState = z.infer<typeof AdminStateSchema>;
+
+export const ADMIN_S2C = {
+  'admin:state': def(AdminStateSchema, 'Every 1 s: settings, tick timings and every team with members.', {
+    serverNow: 1731500000000,
+    settings: DEFAULT_SETTINGS,
+    tick: { lastMs: 0.4, maxMs: 3.1, p95Ms: 0.9 },
+    teams: [],
+  }),
+} as const;
+
+// ---------------------------------------------------------------- REST
+
+export interface RestDef {
+  method: 'GET' | 'POST' | 'PUT';
+  path: string;
+  auth: 'none' | 'jwt' | 'admin' | 'jwt_or_admin';
+  doc: string;
+  body?: z.ZodTypeAny;
+  response?: z.ZodTypeAny;
+  example?: unknown;
+}
+
+const Ok = z.object({ ok: z.literal(true) });
+const email = z.string().trim().toLowerCase().email().max(254);
+
+export const LoginBody = z.object({
+  email,
+  password: z.string().min(1).max(128),
+  username: z.string().trim().regex(USERNAME_RE),
+});
+export const ImportBody = z.object({ csv: z.string().max(90000), reset: z.boolean().optional() });
+export const ImportResult = z.object({
+  created: z.number().int(),
+  updated: z.number().int(),
+  unchanged: z.number().int(),
+  errors: z.array(z.object({ row: z.number().int(), error: z.string() })),
+});
+
+export const REST: RestDef[] = [
+  {
+    method: 'POST',
+    path: '/api/login',
+    auth: 'none',
+    doc: 'Team login. Everyone on a team uses the leader email and password with their own username. Returns the session token for `Authorization: Bearer` and the `/play` socket `auth.token`. Logging in with a connected username takes that session over.',
+    body: LoginBody,
+    response: z.object({ token: z.string(), teamKey: z.string(), teamName: z.string(), username: z.string() }),
+    example: { email: 'lead@college.edu', password: 'amber-comet-42', username: 'Asha' },
+  },
+  {
+    method: 'GET',
+    path: '/api/me',
+    auth: 'jwt',
+    doc: 'Who this token is.',
+    response: z.object({
+      teamKey: z.string(),
+      teamName: z.string(),
+      username: z.string(),
+      role: RoleSchema.nullable(),
+      phase: PhaseSchema,
+    }),
+  },
+  {
+    method: 'GET',
+    path: '/api/files/:instanceId/:name',
+    auth: 'jwt',
+    doc: 'Download a puzzle data file. Allowed only for a file of an unlocked puzzle that belongs to your current console role. `instanceId` and `name` come from the puzzle blocks (`file_link`).',
+  },
+  { method: 'GET', path: '/api/leaderboard', auth: 'none', doc: 'Public leaderboard (frozen copy while frozen).', response: LeaderboardSchema },
+  {
+    method: 'GET',
+    path: '/api/blackbox/:teamKey',
+    auth: 'jwt_or_admin',
+    doc: 'Black Box report of an ENDED game (the team itself or admin). 409 while the game is still running.',
+  },
+  {
+    method: 'GET',
+    path: '/api/join-info',
+    auth: 'none',
+    doc: 'LAN URLs for the QR code.',
+    response: z.object({ port: z.number().int(), urls: z.array(z.string()) }),
+  },
+  {
+    method: 'GET',
+    path: '/api/health',
+    auth: 'none',
+    doc: 'Liveness and scheduler timings.',
+    response: z.object({ ok: z.boolean(), uptimeSec: z.number(), rooms: z.number().int(), tick: AdminStateSchema.shape.tick }),
+  },
+  { method: 'GET', path: '/api/admin/state', auth: 'admin', doc: 'Same payload as the `/admin` socket stream.', response: AdminStateSchema },
+  { method: 'POST', path: '/api/admin/gate', auth: 'admin', doc: 'Open or close the lobby gate.', body: z.object({ open: z.boolean() }), response: Ok },
+  {
+    method: 'POST',
+    path: '/api/admin/pause',
+    auth: 'admin',
+    doc: 'Pause or resume all rooms, or one team when `team` is given.',
+    body: z.object({ paused: z.boolean(), team: z.string().optional() }),
+    response: Ok,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/teams/:teamKey/time',
+    auth: 'admin',
+    doc: 'Add (or with a negative value remove) minutes for one team.',
+    body: z.object({ minutes: z.number().min(-600).max(600) }),
+    response: Ok,
+  },
+  { method: 'POST', path: '/api/admin/teams/:teamKey/force-start', auth: 'admin', doc: 'Start a team now, skipping the ready check.', response: Ok },
+  { method: 'POST', path: '/api/admin/teams/:teamKey/reset', auth: 'admin', doc: 'Reset a team to LOBBY (members stay, progress is wiped).', response: Ok },
+  { method: 'POST', path: '/api/admin/teams/:teamKey/force-end', auth: 'admin', doc: 'End a running game as ADMIN_ABORT.', response: Ok },
+  {
+    method: 'POST',
+    path: '/api/admin/teams/:teamKey/kick',
+    auth: 'admin',
+    doc: 'Remove a player from a team.',
+    body: z.object({ username: z.string() }),
+    response: Ok,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/director',
+    auth: 'admin',
+    doc: 'Turn the Director on/off and set the intensity multiplier (event frequency, not budget).',
+    body: z.object({ enabled: z.boolean().optional(), intensity: z.number().min(0.1).max(5).optional() }),
+    response: Ok,
+  },
+  { method: 'POST', path: '/api/admin/announce', auth: 'admin', doc: 'Send a `system:notice` to every room.', body: z.object({ message: z.string().min(1).max(500) }), response: Ok },
+  { method: 'GET', path: '/api/admin/settings', auth: 'admin', doc: 'Read all settings.', response: SettingsSchema },
+  { method: 'PUT', path: '/api/admin/settings', auth: 'admin', doc: 'Patch settings (persisted).', body: SettingsPatchSchema, response: SettingsSchema },
+  { method: 'POST', path: '/api/admin/import-teams', auth: 'admin', doc: 'Import teams from CSV text (same rules as `npm run import-teams`).', body: ImportBody, response: ImportResult },
+  { method: 'POST', path: '/api/admin/dialogue/reload', auth: 'admin', doc: 'Hot-reload data/dialogue/murphy.json.', response: z.object({ ok: z.literal(true), lines: z.number().int() }) },
+  { method: 'POST', path: '/api/admin/backup', auth: 'admin', doc: 'VACUUM INTO data/backups/.', response: z.object({ ok: z.literal(true), file: z.string() }) },
+  { method: 'GET', path: '/api/admin/report', auth: 'admin', doc: 'Standings and final stats for every team. `?format=csv` for CSV.' },
+];

@@ -1,0 +1,142 @@
+{
+  "pre_disaster": [
+    {
+      "id": "pre_disaster_1",
+      "text": "[PLACEHOLDER] pre_disaster line 1 for {team}"
+    },
+    {
+      "id": "pre_disaster_2",
+      "text": "[PLACEHOLDER] pre_disaster line 2"
+    },
+    {
+      "id": "pre_disaster_3",
+      "text": "[PLACEHOLDER] pre_disaster line 3"
+    }
+  ],
+  "post_mistake": [
+    {
+      "id": "post_mistake_1",
+      "text": "[PLACEHOLDER] post_mistake line 1 for {username} on {puzzle}"
+    },
+    {
+      "id": "post_mistake_2",
+      "text": "[PLACEHOLDER] post_mistake line 2"
+    },
+    {
+      "id": "post_mistake_3",
+      "text": "[PLACEHOLDER] post_mistake line 3"
+    }
+  ],
+  "mistake_then_crisis": [
+    {
+      "id": "mistake_then_crisis_1",
+      "text": "[PLACEHOLDER] mistake_then_crisis line 1"
+    },
+    {
+      "id": "mistake_then_crisis_2",
+      "text": "[PLACEHOLDER] mistake_then_crisis line 2"
+    },
+    {
+      "id": "mistake_then_crisis_3",
+      "text": "[PLACEHOLDER] mistake_then_crisis line 3"
+    }
+  ],
+  "fourth_wall": [
+    {
+      "id": "fourth_wall_1",
+      "text": "[PLACEHOLDER] fourth_wall line 1"
+    },
+    {
+      "id": "fourth_wall_2",
+      "text": "[PLACEHOLDER] fourth_wall line 2"
+    },
+    {
+      "id": "fourth_wall_3",
+      "text": "[PLACEHOLDER] fourth_wall line 3"
+    },
+    {
+      "id": "reveal_fake_alarm_1",
+      "text": "[PLACEHOLDER] reveal fake_alarm line 1",
+      "tags": [
+        "reveal_fake_alarm"
+      ]
+    },
+    {
+      "id": "reveal_bad_advice_1",
+      "text": "[PLACEHOLDER] reveal bad_advice line 1",
+      "tags": [
+        "reveal_bad_advice"
+      ]
+    }
+  ],
+  "stalling": [
+    {
+      "id": "stalling_1",
+      "text": "[PLACEHOLDER] stalling line 1, {time} left"
+    },
+    {
+      "id": "stalling_2",
+      "text": "[PLACEHOLDER] stalling line 2"
+    },
+    {
+      "id": "stalling_3",
+      "text": "[PLACEHOLDER] stalling line 3"
+    }
+  ],
+  "relax": [
+    {
+      "id": "relax_1",
+      "text": "[PLACEHOLDER] relax line 1"
+    },
+    {
+      "id": "relax_2",
+      "text": "[PLACEHOLDER] relax line 2"
+    },
+    {
+      "id": "relax_3",
+      "text": "[PLACEHOLDER] relax line 3"
+    }
+  ],
+  "near_meltdown": [
+    {
+      "id": "near_meltdown_1",
+      "text": "[PLACEHOLDER] near_meltdown line 1"
+    },
+    {
+      "id": "near_meltdown_2",
+      "text": "[PLACEHOLDER] near_meltdown line 2"
+    },
+    {
+      "id": "near_meltdown_3",
+      "text": "[PLACEHOLDER] near_meltdown line 3"
+    }
+  ],
+  "victory": [
+    {
+      "id": "victory_1",
+      "text": "[PLACEHOLDER] victory line 1"
+    },
+    {
+      "id": "victory_2",
+      "text": "[PLACEHOLDER] victory line 2"
+    },
+    {
+      "id": "victory_3",
+      "text": "[PLACEHOLDER] victory line 3"
+    }
+  ],
+  "defeat": [
+    {
+      "id": "defeat_1",
+      "text": "[PLACEHOLDER] defeat line 1"
+    },
+    {
+      "id": "defeat_2",
+      "text": "[PLACEHOLDER] defeat line 2"
+    },
+    {
+      "id": "defeat_3",
+      "text": "[PLACEHOLDER] defeat line 3"
+    }
+  ]
+}
