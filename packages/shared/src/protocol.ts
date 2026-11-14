@@ -557,6 +557,7 @@ export const AdminStateSchema = z.object({
   serverNow: Ms,
   settings: SettingsSchema,
   tick: z.object({ lastMs: z.number(), maxMs: z.number(), p95Ms: z.number() }),
+  lastBackupAt: Ms.nullable().optional(),
   teams: z.array(
     z.object({
       teamKey: z.string(),
@@ -576,6 +577,24 @@ export const AdminStateSchema = z.object({
   ),
 });
 export type AdminState = z.infer<typeof AdminStateSchema>;
+
+export const AdminMetricsSchema = z.object({
+  sockets: z.object({ play: z.number().int(), screen: z.number().int(), admin: z.number().int() }),
+  teamsByPhase: z.object({ LOBBY: z.number().int(), COUNTDOWN: z.number().int(), PLAYING: z.number().int(), ENDED: z.number().int() }),
+  memoryMb: z.object({ rss: z.number(), heapUsed: z.number(), external: z.number() }),
+  eventLoopLagP95Ms: z.number(),
+  snapshotAgeSec: z.number(),
+  lastBackupAt: Ms.nullable(),
+  eventQueueLength: z.number().int(),
+  dbSizeBytes: z.number().int(),
+});
+export type AdminMetrics = z.infer<typeof AdminMetricsSchema>;
+export const AdminAuditEntrySchema = z.object({
+  id: z.number().int(), ts: Ms, action: z.string(), target: z.string().nullable(),
+  params: z.unknown(), ip: z.string().nullable(), source: z.string(),
+});
+export const AdminAuditSchema = z.object({ entries: z.array(AdminAuditEntrySchema) });
+export type AdminAudit = z.infer<typeof AdminAuditSchema>;
 
 export const ADMIN_S2C = {
   'admin:state': def(AdminStateSchema, 'Every 1 s: settings, tick timings and every team with members.', {
@@ -708,4 +727,6 @@ export const REST: RestDef[] = [
   { method: 'POST', path: '/api/admin/dialogue/reload', auth: 'admin', doc: 'Hot-reload data/dialogue/murphy.json.', response: z.object({ ok: z.literal(true), lines: z.number().int() }) },
   { method: 'POST', path: '/api/admin/backup', auth: 'admin', doc: 'VACUUM INTO data/backups/.', response: z.object({ ok: z.literal(true), file: z.string() }) },
   { method: 'GET', path: '/api/admin/report', auth: 'admin', doc: 'Standings and final stats for every team. `?format=csv` for CSV.' },
+  { method: 'GET', path: '/api/admin/metrics', auth: 'admin', doc: 'Process, socket, queue and database metrics for operations.', response: AdminMetricsSchema },
+  { method: 'GET', path: '/api/admin/audit', auth: 'admin', doc: 'Recent operator mutations audit log (query param `?limit=200`).', response: AdminAuditSchema },
 ];

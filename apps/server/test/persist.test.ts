@@ -104,6 +104,7 @@ describe('snapshot and restore', () => {
     const p = await h.startGame();
     h.run(5 * 60000, 1000);
     const g0 = h.room().gt();
+    // The Director never holds a pending event while a crisis is active; clear the one scheduled during the first 5 minutes.
     h.room().s.director!.next = null;
     h.room().s.director!.active = {
       id: 99,
@@ -139,7 +140,7 @@ describe('snapshot and restore', () => {
     m2.tick();
     expect(r2.gt()).toBe(g0 + 60100);
     expect(r2.viewFor(r2.member(p.ENGINEER)!).consoleLocked).toBe(false);
-    expect(r2.s.director?.active?.id).not.toBe(99);
+    expect(r2.s.director?.active).toBeNull();
   });
 });
 

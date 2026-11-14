@@ -693,7 +693,7 @@ Auth: admin token. Standings and final stats for every team. `?format=csv` for C
 
 ### `GET /api/admin/metrics`
 
-Auth: player or admin token. Process, socket, queue, and database metrics for operations.
+Auth: admin token. Process, socket, queue and database metrics for operations.
 
 Response 200:
 

@@ -107,33 +107,17 @@ export async function runFullSimulation(opts: {
 
   console.log(`[sim:full] server started on ${base} (timeScale=${timeScale}, teams=${numTeams})`);
 
-  // 4. Log in all 50 x 4 bots
-  const bots: BotSession[] = [];
-  for (const t of teamRows) {
-    for (let r = 0; r < 4; r++) {
-      const username = `Bot-${t.key}-${r + 1}`;
-      const res = await fetch(`${base}/api/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: t.email, password: t.pass, username }),
-      });
-      const data = (await res.json()) as any;
-      if (!res.ok || !data.token) fail(`login failed for ${username}: ${JSON.stringify(data)}`);
-      bots.push({
-        teamKey: t.key,
-        roleIndex: r,
-        username,
-        token: data.token,
-        socket: null,
-        lastRev: -1,
-        view: null,
-      });
-    }
-  }
-
   // Helper to connect a bot socket
   const connectBot = (b: BotSession): Promise<void> =>
-    new Promise((resolve) => {
+    new Promise((resolve, reject) => {
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          reject(new Error(`Timeout connecting bot socket for ${b.username}`));
+        }
+      }, 10000);
+
       const s = io(`${base}/play`, {
         auth: { token: b.token },
         transports: ['websocket'],
@@ -148,21 +132,30 @@ export async function runFullSimulation(opts: {
       });
 
       s.on('connect', () => {
-        b.presenceTimer = setInterval(() => {
-          if (!s.connected) return;
-          s.emit('presence:update', {
-            x: Math.round(Math.random() * 200 - 100),
-            y: Math.round(Math.random() * 200 - 100),
-            facing: Math.random() > 0.5 ? 'r' : 'l',
-            anim: 'run',
-            area: 'corridor',
-          });
-        }, 100);
-        resolve();
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          if (b.presenceTimer) clearInterval(b.presenceTimer);
+          b.presenceTimer = setInterval(() => {
+            if (!s.connected) return;
+            s.emit('presence:update', {
+              x: Math.round(Math.random() * 200 - 100),
+              y: Math.round(Math.random() * 200 - 100),
+              facing: Math.random() > 0.5 ? 'r' : 'l',
+              anim: 'run',
+              area: 'corridor',
+            });
+          }, 100);
+          resolve();
+        }
       });
       s.on('connect_error', (e) => {
-        console.error(`[sim:full] connect error ${b.username}:`, e);
-        resolve();
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          console.error(`[sim:full] connect error ${b.username}:`, e);
+          reject(e);
+        }
       });
 
       s.on('room:view', (view: PlayerView) => {
@@ -208,8 +201,40 @@ export async function runFullSimulation(opts: {
       });
     });
 
-  await Promise.all(bots.map(connectBot));
-  console.log(`[sim:full] connected all ${bots.length} bot sockets`);
+  // 4. Log in and connect all 50 x 4 bots immediately per team before next team
+  const bots: BotSession[] = [];
+  for (const t of teamRows) {
+    const teamBots = await Promise.all(
+      Array.from({ length: 4 }, async (_, r) => {
+        const username = `Bot-${t.key}-${r + 1}`;
+        const res = await fetch(`${base}/api/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: t.email, password: t.pass, username }),
+        });
+        const data = (await res.json()) as any;
+        if (!res.ok || !data.token) fail(`login failed for ${username}: ${JSON.stringify(data)}`);
+        const bot: BotSession = {
+          teamKey: t.key,
+          roleIndex: r,
+          username,
+          token: data.token,
+          socket: null,
+          lastRev: -1,
+          view: null,
+        };
+        await connectBot(bot);
+        return bot;
+      }),
+    );
+    bots.push(...teamBots);
+  }
+
+  const initialConnected = bots.filter((b) => b.socket?.connected).length;
+  if (initialConnected < numTeams * 4) {
+    fail(`[sim:full] failed to connect all bot sockets: only ${initialConnected}/${numTeams * 4} connected`);
+  }
+  console.log(`[sim:full] connected all ${initialConnected} bot sockets`);
 
   // 5. Open lobby & enable director
   app.mgr.patchSettings({ lobbyOpen: true, directorEnabled: true, directorIntensity: 1 });
@@ -323,7 +348,11 @@ export async function runFullSimulation(opts: {
 
   // Reconnect all 200 bot sockets to restored server
   await Promise.all(bots.map(connectBot));
-  console.log('[sim:full] reconnected all bot sockets to restored server');
+  const restoredConnected = bots.filter((b) => b.socket?.connected).length;
+  if (restoredConnected < numTeams * 4) {
+    fail(`[sim:full] failed to reconnect all bot sockets after restore: only ${restoredConnected}/${numTeams * 4} connected`);
+  }
+  console.log(`[sim:full] reconnected all ${restoredConnected} bot sockets to restored server`);
 
   // Resume solver loop
   solvingActive = true;
@@ -348,6 +377,7 @@ export async function runFullSimulation(opts: {
 
   // Disconnect sockets and close app
   for (const b of bots) {
+    if (b.presenceTimer) clearInterval(b.presenceTimer);
     if (b.socket) {
       b.socket.removeAllListeners();
       b.socket.disconnect();
@@ -398,7 +428,9 @@ export async function runFullSimulation(opts: {
   }
 
   // D. p95 submit latency < 100ms
-  if (submitLatencies.length > 0 && p95Submit >= 100) {
+  if (submitLatencies.length === 0) {
+    failures.push('Submit count: 0 answers submitted (expected > 0)');
+  } else if (p95Submit >= 100) {
     failures.push(`Submit latency p95: ${p95Submit} ms >= 100 ms`);
   }
 
@@ -442,10 +474,11 @@ async function main(): Promise<void> {
   helpIfAsked(args, HELP);
   const ok = await runFullSimulation({
     teams: typeof args.flags.teams === 'string' ? num(args.flags.teams, 50) : 50,
-    timeScale: typeof args.flags.timeScale === 'string' ? num(args.flags.timeScale, 60) : 60,
+    timeScale: typeof (args.flags['time-scale'] ?? args.flags.timeScale) === 'string' ? num(args.flags['time-scale'] ?? args.flags.timeScale, 60) : 60,
     timeoutSec: typeof args.flags.timeout === 'string' ? num(args.flags.timeout, 60) : 60,
   });
   if (!ok) fail('[sim:full] FAILED');
+  process.exit(0);
 }
 
 if (require.main === module) {

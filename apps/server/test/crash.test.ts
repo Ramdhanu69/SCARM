@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { io, type Socket } from 'socket.io-client';
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../src/base';
@@ -141,8 +142,23 @@ describe('Crash drill: mid-game process kill and state resumption', () => {
       const initialRemaining = view1.clock.endsAt - view1.clock.serverNow;
       console.log('[drill] team-1 in PLAYING phase, initial gauge:', initialGauge);
 
-      // Let game run for 5.5 seconds so GAME.snapshotMs (5000ms) fires and writes a snapshot
-      await new Promise((r) => setTimeout(r, 5500));
+      // Snapshots fire every GAME.snapshotMs (5000ms) counted from server boot, not from game start, so a fixed
+      // sleep can land anywhere in the cadence. Wait for the first PLAYING snapshot and kill right after it.
+      const startedAt = Date.now();
+      const readDb = new Database(dbFile, { readonly: true });
+      try {
+        for (;;) {
+          const row = readDb
+            .prepare('SELECT state_json FROM snapshots WHERE team_id = (SELECT id FROM teams WHERE team_key = ?)')
+            .get('team-1') as { state_json: string } | undefined;
+          if (row && JSON.parse(row.state_json).phase === 'PLAYING') break;
+          if (Date.now() - startedAt > 12000) throw new Error('no PLAYING snapshot within 12s');
+          await new Promise((r) => setTimeout(r, 50));
+        }
+      } finally {
+        readDb.close();
+      }
+      const elapsedMs = Date.now() - startedAt;
 
       console.log('[drill] killing server 1...');
       // 2. Hard Kill Server 1 (kill -9)
@@ -180,7 +196,7 @@ describe('Crash drill: mid-game process kill and state resumption', () => {
       expect(Math.abs(resumedView.clock.instability - initialGauge)).toBeLessThanOrEqual(1.0);
       // Clock remaining time picked up with at most 2s game loss relative to snapshot
       const resumedRemaining = resumedView.clock.endsAt - resumedView.clock.serverNow;
-      const expectedRemaining = initialRemaining - 5500 * 10;
+      const expectedRemaining = initialRemaining - elapsedMs * 10;
       expect(Math.abs(resumedRemaining - expectedRemaining)).toBeLessThanOrEqual(2000 * 10);
 
       // Verify gameplay continues: submit answer to the first open puzzle
