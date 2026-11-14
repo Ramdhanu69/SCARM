@@ -25,6 +25,8 @@
     "sim:full": "cross-env LOG_LEVEL=warn tsx scripts/sim-full.ts",
     "loadtest": "tsx scripts/loadtest.ts",
     "cli": "tsx scripts/cli.ts",
+    "demo": "tsx scripts/demo.ts",
+    "demo:reset": "tsx scripts/demo.ts --reset",
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx scripts/restore.ts",
     "docs:protocol": "tsx scripts/docs-protocol.ts"

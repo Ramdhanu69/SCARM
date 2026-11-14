@@ -1,0 +1,1 @@
+"""SCRAM puzzle pack generator."""

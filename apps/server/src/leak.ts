@@ -1,8 +1,8 @@
-import { ROLES, VARIANTS, type AnswersDev, type Role } from '@scram/shared';
+import { ABILITY_IDS, ROLES, VARIANTS, type AnswersDev, type Role } from '@scram/shared';
 import type { LoadedPack } from './packs';
 
 /** Protocol vocabulary that may legitimately coincide with a pack string. */
-const VOCAB = new Set(['locked', 'solved', 'essential', 'supplemental', 'ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER', 'PLAYING', 'file_link', 'keyvalue', 'hexdump', 'fragment', 'switch', 'indicator', 'readout']);
+const VOCAB = new Set([...ABILITY_IDS, 'locked', 'solved', 'essential', 'supplemental', 'ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER', 'PLAYING', 'file_link', 'keyvalue', 'hexdump', 'fragment', 'switch', 'indicator', 'readout']);
 const MIN_LEN = 6;
 
 function leaves(v: unknown, out: string[]): void {

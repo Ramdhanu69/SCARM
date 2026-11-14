@@ -97,6 +97,49 @@ describe('snapshot and restore', () => {
     expect(m2.byKey.get('team-1')!.gt()).toBe(gt + 500);
     expect(m2.byKey.get('team-2')!.s).toMatchObject({ phase: 'LOBBY', countdownEndsAt: null });
   });
+
+  it('restores mid-crisis without truncating event duration, keeping role locks intact', async () => {
+    const h = harness();
+    h.mgr.patchSettings({ directorEnabled: true });
+    const p = await h.startGame();
+    h.run(5 * 60000, 1000);
+    const g0 = h.room().gt();
+    h.room().s.director!.active = {
+      id: 99,
+      type: 'locked_console',
+      startedAt: g0,
+      endsAt: g0 + 60000,
+      targetRole: 'ENGINEER',
+      targetPuzzleId: null,
+      magnitude: 0,
+    };
+    expect(h.view(p.ENGINEER).consoleLocked).toBe(true);
+    h.mgr.persist();
+
+    // 15 minutes of server downtime
+    h.clock.advance(15 * 60000);
+    const m2 = new RoomManager(h.db, h.clock, h.cfg);
+    m2.init();
+    const r2 = m2.byKey.get('team-1')!;
+    r2.connect(p.ENGINEER);
+    expect(r2.gt()).toBe(g0);
+    expect(r2.s.director?.active).toMatchObject({ id: 99, type: 'locked_console' });
+    expect(r2.viewFor(r2.member(p.ENGINEER)!).consoleLocked).toBe(true);
+
+    // Advance 30s in game time: crisis still running
+    h.clock.advance(30000);
+    m2.tick();
+    expect(r2.gt()).toBe(g0 + 30000);
+    expect(r2.s.director?.active).not.toBeNull();
+    expect(r2.viewFor(r2.member(p.ENGINEER)!).consoleLocked).toBe(true);
+
+    // Advance remaining 30.1s in game time: crisis expires cleanly
+    h.clock.advance(30100);
+    m2.tick();
+    expect(r2.gt()).toBe(g0 + 60100);
+    expect(r2.s.director?.active).toBeNull();
+    expect(r2.viewFor(r2.member(p.ENGINEER)!).consoleLocked).toBe(false);
+  });
 });
 
 describe('Black Box', () => {

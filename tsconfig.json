@@ -12,7 +12,10 @@
     "noEmit": true,
     "types": ["node"],
     "baseUrl": ".",
-    "paths": { "@scram/shared": ["packages/shared/src/index.ts"] }
+    "paths": {
+      "@scram/shared": ["packages/shared/src/index.ts"],
+      "zod": ["node_modules/zod"]
+    }
   },
   "include": ["packages/shared/src", "apps/server/src", "apps/server/test", "scripts/*.ts"]
 }

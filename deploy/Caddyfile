@@ -1,0 +1,33 @@
+# Caddyfile: VPS HTTPS reverse proxy for SCRAM
+# Replace scram.example.com with your domain or VPS IP
+
+scram.example.com {
+    # Automatic HTTPS via Let's Encrypt / ZeroSSL
+
+    # Security headers
+    header {
+        X-Content-Type-Options nosniff
+        X-Frame-Options DENY
+        Referrer-Policy no-referrer
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+
+    # Proxy HTTP and WebSocket traffic to Node server
+    reverse_proxy 127.0.0.1:3000 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+
+        # Generous timeout for long-lived Socket.IO connections
+        transport http {
+            response_header_timeout 300s
+        }
+    }
+
+    log {
+        output file /var/log/caddy/scram_access.log
+        format console
+    }
+}

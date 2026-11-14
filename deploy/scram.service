@@ -1,0 +1,26 @@
+[Unit]
+Description=SCRAM Reactor Co-Op Puzzle Event Server
+After=network.target
+
+[Service]
+Type=simple
+User=scram
+Group=scram
+WorkingDirectory=/opt/scram
+Environment=NODE_ENV=production
+Environment=PORT=3000
+Environment=DATA_DIR=/opt/scram/data
+EnvironmentFile=-/opt/scram/.env
+ExecStart=/usr/bin/node apps/server/dist/main.js
+Restart=always
+RestartSec=3
+LimitNOFILE=65535
+
+# Hardening
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

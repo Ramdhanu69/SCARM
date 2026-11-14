@@ -1,0 +1,1011 @@
+{
+ "salt": "0123456789abcdef0123456789abcdef",
+ "instanceId": "a1b2c3d4e5f6",
+ "stepId": "s1",
+ "answers": [
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "42",
+   "normalized": "42",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:42",
+   "hash": "0da71fe703dc69e0355f93e159aef0b58742a97137d99df84da23aefd524350c"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": " 42 ",
+   "normalized": "42",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:42",
+   "hash": "0da71fe703dc69e0355f93e159aef0b58742a97137d99df84da23aefd524350c"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "+42",
+   "normalized": "42",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:42",
+   "hash": "0da71fe703dc69e0355f93e159aef0b58742a97137d99df84da23aefd524350c"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "-42",
+   "normalized": "-42",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:-42",
+   "hash": "c949349ec2e8dd51b1751b3ee5a531aadbcc92ef3b555eabac45630918d58e27"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "0042",
+   "normalized": "42",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:42",
+   "hash": "0da71fe703dc69e0355f93e159aef0b58742a97137d99df84da23aefd524350c"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "-0",
+   "normalized": "0",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:0",
+   "hash": "4a2dfe77aa43f81334626025b57bb51d681b826c859ebd853fefcf25dccf4c19"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "+0",
+   "normalized": "0",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:0",
+   "hash": "4a2dfe77aa43f81334626025b57bb51d681b826c859ebd853fefcf25dccf4c19"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "000",
+   "normalized": "0",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:0",
+   "hash": "4a2dfe77aa43f81334626025b57bb51d681b826c859ebd853fefcf25dccf4c19"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "-007",
+   "normalized": "-7",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:-7",
+   "hash": "5ad8f61a6901d840bb1e25ccd60fb2ad29183707396eea1a29ee8891bf9f09e9"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "1,234",
+   "normalized": "1234",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:1234",
+   "hash": "c6eae37d359db7cdfdad1ac091f8e92b9c9178186d47031e2e9112ca301b9ec5"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "1_000",
+   "normalized": "1000",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:1000",
+   "hash": "56dfbc3b25b19412521e75df990b32ee61a20699b3d72d70c921f88efecc519d"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "1 000",
+   "normalized": "1000",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:1000",
+   "hash": "56dfbc3b25b19412521e75df990b32ee61a20699b3d72d70c921f88efecc519d"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "4.2",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "abc",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "--5",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "-",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "+",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "1e3",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "0x10",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "4\uff12",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "\u0663",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "12\n",
+   "normalized": "12",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:12",
+   "hash": "de5769eec823b81505119a4ef552b746e52407773a6f5a984b0b6fa181c140a4"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "\u00a012\ufeff",
+   "normalized": "12",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:12",
+   "hash": "de5769eec823b81505119a4ef552b746e52407773a6f5a984b0b6fa181c140a4"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "12\u0085",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "1\u200a2",
+   "normalized": "12",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:12",
+   "hash": "de5769eec823b81505119a4ef552b746e52407773a6f5a984b0b6fa181c140a4"
+  },
+  {
+   "normalizer": {
+    "kind": "int"
+   },
+   "input": "99999999999999999999999999",
+   "normalized": "99999999999999999999999999",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:99999999999999999999999999",
+   "hash": "d34d93bb31dba7a377046ba981f269f96be0fa9bcd76289efc88620ef8d9b676"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 0
+   },
+   "input": "2.5",
+   "normalized": "3",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:3",
+   "hash": "d1963eaf7ad806df49adb181e59e33a46151dee74ed1ca74339f167b44a51206"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 0
+   },
+   "input": "-2.5",
+   "normalized": "-2",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:-2",
+   "hash": "21344f3ecb09e1831f6b2fa55ef0da00e7c6072a270074357d0638b44169d5b4"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 0
+   },
+   "input": "0.49",
+   "normalized": "0",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:0",
+   "hash": "4a2dfe77aa43f81334626025b57bb51d681b826c859ebd853fefcf25dccf4c19"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 0
+   },
+   "input": "-0.5",
+   "normalized": "0",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:0",
+   "hash": "4a2dfe77aa43f81334626025b57bb51d681b826c859ebd853fefcf25dccf4c19"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 0
+   },
+   "input": "7",
+   "normalized": "7",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:7",
+   "hash": "181e903d1a71600e0a45383901e338b68f4394134ab0014603e7b5711e15747b"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 0
+   },
+   "input": "abc",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 0
+   },
+   "input": "",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "3.14159",
+   "normalized": "314",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:314",
+   "hash": "ae3710cd60ed543e69b949b5a40c758880f47ddefeb9bc16d68a2dcc3ee816d5"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "-3.145",
+   "normalized": "-314",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:-314",
+   "hash": "dca4eb8c988c4797e76f9e3e7106362e616b842b466eb39c2c2c136c6f25e8ca"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": ".5",
+   "normalized": "50",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:50",
+   "hash": "3381b7fdbfaa9952b56bbd6cde09a575cfaf719f16dd215b8e39b069fdf2f5bf"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "5.",
+   "normalized": "500",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:500",
+   "hash": "9f9ae7f661243356b13f1a551baafb814a77a4374ceb2fcb27519cde828b0d80"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "-.5",
+   "normalized": "-50",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:-50",
+   "hash": "1e076594348aeefa419ed55b509fb24cc7a4f9f65a4a688ee9b170f106b9c25d"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "+2.50",
+   "normalized": "250",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:250",
+   "hash": "f1fa2b02e26c38a9e3179cae40b94652316bc8fd22d1d71d1d25e2ad384c7b4a"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "1,234.5",
+   "normalized": "123450",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:123450",
+   "hash": "6af764d083651f34c6f971fdf8fec0940ae5a8ef38c3739c7233923cfdffb89c"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "abc",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": ".",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "1e3",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "-0.004",
+   "normalized": "0",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:0",
+   "hash": "4a2dfe77aa43f81334626025b57bb51d681b826c859ebd853fefcf25dccf4c19"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "0.005",
+   "normalized": "1",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:1",
+   "hash": "f876fa90bc01d6bf50f818b0a045cc0d75155fdd794647297d40dac2d14f9d43"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "2.675",
+   "normalized": "268",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:268",
+   "hash": "c8753a735d82632c5eec4472eccc99537b4223c8056a4cbfd7a49faecf48d7f5"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "1.005",
+   "normalized": "100",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:100",
+   "hash": "1dda9b6fb18eb00c292103192c54c4b26e8fe8be560c865276fbda5e43de694e"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "99999999999999999999999",
+   "normalized": "9.999999999999999e+24",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:9.999999999999999e+24",
+   "hash": "598f68cf1c8d2f32435f81ebdce85a8eef5b2bba241233abaf917ce84ff4431f"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "normalized": "Infinity",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:Infinity",
+   "hash": "40da6b1a97c12a08baab99e1116eb3e26e72df742cc1d2845769eedf56b329e2"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "-100000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+   "normalized": "-Infinity",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:-Infinity",
+   "hash": "c0824a8b82bb5d9e8875db07fb7f8ebaf95cb2980a053250510b9d7e89e382b9"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "0.125",
+   "normalized": "13",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:13",
+   "hash": "515a0f31678f7ac9a17796f0e90aadb31ccd80a1c45b88ec37efa33b1876ebc8"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "1 000.25",
+   "normalized": "100025",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:100025",
+   "hash": "177d7cfc1cbb688b57e66f27979986a2bda29afce9458490038672153109eb5e"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "1..2",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 2
+   },
+   "input": "\uff11.5",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 6
+   },
+   "input": "0.1234565",
+   "normalized": "123457",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:123457",
+   "hash": "da939802a11fbdeb574a987a2f24c792779ff2592e53564ec11f2c3afc8d571c"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 6
+   },
+   "input": "-12.000001",
+   "normalized": "-12000001",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:-12000001",
+   "hash": "ea8f192ddf4fb062e5b8ba735760486850f93f33abe8cabfac9f8f2eb6db7765"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 6
+   },
+   "input": "123456789012345.678",
+   "normalized": "123456789012345670000",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:123456789012345670000",
+   "hash": "28714f4327b5d515e2794c2efe013e1b9c0c21148afba92fb99f739a464c6e3c"
+  },
+  {
+   "normalizer": {
+    "kind": "float",
+    "decimals": 6
+   },
+   "input": "0",
+   "normalized": "0",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:0",
+   "hash": "4a2dfe77aa43f81334626025b57bb51d681b826c859ebd853fefcf25dccf4c19"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "Hello  World",
+   "normalized": "hello world",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:hello world",
+   "hash": "06ef337991634bb92f5071b6b26ead9a91b38238161e73bd2c7e99f192809cab"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "  MiXed\tCase\n",
+   "normalized": "mixed case",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:mixed case",
+   "hash": "7c3395faf5dfefdb3c8ec9622c41e5511ab2a4141bb8fd506e11b7c78944e5c9"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "\u00c9COLE",
+   "normalized": "\u00e9cole",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:\u00e9cole",
+   "hash": "3c3c7f818db7c8084c7ce9ffacd8e21399d2d6035d2154ef35b6334b9ad9b909"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "stra\u00dfe",
+   "normalized": "stra\u00dfe",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:stra\u00dfe",
+   "hash": "810d1f7fd325336e8a7402f093680c776bd8ff52578aa772f06f35da20d5d5d1"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "\u0130stanbul",
+   "normalized": "i\u0307stanbul",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:i\u0307stanbul",
+   "hash": "0775223289e608ad39b4bbda5394d37ccfc1e82459c234ec2882345ddeeb695c"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "\u039f\u0394\u039f\u03a3",
+   "normalized": "\u03bf\u03b4\u03bf\u03c2",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:\u03bf\u03b4\u03bf\u03c2",
+   "hash": "7b52d6935c16e44226074eaf294012453faa7e04db1dd119029cc6166acabdd4"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "a\u00a0b",
+   "normalized": "a b",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:a b",
+   "hash": "6b0ccdba570f2547cd01b845914cd603f097b3cf11896bccb6571d6a0fd5b335"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "a\u2003 b",
+   "normalized": "a b",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:a b",
+   "hash": "6b0ccdba570f2547cd01b845914cd603f097b3cf11896bccb6571d6a0fd5b335"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "",
+   "normalized": "",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:",
+   "hash": "971dcd0819f9f5981189575e1a574e2d0d31494f5cda58be51685ff59b62ccf0"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "tab\there",
+   "normalized": "tab here",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:tab here",
+   "hash": "764fbe68d45d155226633750fc81d0cf145360ce1120cb8bed4137c034fe1443"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "\ufeffbom",
+   "normalized": "bom",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:bom",
+   "hash": "426cb840ab27c677dcd192653a41f81075ff4df4215929828991cb675076249c"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "x\u0085y",
+   "normalized": "x\u0085y",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:x\u0085y",
+   "hash": "10c5594ce62e11fb0c11d3986983c1d99134e958ff53fb5c43785c7f64899d6b"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "x\u001cy",
+   "normalized": "x\u001cy",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:x\u001cy",
+   "hash": "a418798c060dd292ad7a2b4ba8a7ec31df52a9883c8c892fd1f76bd88a4a9b61"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "KEY-ab12-CD34",
+   "normalized": "key-ab12-cd34",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:key-ab12-cd34",
+   "hash": "aaa892af80e2a98bd6a285e801cee599f73f389f9386e99e9c388e8d301e2313"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": " \u3000wide\u3000 ",
+   "normalized": "wide",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:wide",
+   "hash": "1cf4cae296a01ab4789d66a4ed647a51a743960ba49cdfd5e5cae65dbe5289e1"
+  },
+  {
+   "normalizer": {
+    "kind": "string"
+   },
+   "input": "line1\r\nline2",
+   "normalized": "line1 line2",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:line1 line2",
+   "hash": "600bec5ce84c78cc82d9dd6c37a9671650689522960a6cc934e76120a07edb9b"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "R1, R2,R3",
+   "normalized": "r1,r2,r3",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:r1,r2,r3",
+   "hash": "264c4efa5a147cf8abf4d4c2962a440d80a05831528ccb03012b0630e0352a20"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "r1;r2 r3",
+   "normalized": "r1,r2,r3",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:r1,r2,r3",
+   "hash": "264c4efa5a147cf8abf4d4c2962a440d80a05831528ccb03012b0630e0352a20"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "R1->R2->R3",
+   "normalized": "r1,r2,r3",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:r1,r2,r3",
+   "hash": "264c4efa5a147cf8abf4d4c2962a440d80a05831528ccb03012b0630e0352a20"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "a.b_c, D",
+   "normalized": "a.b_c,d",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:a.b_c,d",
+   "hash": "299d7679e1d4667527c538677a6cd3bcf6a010a668d52bdac6150cd4dc53cdc8"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "",
+   "normalized": "",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:",
+   "hash": "971dcd0819f9f5981189575e1a574e2d0d31494f5cda58be51685ff59b62ccf0"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": ",,,",
+   "normalized": "",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:",
+   "hash": "971dcd0819f9f5981189575e1a574e2d0d31494f5cda58be51685ff59b62ccf0"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "\u00c91, \u212a2",
+   "normalized": "1,k2",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:1,k2",
+   "hash": "c5f3614b4e297031c6ea059663fd5862a1928a058404fcb08cc7b8e24439c8b8"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "\u0130a",
+   "normalized": "i,a",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:i,a",
+   "hash": "8acb2f82f4d1cefcc463251d7b526d69ee52d1ca8124ea4e2a4c5488a3d5bd66"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "x,x,y",
+   "normalized": "x,x,y",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:x,x,y",
+   "hash": "965842b39ea30bcf37f398d60d117649d4f4f176b485f2b3ed43d6b9604213db"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "1.5, 2",
+   "normalized": "1.5,2",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:1.5,2",
+   "hash": "766a16738d713546a9f86865fdaf05a1d3bdbadb27fb6e065dd70874fcdb11c9"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "[P3, P1]",
+   "normalized": "p3,p1",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:p3,p1",
+   "hash": "89a13c06e8b713f68edcbaaf793029f570ed01deac8790378cbce2ee7ac7e2c2"
+  },
+  {
+   "normalizer": {
+    "kind": "ordered_list"
+   },
+   "input": "A-B",
+   "normalized": "a,b",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:a,b",
+   "hash": "06755f9c8324887f359c99b4fb2a872a2b85ac095ee61396635f3971a100d319"
+  },
+  {
+   "normalizer": {
+    "kind": "unordered_set"
+   },
+   "input": "b, a, b",
+   "normalized": "a,b",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:a,b",
+   "hash": "06755f9c8324887f359c99b4fb2a872a2b85ac095ee61396635f3971a100d319"
+  },
+  {
+   "normalizer": {
+    "kind": "unordered_set"
+   },
+   "input": "Z9 a1 A1",
+   "normalized": "a1,z9",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:a1,z9",
+   "hash": "506f869c7bae0825402581a0cd559375468e014ed4688dbca6fdbd24dc0063c4"
+  },
+  {
+   "normalizer": {
+    "kind": "unordered_set"
+   },
+   "input": "",
+   "normalized": "",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:",
+   "hash": "971dcd0819f9f5981189575e1a574e2d0d31494f5cda58be51685ff59b62ccf0"
+  },
+  {
+   "normalizer": {
+    "kind": "unordered_set"
+   },
+   "input": "c;b;a",
+   "normalized": "a,b,c",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:a,b,c",
+   "hash": "725a36acfde14a8a5dc653fb7c8526ddd7babff22f2cbcf10d5ca13ccce7756b"
+  },
+  {
+   "normalizer": {
+    "kind": "unordered_set"
+   },
+   "input": "10, 9, 2",
+   "normalized": "10,2,9",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:10,2,9",
+   "hash": "3b3d11ccad7078722e9505c45df2077e6ef16d8977b2338d68ea7eabe6318050"
+  },
+  {
+   "normalizer": {
+    "kind": "unordered_set"
+   },
+   "input": "{V3,v1,V2}",
+   "normalized": "v1,v2,v3",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:v1,v2,v3",
+   "hash": "4771ee16bbd9dc3e23352b97180159abebe8557801b5ae6d6d4d8842ee7b8461"
+  },
+  {
+   "normalizer": {
+    "kind": "unordered_set"
+   },
+   "input": "_x .y x",
+   "normalized": ".y,_x,x",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:.y,_x,x",
+   "hash": "6f5ce3669bf6b9ed2d4b7aac27e0f2afce9f2d3b36f92e28b4df64283d92db98"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "1010",
+   "normalized": "1010",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:1010",
+   "hash": "efb0af41b13fa03a3ff8699a72ddd3db77672b230a607fa8e3c971431a697d0e"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "10 10",
+   "normalized": "1010",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:1010",
+   "hash": "efb0af41b13fa03a3ff8699a72ddd3db77672b230a607fa8e3c971431a697d0e"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "1_0,1",
+   "normalized": "101",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:101",
+   "hash": "a2de0f41400c86e2f97e17424a97dcf59a8717a8b8e82088ae67436601027b7b"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "102",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "abc",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": " 0 ",
+   "normalized": "0",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:0",
+   "hash": "4a2dfe77aa43f81334626025b57bb51d681b826c859ebd853fefcf25dccf4c19"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "\uff11\uff10",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "0b101",
+   "normalized": "invalid",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:invalid",
+   "hash": "ce8a17de6a4667e2f0900e258a30416f1bb85c8df1dc7d5379cac2fb9b921af1"
+  },
+  {
+   "normalizer": {
+    "kind": "bitstring"
+   },
+   "input": "1\n0",
+   "normalized": "10",
+   "hashInput": "0123456789abcdef0123456789abcdef:a1b2c3d4e5f6:s1:10",
+   "hash": "4560193dba0c1c288483a006be74e419bcf1dd840bdbebef14f2bfa8b48f260e"
+  }
+ ],
+ "keys": [
+  {
+   "role": "ENGINEER",
+   "key": "KEY-ab12-CD34",
+   "hashInput": "0123456789abcdef0123456789abcdef:key:ENGINEER:key-ab12-cd34",
+   "hash": "9e4b2acd77857383fb308da1fc9ae6ba4b175b5d5166b62b1111cd54e99b5661"
+  },
+  {
+   "role": "OPERATOR",
+   "key": "  key-AB12   cd34 ",
+   "hashInput": "0123456789abcdef0123456789abcdef:key:OPERATOR:key-ab12 cd34",
+   "hash": "c1c3aa0e2de430837a7f3efba0d1327cad7191b0b6dbcbe0c6a33c49d41c6282"
+  },
+  {
+   "role": "SAFETY_OFFICER",
+   "key": "K\u00c9Y\u00a0x",
+   "hashInput": "0123456789abcdef0123456789abcdef:key:SAFETY_OFFICER:k\u00e9y x",
+   "hash": "55ac313a658f3769ceabf1e0e4db58169c4e10c8a2a6eb7d7f9ad72ebe7d967b"
+  },
+  {
+   "role": "HACKER",
+   "key": "",
+   "hashInput": "0123456789abcdef0123456789abcdef:key:HACKER:",
+   "hash": "13d4d024fc077376bda13c65f8f29cc7e9ce4f5d4ff3299f34f9692789ab6a25"
+  }
+ ]
+}
