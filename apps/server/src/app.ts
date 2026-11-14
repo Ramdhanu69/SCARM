@@ -6,6 +6,7 @@ import { log, openDb, realClock, type Clock, type Db } from './base';
 import { GAME, loadConfig, type Config } from './config';
 import { buildHttp, type Tap } from './http';
 import { RoomManager } from './manager';
+import { assertProductionPacksClean } from './packs';
 import { safeEqual } from './teams';
 
 export interface AppOptions {
@@ -27,6 +28,10 @@ function attachSockets(io: Server, mgr: RoomManager, cfg: Config, tap?: Tap): vo
       tap?.({ channel: 'play', teamId, to, event, payload });
       if (to === null) play.to(`team:${teamId}`).emit(event, payload);
       else sockets.get(id(teamId, to))?.emit(event, payload);
+    },
+    presence(teamId, payload) {
+      tap?.({ channel: 'play', teamId, to: null, event: 'presence:state', payload });
+      play.to(`team:${teamId}`).volatile.emit('presence:state', payload);
     },
     kick(teamId, key, reason) {
       const s = sockets.get(id(teamId, key));
@@ -73,7 +78,25 @@ function attachSockets(io: Server, mgr: RoomManager, cfg: Config, tap?: Tap): vo
     room.connect(key);
 
     const bucket = { start: Date.now(), count: 0 };
+    const presenceBucket = { start: Date.now(), count: 0 };
     for (const event of Object.keys(PLAY_C2S) as PlayC2SEvent[]) {
+      if (event === 'presence:update') {
+        socket.on(event, (payload: unknown, cb?: unknown) => {
+          const reply = (a: Ack): void => void (typeof cb === 'function' && cb(a));
+          const t = Date.now();
+          if (t - presenceBucket.start > 1000) {
+            presenceBucket.start = t;
+            presenceBucket.count = 0;
+          }
+          if (++presenceBucket.count > 20) return reply({ ok: false, error: 'rate_limited' });
+          if (sockets.get(sid) !== socket) return reply({ ok: false, error: 'stale_session' });
+          const parsed = PLAY_C2S['presence:update'].schema.safeParse(payload ?? {});
+          if (!parsed.success) return reply({ ok: false, error: 'bad_payload' });
+          room.updatePresence(key, parsed.data);
+          reply({ ok: true });
+        });
+        continue;
+      }
       socket.on(event, (payload: unknown, cb: unknown) => {
         const reply = (a: Ack): void => void (typeof cb === 'function' && cb(a));
         const t = Date.now();
@@ -118,18 +141,30 @@ function attachSockets(io: Server, mgr: RoomManager, cfg: Config, tap?: Tap): vo
 /** Wires database, manager, HTTP and sockets. Used by main.ts, the tests and the sims. */
 export function createApp(o: AppOptions = {}) {
   const cfg = loadConfig(o.cfg);
+  if (cfg.env === 'production') {
+    assertProductionPacksClean(cfg.packsDir);
+  }
   const clock = o.clock ?? realClock(cfg.timeScale);
   const db = o.db ?? openDb(cfg.dbFile);
   const mgr = new RoomManager(db, clock, cfg);
   mgr.init();
   let port = cfg.port;
-  const app = buildHttp(mgr, cfg, () => port, o.tap);
+  let ioInstance: Server | null = null;
+  const getSockets = () => ({
+    play: ioInstance ? ioInstance.of('/play').sockets.size : 0,
+    screen: ioInstance ? ioInstance.of('/screen').sockets.size : 0,
+    admin: ioInstance ? ioInstance.of('/admin').sockets.size : 0,
+  });
+  const app = buildHttp(mgr, cfg, () => port, o.tap, getSockets);
   const server = http.createServer(app);
   const io = new Server(server, {
     serveClient: false,
     maxHttpBufferSize: GAME.socket.maxPayloadBytes,
+    pingInterval: cfg.socketPingIntervalMs,
+    pingTimeout: cfg.socketPingTimeoutMs,
     ...(cfg.corsOrigin ? { cors: { origin: cfg.corsOrigin } } : {}),
   });
+  ioInstance = io;
   attachSockets(io, mgr, cfg, o.tap);
   return {
     cfg, clock, db, mgr, app, server, io,
@@ -146,6 +181,7 @@ export function createApp(o: AppOptions = {}) {
       mgr.stop();
       await io.close();
       mgr.persist();
+      await new Promise<void>((r) => server.close(() => r()));
       db.close();
     },
   };

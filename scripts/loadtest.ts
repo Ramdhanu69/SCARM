@@ -1,5 +1,6 @@
 // Load test: 200 concurrent sockets with churn (disconnect/reconnect), ping/pong telemetry, and latency stats.
 import fs from 'node:fs';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 import process from 'node:process';
 import { io, type Socket } from 'socket.io-client';
 import { createApp } from '../apps/server/src/app';
@@ -17,6 +18,7 @@ Options:
   --sockets <n>        Number of concurrent sockets (default: 200)
   --duration <s>       Duration in seconds (default: 15)
   --churn-rate <n>     Sockets disconnected and reconnected per second (default: 10)
+  --presence           Send presence updates at 10 Hz from every connected socket
 `;
 
 interface ClientSession {
@@ -34,6 +36,7 @@ export async function runLoadTest(opts: {
   sockets?: number;
   duration?: number;
   churnRate?: number;
+  presence?: boolean;
 }): Promise<{ ok: boolean; connected: number; p95PingMs: number; reconnects: number; errors: number }> {
   let app: ServerApp | null = null;
   let base = opts.server;
@@ -126,8 +129,30 @@ export async function runLoadTest(opts: {
   const initialConnected = sessions.filter((s) => s.connected).length;
   console.log(`[loadtest] connected ${initialConnected}/${sessions.length} sockets`);
 
-  // 3. Ping loop and churn loop for durationSec
+  // 3. Ping loop, churn loop, and presence loop for durationSec
   let running = true;
+  const lag = monitorEventLoopDelay({ resolution: 20 });
+  lag.enable();
+  const cpuStart = process.cpuUsage();
+
+  let presenceInterval: NodeJS.Timeout | null = null;
+  if (opts.presence) {
+    presenceInterval = setInterval(() => {
+      if (!running) return;
+      for (const sess of sessions) {
+        if (sess.connected && sess.socket?.connected) {
+          sess.socket.emit('presence:update', {
+            x: Math.round(Math.random() * 200 - 100),
+            y: Math.round(Math.random() * 200 - 100),
+            facing: Math.random() > 0.5 ? 'r' : 'l',
+            anim: 'run',
+            area: 'corridor',
+          });
+        }
+      }
+    }, 100);
+  }
+
   const pingInterval = setInterval(async () => {
     if (!running) return;
     const active = sessions.filter((s) => s.connected && s.socket?.connected);
@@ -160,8 +185,14 @@ export async function runLoadTest(opts: {
 
   await sleep(durationSec * 1000);
   running = false;
+  lag.disable();
+  const cpuDiff = process.cpuUsage(cpuStart);
+  const cpuPct = Math.round(((cpuDiff.user + cpuDiff.system) / 1000 / (durationSec * 1000)) * 100);
+  const p95Lag = Math.round((lag.percentile(95) / 1e6) * 10) / 10;
+
   clearInterval(pingInterval);
   clearInterval(churnInterval);
+  if (presenceInterval) clearInterval(presenceInterval);
 
   // 4. Teardown
   for (const s of sessions) {
@@ -175,7 +206,7 @@ export async function runLoadTest(opts: {
   const p95 = Math.round(percentile(pingLatencies, 95) * 10) / 10;
   const p50 = Math.round(percentile(pingLatencies, 50) * 10) / 10;
 
-  console.log(`\n[loadtest] results over ${durationSec}s:`);
+  console.log(`\n[loadtest] results over ${durationSec}s (presence: ${opts.presence ? 'ON' : 'OFF'}):`);
   console.log(
     table([
       ['Metric', 'Value'],
@@ -186,6 +217,8 @@ export async function runLoadTest(opts: {
       ['Ping Samples', String(pingLatencies.length)],
       ['Ping p50', `${p50} ms`],
       ['Ping p95', `${p95} ms`],
+      ['Event Loop Lag p95', `${p95Lag} ms`],
+      ['Process CPU', `${cpuPct} %`],
     ]),
   );
 
@@ -194,13 +227,14 @@ export async function runLoadTest(opts: {
 }
 
 async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2));
+  const args = parseArgs(process.argv.slice(2), ['presence']);
   helpIfAsked(args, HELP);
   const res = await runLoadTest({
     server: typeof args.flags.server === 'string' ? args.flags.server : undefined,
     sockets: typeof args.flags.sockets === 'string' ? num(args.flags.sockets, 200) : 200,
     duration: typeof args.flags.duration === 'string' ? num(args.flags.duration, 15) : 15,
     churnRate: typeof args.flags.churnRate === 'string' ? num(args.flags.churnRate, 10) : 10,
+    presence: args.flags.presence === true,
   });
   if (!res.ok) fail('[loadtest] FAILED assertions');
   console.log('[loadtest] PASSED all load & churn contracts');

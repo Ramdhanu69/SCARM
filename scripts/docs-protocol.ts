@@ -21,6 +21,7 @@ export const ERROR_CODES: Record<string, string> = {
   bad_request: 'REST body failed validation (400, with `issues`).',
   bad_json: 'REST body is not JSON (400).',
   payload_too_large: 'REST body over 100 kB (413).',
+  bad_appearance: 'Invalid skin or hat index (must be integer 0..7).',
   bad_payload: 'Socket event payload failed validation.',
   stale_session: 'This socket was replaced or kicked; reconnect with a fresh login.',
   internal: 'Server bug; the event had no effect.',
@@ -79,6 +80,10 @@ export function typeOf(s: z.ZodTypeAny, indent = ''): string {
     }
     case 'ZodBoolean':
       return 'boolean';
+    case 'ZodUnknown':
+      return 'unknown';
+    case 'ZodAny':
+      return 'any';
     case 'ZodLiteral':
       return lit(d.value);
     case 'ZodEnum':

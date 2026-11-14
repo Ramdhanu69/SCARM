@@ -87,6 +87,10 @@ def test_no_plaintext_in_the_pack(packs):
 
 def test_reports_and_report_command(packs):
     reports = {n: json.loads((packs / "reports" / f"{n}_report.json").read_text()) for n in ("uniqueness", "solvability", "difficulty", "quirk")}
+    assert reports["uniqueness"]["mode"] == "dev"
+    assert len(reports["uniqueness"]["masterSeedFingerprint"]) == 8
+    assert reports["difficulty"]["mode"] == "dev"
+    assert len(reports["difficulty"]["masterSeedFingerprint"]) == 8
     assert reports["uniqueness"]["distinctUniquenessHashes"] == len(TEAMS) and reports["uniqueness"]["sharedInstanceCount"] == 0
     assert reports["solvability"]["failedInstances"] == 0 and reports["solvability"]["instances"] == len(TEAMS) * 48
     assert reports["difficulty"]["withinTolerance"] == len(TEAMS)

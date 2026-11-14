@@ -1,0 +1,17 @@
+node_modules
+.git
+.github
+.env*
+data/packs
+data/backups
+data/exports
+data/logs
+data/secrets
+data/scram.db*
+data/credentials.csv
+data/team_seeds.csv
+dist
+coverage
+.pytest_cache
+__pycache__
+*.pyc

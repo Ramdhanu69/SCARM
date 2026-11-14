@@ -6,10 +6,10 @@ Every team consists of 4 roles. Each role sees a unique perspective on puzzles a
 
 | Role | Console Specialty | Team Ability |
 | --- | --- | --- |
-| **ENGINEER** | Physical schematics, piping, graphs, mechanical state | `field_repair`: Reduces reactor instability by -12% |
-| **OPERATOR** | Electrical power budgets, sensor streams, telemetry | `hold_the_line`: Freezes instability drift for 45s |
-| **HACKER** | Binary memory dumps, SAT panels, legacy assembly | `override`: Cancels an active Director crisis lock |
-| **SAFETY_OFFICER** | Incident database logs, FA automata, lock sequences | `forecast`: Reveals upcoming Director crisis telemetry |
+| **ENGINEER** | Physical schematics, piping, graphs, mechanical state | `field_repair`: Cancels an active Director crisis, or reduces reactor instability by 4 points |
+| **OPERATOR** | Electrical power budgets, sensor streams, telemetry | `hold_the_line`: Freezes instability drift for 60s |
+| **HACKER** | Binary memory dumps, SAT panels, legacy assembly | `override`: Clears an active console lockout, raising an alarm penalty (+3 instability) |
+| **SAFETY_OFFICER** | Incident database logs, FA automata, lock sequences | `forecast`: Reveals upcoming Director crisis telemetry (240s horizon) |
 
 If a team has fewer than 4 players, unclaimed roles can be operated through the **Aux Console** feature (subject to console switch cooldowns).
 
@@ -67,5 +67,5 @@ Solving a core puzzle awards an encrypted 6-letter **Fragment** to one of the te
 1. Solving a zone meta awards a zone key (e.g. `KEY-7Q2K-M4XD`) to the zone's key owner role.
 2. When all zones are cleared, `view.scram.ready` activates.
 3. All 4 roles must insert their respective keys into the console (`scram:insertKey`).
-4. Once all 4 keys are inserted, the synchronized turn window opens (15 seconds).
-5. All 4 players must activate `scram:turn` within the window to trigger emergency shutdown and secure a **WIN**.
+4. Once all 4 keys are inserted, the synchronized turn window opens: default 5 seconds (`scramWindowMs`), plus 4 seconds per missing human player (`scramWindowPerMissingMs`).
+5. All 4 keys must be turned via `scram:turn` within this window to trigger emergency shutdown and secure a **WIN**. If the window expires before all keys turn, reactor instability increases (+5) and keys reset.

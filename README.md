@@ -26,7 +26,7 @@ npm run bots -- --team demo-1 --fill 3 --solve
 Open your browser:
 - Player UI / Login: `http://localhost:3000` (Email: `demo-1@demo.test`, Password: `scram-demo-2026`)
 - Big Screen Spectator: `http://localhost:3000/screen`
-- Admin Console: `http://localhost:3000/admin` (Token: `dev-admin-token-change-in-production`)
+- Admin Console: `http://localhost:3000/admin` (Token: `dev-admin-token`)
 
 To wipe database state and reset demo teams:
 ```bash
@@ -55,8 +55,17 @@ npm run export-seeds
 Writes `data/team_seeds.csv` pairing team slugs with deterministic PRNG seeds.
 
 ### 3. Generate Event Puzzle Packs
+Generate your own random, high-entropy master seed (e.g. 128+ bits / 32 hex chars) and set it in your environment:
+
+```powershell
+# Windows PowerShell:
+$env:SCRAM_MASTER_SEED = "<your-random-128bit-secret-seed>"
+npm run gen:event
+```
+
 ```bash
-export SCRAM_MASTER_SEED="your-high-entropy-event-secret"
+# Linux / bash:
+export SCRAM_MASTER_SEED="<your-random-128bit-secret-seed>"
 npm run gen:event
 ```
 Generates 50 isolated, leak-proof puzzle packs in `data/packs/team-01` through `team-50`.

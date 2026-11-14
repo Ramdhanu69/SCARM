@@ -16,8 +16,10 @@ import {
   type MurphyLine,
   type Phase,
   type PlayC2SEvent,
+  type PlayerPresenceState,
   type PlayerView,
   type PlayS2CEvent,
+  type PresenceUpdate,
   type Role,
   type Settings,
   type Slot,
@@ -52,6 +54,7 @@ export interface MemberState {
   console: Role | null;
   lastSwitchAt: number;
   disconnectedAt: number | null;
+  appearance?: { skin: number; hat: number };
 }
 
 export interface PuzzleState {
@@ -128,6 +131,8 @@ export interface RoomDeps {
   screen: (type: 'meltdown' | 'zone_clear' | 'win' | 'solve' | 'near_meltdown') => void;
   /** Close a member's socket. */
   kick: (key: string, reason: string) => void;
+  /** Presence volatile broadcast. */
+  presence?: (payload: { t: number; players: PlayerPresenceState[] }) => void;
 }
 
 const NEVER = -1e12;
@@ -164,6 +169,9 @@ export class Room {
   readonly online = new Set<string>();
   private lastSubmit = new Map<string, number>();
   private hiddenCache = new Map<string, Set<string>>();
+  private presence = new Map<string, PlayerPresenceState & { dirty: boolean }>();
+  private lastPresenceBatchAt = 0;
+  private lastFullPresenceAt = 0;
   private ctx = { username: '', puzzle: '', role: '' };
 
   constructor(readonly team: TeamInfo, private d: RoomDeps) {}
@@ -345,7 +353,7 @@ export class Room {
     } else {
       if (s.phase === 'ENDED') return { ok: false, error: 'game_over' };
       if (s.members.length >= this.d.cfg.maxTeamSize) return { ok: false, error: 'team_full' };
-      m = { username, key, sid: '', role: null, ready: false, console: null, lastSwitchAt: NEVER, disconnectedAt: now };
+      m = { username, key, sid: '', role: null, ready: false, console: null, lastSwitchAt: NEVER, disconnectedAt: now, appearance: { skin: 0, hat: 0 } };
       s.members.push(m);
       this.record('member_join', { username });
     }
@@ -374,6 +382,11 @@ export class Room {
     if (this.s.phase === 'PLAYING') {
       this.s.telemetry.disconnects++;
       this.record('disconnect', { username: m.username });
+    }
+    const p = this.presence.get(key);
+    if (p) {
+      p.dirty = true;
+      p.offline = true;
     }
     if (this.inLobby) this.lobbyChanged(now);
     this.commit(now);
@@ -493,6 +506,28 @@ export class Room {
         this.lobbyChanged(now);
         this.commit(now);
         return OK;
+      case 'lobby:setAppearance': {
+        if (!this.inLobby) return err('not_in_lobby');
+        if (
+          typeof data?.skin !== 'number' ||
+          typeof data?.hat !== 'number' ||
+          !Number.isInteger(data.skin) ||
+          !Number.isInteger(data.hat) ||
+          data.skin < 0 ||
+          data.skin > 7 ||
+          data.hat < 0 ||
+          data.hat > 7
+        ) {
+          return err('bad_appearance');
+        }
+        m.appearance = { skin: data.skin, hat: data.hat };
+        this.commit(now);
+        return OK;
+      }
+      case 'presence:update': {
+        this.updatePresence(key, data);
+        return OK;
+      }
       case 'aux:open':
         return this.auxOpen(m, data.role, g, now);
       case 'puzzle:submit':
@@ -853,7 +888,65 @@ export class Room {
     }
   }
 
+  updatePresence(key: string, data: PresenceUpdate): void {
+    const m = this.member(key);
+    if (!m) return;
+    this.presence.set(key, {
+      username: m.username,
+      x: data.x,
+      y: data.y,
+      vx: data.vx,
+      vy: data.vy,
+      facing: data.facing,
+      anim: data.anim,
+      area: data.area,
+      dirty: true,
+    });
+  }
+
+  private tickPresence(now: number): void {
+    if (now - this.lastPresenceBatchAt < 100) return;
+    const isFull = now - this.lastFullPresenceAt >= 2000;
+    const toSend: PlayerPresenceState[] = [];
+    if (isFull) {
+      this.lastFullPresenceAt = now;
+      for (const [key, p] of this.presence) {
+        if (p.offline) {
+          toSend.push({ ...p });
+          this.presence.delete(key);
+        } else {
+          toSend.push({
+            username: p.username,
+            x: p.x,
+            y: p.y,
+            vx: p.vx,
+            vy: p.vy,
+            facing: p.facing,
+            anim: p.anim,
+            area: p.area,
+          });
+          p.dirty = false;
+        }
+      }
+    } else {
+      for (const [key, p] of this.presence) {
+        if (p.dirty) {
+          toSend.push({ ...p });
+          p.dirty = false;
+          if (p.offline) {
+            this.presence.delete(key);
+          }
+        }
+      }
+    }
+    if (toSend.length > 0) {
+      this.lastPresenceBatchAt = now;
+      this.d.presence?.({ t: Math.round(now), players: toSend });
+    }
+  }
+
   tick(now: number): void {
+    this.tickPresence(now);
     const s = this.s;
     if (this.inLobby) {
       const grace = this.d.game.lobbyGraceMs;
@@ -1015,7 +1108,14 @@ export class Room {
       ending: s.ending,
       team: { key: this.team.key, name: this.team.name },
       you: { username: m.username, role: m.role, console: con, isAux, auxSwitchReadyAt: wall(m.lastSwitchAt + set.auxSwitchSeconds * 1000) },
-      members: s.members.map((x) => ({ username: x.username, role: x.role, console: this.consoleOf(x), online: this.online.has(x.key), ready: x.ready })),
+      members: s.members.map((x) => ({
+        username: x.username,
+        role: x.role,
+        console: this.consoleOf(x),
+        online: this.online.has(x.key),
+        ready: x.ready,
+        appearance: x.appearance ?? { skin: 0, hat: 0 },
+      })),
       lobby: {
         open: set.lobbyOpen,
         countdownEndsAt: s.countdownEndsAt === null ? null : Math.round(s.countdownEndsAt),

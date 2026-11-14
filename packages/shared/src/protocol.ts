@@ -110,6 +110,47 @@ const PuzzleNode = z.object({
   hintsTaken: z.number().int(),
 });
 
+export const AppearanceSchema = z.object({
+  skin: z.number().int().min(0).max(7),
+  hat: z.number().int().min(0).max(7),
+});
+export type Appearance = z.infer<typeof AppearanceSchema>;
+
+export const PresenceFacingSchema = z.enum(['l', 'r']);
+export const PresenceAnimSchema = z.enum(['idle', 'run', 'jump', 'climb', 'sit', 'interact']);
+
+export const PresenceUpdateSchema = z
+  .object({
+    x: z.number().finite().min(-20000).max(20000),
+    y: z.number().finite().min(-20000).max(20000),
+    vx: z.number().finite().optional(),
+    vy: z.number().finite().optional(),
+    facing: PresenceFacingSchema,
+    anim: PresenceAnimSchema,
+    area: z.string().regex(/^[a-z_]{1,24}$/),
+  })
+  .strict();
+export type PresenceUpdate = z.infer<typeof PresenceUpdateSchema>;
+
+export const PlayerPresenceStateSchema = z.object({
+  username: z.string(),
+  x: z.number(),
+  y: z.number(),
+  vx: z.number().optional(),
+  vy: z.number().optional(),
+  facing: PresenceFacingSchema,
+  anim: PresenceAnimSchema,
+  area: z.string(),
+  offline: z.boolean().optional(),
+});
+export type PlayerPresenceState = z.infer<typeof PlayerPresenceStateSchema>;
+
+export const PresenceStatePayloadSchema = z.object({
+  t: Ms,
+  players: z.array(PlayerPresenceStateSchema),
+});
+export type PresenceStatePayload = z.infer<typeof PresenceStatePayloadSchema>;
+
 export const PlayerViewSchema = z.object({
   rev: z.number().int(),
   phase: PhaseSchema,
@@ -129,6 +170,7 @@ export const PlayerViewSchema = z.object({
       console: RoleSchema.nullable(),
       online: z.boolean(),
       ready: z.boolean(),
+      appearance: AppearanceSchema.optional(),
     }),
   ),
   lobby: z.object({
@@ -247,6 +289,16 @@ export const PLAY_C2S = {
     { key: 'ROD-7Q4X-KILO' },
   ),
   'scram:turn': def(Empty, 'Final SCRAM: turn the key of your current console role.', {}),
+  'lobby:setAppearance': def(
+    AppearanceSchema,
+    'Set player cosmetic appearance (skin 0..7, hat 0..7). Allowed in LOBBY and COUNTDOWN.',
+    { skin: 1, hat: 2 },
+  ),
+  'presence:update': def(
+    PresenceUpdateSchema,
+    'Send player facility position and animation state. Fire-and-forget; separate rate limit (max 20/s).',
+    { x: 120, y: 0, facing: 'r', anim: 'idle', area: 'corridor' },
+  ),
   ping: def(z.object({ t: z.number().optional() }), 'Latency probe. The ack carries `serverNow`.', { t: 1731500000000 }),
 } as const;
 export type PlayC2SEvent = keyof typeof PLAY_C2S;
@@ -273,7 +325,7 @@ export const PLAY_S2C = {
       ending: null,
       team: { key: 'team-01', name: 'Team 01' },
       you: { username: 'Asha', role: 'ENGINEER', console: 'ENGINEER', isAux: false, auxSwitchReadyAt: 0 },
-      members: [{ username: 'Asha', role: 'ENGINEER', console: 'ENGINEER', online: true, ready: true }],
+      members: [{ username: 'Asha', role: 'ENGINEER', console: 'ENGINEER', online: true, ready: true, appearance: { skin: 0, hat: 0 } }],
       lobby: { open: true, countdownEndsAt: null, minTeamSize: 2, maxTeamSize: 4 },
       clock: {
         serverNow: 1731500000000,
@@ -433,6 +485,14 @@ export const PLAY_S2C = {
     z.object({ reason: z.string() }),
     'This socket is being closed (`logged_in_elsewhere`, `replaced`, `kicked_by_admin`, `removed`).',
     { reason: 'logged_in_elsewhere' },
+  ),
+  'presence:state': def(
+    PresenceStatePayloadSchema,
+    'Batched team facility presence broadcast (sent volatile at most 10/s).',
+    {
+      t: 1731500000000,
+      players: [{ username: 'Asha', x: 120, y: 0, facing: 'r', anim: 'idle', area: 'corridor' }],
+    },
   ),
 } as const;
 export type PlayS2CEvent = keyof typeof PLAY_S2C;

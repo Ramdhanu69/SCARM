@@ -24,6 +24,11 @@ export interface Config {
   loginRateIpPerMin: number;
   loginRateEmailPerMin: number;
   adminRatePerMin: number;
+  backupEveryMin: number;
+  backupKeep: number;
+  trustProxy: boolean;
+  socketPingIntervalMs: number;
+  socketPingTimeoutMs: number;
 }
 
 export function loadDotEnv(): void {
@@ -55,6 +60,11 @@ export function loadConfig(over: Partial<Config> = {}, env: NodeJS.ProcessEnv = 
     loginRateIpPerMin: num(env.LOGIN_RATE_IP_PER_MIN, 600),
     loginRateEmailPerMin: num(env.LOGIN_RATE_EMAIL_PER_MIN, 20),
     adminRatePerMin: num(env.ADMIN_RATE_PER_MIN, 300),
+    backupEveryMin: num(env.BACKUP_EVERY_MIN, (env.NODE_ENV ?? 'development') === 'production' ? 10 : 0),
+    backupKeep: num(env.BACKUP_KEEP, 24),
+    trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
+    socketPingIntervalMs: num(env.SOCKET_PING_INTERVAL_MS, 25000),
+    socketPingTimeoutMs: num(env.SOCKET_PING_TIMEOUT_MS, 20000),
     ...over,
   };
   if (cfg.env === 'production') {

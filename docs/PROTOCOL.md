@@ -323,6 +323,7 @@ Response 200:
     maxMs: number
     p95Ms: number
   }
+  lastBackupAt?: number | null
   teams: Array<{
     teamKey: string
     teamName: string
@@ -690,6 +691,58 @@ Response 200:
 
 Auth: admin token. Standings and final stats for every team. `?format=csv` for CSV.
 
+### `GET /api/admin/metrics`
+
+Auth: player or admin token. Process, socket, queue, and database metrics for operations.
+
+Response 200:
+
+```ts
+{
+  sockets: {
+    play: int
+    screen: int
+    admin: int
+  }
+  teamsByPhase: {
+    LOBBY: int
+    COUNTDOWN: int
+    PLAYING: int
+    ENDED: int
+  }
+  memoryMb: {
+    rss: number
+    heapUsed: number
+    external: number
+  }
+  eventLoopLagP95Ms: number
+  snapshotAgeSec: number
+  lastBackupAt: number | null
+  eventQueueLength: int
+  dbSizeBytes: int
+}
+```
+
+### `GET /api/admin/audit`
+
+Auth: admin token. Recent operator mutations audit log (query param `?limit=200`).
+
+Response 200:
+
+```ts
+{
+  entries: Array<{
+    id: int
+    ts: number
+    action: string
+    target: string | null
+    params?: unknown
+    ip: string | null
+    source: string
+  }>
+}
+```
+
 ## `/play` events, client to server
 
 ### `lobby:claimRole` (client -> server)
@@ -849,6 +902,54 @@ Example:
 {}
 ```
 
+### `lobby:setAppearance` (client -> server)
+
+Set player cosmetic appearance (skin 0..7, hat 0..7). Allowed in LOBBY and COUNTDOWN.
+
+```ts
+{
+  skin: int (0..7)
+  hat: int (0..7)
+}
+```
+
+Example:
+
+```json
+{
+  "skin": 1,
+  "hat": 2
+}
+```
+
+### `presence:update` (client -> server)
+
+Send player facility position and animation state. Fire-and-forget; separate rate limit (max 20/s).
+
+```ts
+{
+  x: number (-20000..20000)
+  y: number (-20000..20000)
+  vx?: number
+  vy?: number
+  facing: "l" | "r"
+  anim: "idle" | "run" | "jump" | "climb" | "sit" | "interact"
+  area: string (/^[a-z_]{1,24}$/)
+}
+```
+
+Example:
+
+```json
+{
+  "x": 120,
+  "y": 0,
+  "facing": "r",
+  "anim": "idle",
+  "area": "corridor"
+}
+```
+
 ### `ping` (client -> server)
 
 Latency probe. The ack carries `serverNow`.
@@ -921,6 +1022,10 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
     console: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
     online: boolean
     ready: boolean
+    appearance?: {
+      skin: int (0..7)
+      hat: int (0..7)
+    }
   }>
   lobby: {
     open: boolean
@@ -1059,7 +1164,11 @@ Example:
       "role": "ENGINEER",
       "console": "ENGINEER",
       "online": true,
-      "ready": true
+      "ready": true,
+      "appearance": {
+        "skin": 0,
+        "hat": 0
+      }
     }
   ],
   "lobby": {
@@ -1530,6 +1639,45 @@ Example:
 }
 ```
 
+### `presence:state` (server -> client)
+
+Batched team facility presence broadcast (sent volatile at most 10/s).
+
+```ts
+{
+  t: number
+  players: Array<{
+    username: string
+    x: number
+    y: number
+    vx?: number
+    vy?: number
+    facing: "l" | "r"
+    anim: "idle" | "run" | "jump" | "climb" | "sit" | "interact"
+    area: string
+    offline?: boolean
+  }>
+}
+```
+
+Example:
+
+```json
+{
+  "t": 1731500000000,
+  "players": [
+    {
+      "username": "Asha",
+      "x": 120,
+      "y": 0,
+      "facing": "r",
+      "anim": "idle",
+      "area": "corridor"
+    }
+  ]
+}
+```
+
 ## `/screen` events
 
 ### `grid:snapshot` (server -> client)
@@ -1681,6 +1829,7 @@ Every 1 s: settings, tick timings and every team with members.
     maxMs: number
     p95Ms: number
   }
+  lastBackupAt?: number | null
   teams: Array<{
     teamKey: string
     teamName: string
@@ -1849,6 +1998,7 @@ Defaults:
 | `bad_request` | REST body failed validation (400, with `issues`). |
 | `bad_json` | REST body is not JSON (400). |
 | `payload_too_large` | REST body over 100 kB (413). |
+| `bad_appearance` | Invalid skin or hat index (must be integer 0..7). |
 | `bad_payload` | Socket event payload failed validation. |
 | `stale_session` | This socket was replaced or kicked; reconnect with a fresh login. |
 | `internal` | Server bug; the event had no effect. |

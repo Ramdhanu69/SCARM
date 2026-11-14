@@ -19,6 +19,7 @@ Options:
   --speed <mult>       Speed multiplier for solving pace (default: 1)
   --password <pw>      Password override for team login
   --duration <s>       Stop after N seconds (default: run until game ends)
+  --presence           Send facility presence updates at 10 Hz
 `;
 
 export interface BotOptions {
@@ -31,6 +32,7 @@ export interface BotOptions {
   speed?: number;
   password?: string;
   duration?: number;
+  presence?: boolean;
   onEvent?: (teamKey: string, event: string, data: unknown) => void;
   answersDir?: string;
 }
@@ -79,6 +81,7 @@ export function runBots(opts: BotOptions = {}): BotHandle {
   const speed = Math.max(0.1, opts.speed ?? 1);
   const stopped = { current: false };
   const sockets: Socket[] = [];
+  const presenceTimers: NodeJS.Timeout[] = [];
 
   let resolveDone: () => void;
   const done = new Promise<void>((r) => {
@@ -88,6 +91,7 @@ export function runBots(opts: BotOptions = {}): BotHandle {
   const stop = (): void => {
     if (stopped.current) return;
     stopped.current = true;
+    for (const t of presenceTimers) clearInterval(t);
     for (const s of sockets) s.disconnect();
     resolveDone();
   };
@@ -152,6 +156,20 @@ export function runBots(opts: BotOptions = {}): BotHandle {
             sockets.push(s);
             teamSockets.push(s);
 
+            if (opts.presence) {
+              const pt = setInterval(() => {
+                if (stopped.current || !s.connected) return;
+                s.emit('presence:update', {
+                  x: Math.round(Math.sin(Date.now() / 1000 + b) * 500),
+                  y: Math.round(Math.cos(Date.now() / 1000 + b) * 300),
+                  facing: b % 2 === 0 ? 'r' : 'l',
+                  anim: 'run',
+                  area: 'main_facility',
+                });
+              }, 100);
+              presenceTimers.push(pt);
+            }
+
             let lastRev = -1;
 
             s.on('session:ready', () => {
@@ -171,7 +189,7 @@ export function runBots(opts: BotOptions = {}): BotHandle {
                   const taken = new Set(view.members.map((m) => m.role).filter(Boolean));
                   const free = ROLES.find((r) => !taken.has(r));
                   if (free) {
-                    s.emit('role:claim', { role: free });
+                    s.emit('lobby:claimRole', { role: free });
                   }
                 } else if (!selfMember?.ready) {
                   await sleep(200 / speed);
@@ -295,7 +313,7 @@ async function driveSolving(
 }
 
 async function main(): Promise<void> {
-  const args = parseArgs(process.argv.slice(2), ['solve']);
+  const args = parseArgs(process.argv.slice(2), ['solve', 'presence']);
   helpIfAsked(args, HELP);
 
   const handle = runBots({
@@ -308,6 +326,7 @@ async function main(): Promise<void> {
     speed: typeof args.flags.speed === 'string' ? num(args.flags.speed, 1) : 1,
     password: typeof args.flags.password === 'string' ? args.flags.password : undefined,
     duration: typeof args.flags.duration === 'string' ? num(args.flags.duration, 0) : undefined,
+    presence: args.flags.presence === true,
     onEvent: (team, ev, d) => {
       if (ev === 'ended') console.log(`[bot] ${team} game ended: ${d}`);
     },

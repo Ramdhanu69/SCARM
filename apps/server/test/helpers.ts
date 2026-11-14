@@ -134,6 +134,7 @@ export function harness(nTeams = 1, over: Partial<Config> = {}) {
   const mgr = new RoomManager(db, clock, cfg);
   mgr.transport = {
     send: (teamId, to, event, payload) => void sent.push({ teamId, to, event, payload }),
+    presence: (teamId, payload) => void sent.push({ teamId, to: null, event: 'presence:state', payload }),
     kick: (_teamId, key, reason) => void kicked.push({ key, reason }),
     screen: (event, payload) => void screen.push({ event, payload }),
     admin() {},

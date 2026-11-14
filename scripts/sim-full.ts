@@ -32,6 +32,7 @@ interface BotSession {
   socket: Socket | null;
   lastRev: number;
   view: PlayerView | null;
+  presenceTimer?: NodeJS.Timeout;
 }
 
 export async function runFullSimulation(opts: {
@@ -146,7 +147,19 @@ export async function runFullSimulation(opts: {
         b.lastRev = -1;
       });
 
-      s.on('connect', () => resolve());
+      s.on('connect', () => {
+        b.presenceTimer = setInterval(() => {
+          if (!s.connected) return;
+          s.emit('presence:update', {
+            x: Math.round(Math.random() * 200 - 100),
+            y: Math.round(Math.random() * 200 - 100),
+            facing: Math.random() > 0.5 ? 'r' : 'l',
+            anim: 'run',
+            area: 'corridor',
+          });
+        }, 100);
+        resolve();
+      });
       s.on('connect_error', (e) => {
         console.error(`[sim:full] connect error ${b.username}:`, e);
         resolve();
@@ -161,7 +174,7 @@ export async function runFullSimulation(opts: {
         if (view.phase === 'LOBBY') {
           const role = ROLES[b.roleIndex];
           if (view.you.role === null) {
-            s.emit('role:claim', { role });
+            s.emit('lobby:claimRole', { role });
           } else {
             const member = view.members.find((m) => m.username === b.username);
             if (!member?.ready) {
@@ -284,6 +297,7 @@ export async function runFullSimulation(opts: {
 
   // Disconnect sockets and stop server
   for (const b of bots) {
+    if (b.presenceTimer) clearInterval(b.presenceTimer);
     if (b.socket) {
       b.socket.removeAllListeners();
       b.socket.disconnect();

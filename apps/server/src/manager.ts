@@ -1,17 +1,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { monitorEventLoopDelay, type IntervalHistogram } from 'node:perf_hooks';
 import {
   DEFAULT_SETTINGS,
   rankTeams,
   SettingsSchema,
   type Ack,
+  type AdminAudit,
+  type AdminMetrics,
   type AdminState,
   type Leaderboard,
   type PlayC2SEvent,
   type Settings,
   type SettingsPatch,
 } from '@scram/shared';
-import { log, type Clock, type Db } from './base';
+import { log, pruneBackups, type Clock, type Db } from './base';
 import { GAME, type Config, type GameConfig } from './config';
 import { countLines, emptyDialogue, loadDialogue, type Dialogue } from './dialogue';
 import { loadTeamPack, type LoadedPack } from './packs';
@@ -21,6 +24,7 @@ import { exportSeeds, importTeams, signSession, toCsv, verifyPassword, verifySes
 export interface Transport {
   /** `to` is a member key, or null for the whole team. */
   send(teamId: number, to: string | null, event: string, payload: unknown): void;
+  presence?(teamId: number, payload: unknown): void;
   kick(teamId: number, key: string, reason: string): void;
   screen(event: string, payload: unknown): void;
   admin(event: string, payload: unknown): void;
@@ -38,11 +42,15 @@ export class RoomManager {
   transport: Transport = NO_TRANSPORT;
   readonly tickStats = { lastMs: 0, maxMs: 0, samples: [] as number[] };
 
-  private events: [number, number, string, string][] = [];
+  lastBackupAt: number | null = null;
+  lastSnapshotTime = Date.now();
+  readonly events: [number, number, string, string][] = [];
   private snapshotRev = new Map<number, number>();
   private frozenBoard: Leaderboard | null = null;
   private firstBlood = false;
   private timer: NodeJS.Timeout | null = null;
+  private backupTimer: NodeJS.Timeout | null = null;
+  private eventLoopHistogram: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
   private last = { sync: 0, snapshot: 0, feed: 0 };
   private readonly bootAt = Date.now();
 
@@ -96,6 +104,7 @@ export class RoomManager {
         pack: () => this.packs.get(team.key) ?? null,
         dialogue: () => this.dialogue,
         send: (to: string | null, event: string, payload: unknown) => this.transport.send(team.id, to, event, payload),
+        presence: (payload: any) => this.transport.presence?.(team.id, payload),
         record: (kind: string, payload: Record<string, unknown>) => void this.events.push([Math.round(this.clock.now()), team.id, kind, JSON.stringify(payload)]),
         screen: (type: string) => this.onScreen(team.name, type),
         kick: (key: string, reason: string) => this.transport.kick(team.id, key, reason),
@@ -122,9 +131,9 @@ export class RoomManager {
 
   /** Batched Black Box write plus a snapshot of every room that changed or is running. */
   persist(snapshots = true): void {
-    const events = this.events;
-    this.events = [];
+    const events = this.events.splice(0);
     const now = Math.round(this.clock.now());
+    if (snapshots) this.lastSnapshotTime = Date.now();
     this.db.tx(() => {
       for (const e of events) this.db.run('INSERT INTO events (ts, team_id, kind, payload) VALUES (?, ?, ?, ?)', ...e);
       if (!snapshots) return;
@@ -139,12 +148,27 @@ export class RoomManager {
     });
   }
 
+  runBackup(): string | null {
+    try {
+      this.persist();
+      const dir = path.join(this.cfg.dataDir, 'backups');
+      fs.mkdirSync(dir, { recursive: true });
+      const ts = new Date().toISOString().replace(/[:.]/g, '-');
+      const file = path.join(dir, `scram-backup-${ts}.db`);
+      this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+      this.lastBackupAt = Date.now();
+      pruneBackups(dir, this.cfg.backupKeep);
+      log.info('database backup completed', { file, keep: this.cfg.backupKeep });
+      return file;
+    } catch (e) {
+      log.error('database backup failed', { error: e instanceof Error ? e.message : String(e) });
+      return null;
+    }
+  }
+
   backup(): string {
-    this.persist();
-    const dir = path.join(this.cfg.dataDir, 'backups');
-    fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, `scram-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-    this.db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    const file = this.runBackup();
+    if (!file) throw new Error('database backup failed');
     return file;
   }
 
@@ -153,11 +177,23 @@ export class RoomManager {
   start(): void {
     const every = Math.max(25, this.game.tickMs / this.cfg.timeScale);
     this.timer = setInterval(() => this.tick(), every);
+    try {
+      this.eventLoopHistogram.enable();
+    } catch {}
+    if (this.cfg.backupEveryMin > 0) {
+      const backupMs = this.cfg.backupEveryMin * 60 * 1000;
+      this.backupTimer = setInterval(() => this.runBackup(), backupMs);
+    }
   }
 
   stop(): void {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
+    if (this.backupTimer) clearInterval(this.backupTimer);
+    this.backupTimer = null;
+    try {
+      this.eventLoopHistogram.disable();
+    } catch {}
   }
 
   /** One scheduler pass over every room. Cadences for sync, feeds and persistence run on real time. */
@@ -333,6 +369,7 @@ export class RoomManager {
       serverNow: Math.round(now),
       settings: this.settings,
       tick: this.tickSummary(),
+      lastBackupAt: this.lastBackupAt,
       teams: [...this.rooms.values()].map((room) => {
         const s = room.summary(now);
         return {
@@ -344,7 +381,86 @@ export class RoomManager {
   }
 
   health() {
-    return { ok: true, uptimeSec: Math.round((Date.now() - this.bootAt) / 1000), rooms: this.rooms.size, tick: this.tickSummary() };
+    return {
+      ok: true,
+      uptimeSec: Math.round((Date.now() - this.bootAt) / 1000),
+      rooms: this.rooms.size,
+      tick: this.tickSummary(),
+      lastBackupAt: this.lastBackupAt,
+    };
+  }
+
+  metrics(socketCounts: { play: number; screen: number; admin: number }): AdminMetrics {
+    const mem = process.memoryUsage();
+    const phaseCounts = { LOBBY: 0, COUNTDOWN: 0, PLAYING: 0, ENDED: 0 };
+    for (const r of this.rooms.values()) {
+      phaseCounts[r.s.phase] = (phaseCounts[r.s.phase] ?? 0) + 1;
+    }
+    let lagP95 = 0;
+    try {
+      lagP95 = this.eventLoopHistogram.percentile(95) / 1e6;
+    } catch {}
+    let dbSize = 0;
+    if (this.cfg.dbFile !== ':memory:' && fs.existsSync(this.cfg.dbFile)) {
+      try {
+        dbSize = fs.statSync(this.cfg.dbFile).size;
+      } catch {}
+    }
+    return {
+      sockets: socketCounts,
+      teamsByPhase: phaseCounts,
+      memoryMb: {
+        rss: Math.round((mem.rss / 1048576) * 10) / 10,
+        heapUsed: Math.round((mem.heapUsed / 1048576) * 10) / 10,
+        external: Math.round((mem.external / 1048576) * 10) / 10,
+      },
+      eventLoopLagP95Ms: Number.isFinite(lagP95) ? Math.round(lagP95 * 10) / 10 : 0,
+      snapshotAgeSec: Math.max(0, Math.round((Date.now() - this.lastSnapshotTime) / 1000)),
+      lastBackupAt: this.lastBackupAt,
+      eventQueueLength: this.events.length,
+      dbSizeBytes: dbSize,
+    };
+  }
+
+  logAdminAudit(action: string, target?: string | null, params?: unknown, ip?: string | null, source = 'rest'): void {
+    const ts = Date.now();
+    try {
+      this.db.run(
+        'INSERT INTO admin_audit (ts, action, target, params_json, ip, source) VALUES (?, ?, ?, ?, ?, ?)',
+        ts,
+        action,
+        target ?? null,
+        params !== undefined && params !== null ? JSON.stringify(params) : null,
+        ip ?? null,
+        source,
+      );
+    } catch (e) {
+      log.error('failed to write admin audit', { error: String(e) });
+    }
+  }
+
+  getAdminAudit(limit = 200): AdminAudit {
+    const n = Math.min(Math.max(1, limit), 1000);
+    try {
+      const rows = this.db.all<{ id: number; ts: number; action: string; target: string | null; params_json: string | null; ip: string | null; source: string }>(
+        'SELECT id, ts, action, target, params_json, ip, source FROM admin_audit ORDER BY id DESC LIMIT ?',
+        n,
+      );
+      return {
+        entries: rows.map((r) => ({
+          id: r.id,
+          ts: r.ts,
+          action: r.action,
+          target: r.target,
+          params: r.params_json ? JSON.parse(r.params_json) : null,
+          ip: r.ip,
+          source: r.source,
+        })),
+      };
+    } catch (e) {
+      log.error('failed to query admin audit', { error: String(e) });
+      return { entries: [] };
+    }
   }
 
   // ---------------------------------------------------------------- Black Box

@@ -7,6 +7,8 @@ import os
 
 import numpy as np
 
+from pathlib import Path
+
 DEV_SEED_MAX = 9999
 ENV_VAR = "SCRAM_MASTER_SEED"
 
@@ -42,25 +44,48 @@ def instance_id(salt: str, slot_id: str, variant: str) -> str:
     return hashlib.sha256(f"{salt}:instance:{slot_id}:{variant}".encode()).hexdigest()[:12]
 
 
-def resolve_master_seed(arg: str, dev: bool) -> int:
-    """`ENV` reads SCRAM_MASTER_SEED. Seeds 0-9999 are dev seeds and need ``dev``. The value is never echoed."""
-    if arg == "ENV":
+def resolve_master_seed(arg: str, dev: bool, seed_file: str | Path | None = None) -> int:
+    """`ENV` reads SCRAM_MASTER_SEED (or data/secrets/master_seed.txt). Seeds 0-9999 are dev seeds and need ``dev``. The value is never echoed."""
+    source = "--master-seed"
+    raw = ""
+    if seed_file:
+        p = Path(seed_file)
+        if not p.is_file():
+            raise SystemExit(f"seed file {p} not found")
+        raw = p.read_text(encoding="utf-8").strip()
+        source = str(p)
+    elif arg == "ENV":
         raw = os.environ.get(ENV_VAR, "").strip()
+        source = ENV_VAR
+        if not raw and os.path.exists("data/secrets/master_seed.txt"):
+            try:
+                raw = Path("data/secrets/master_seed.txt").read_text(encoding="utf-8").strip()
+                source = "data/secrets/master_seed.txt"
+            except Exception:
+                pass
         if not raw:
             raise SystemExit(f"{ENV_VAR} is not set; refusing to generate")
-        source = ENV_VAR
     else:
         raw, source = arg, "--master-seed"
         if not dev:
             raise SystemExit(f"a literal --master-seed is for dev packs only; event packs take the seed from {ENV_VAR} (--master-seed ENV)")
+
     try:
-        seed = int(raw)
+        if raw.startswith(("0x", "0X")):
+            seed = int(raw, 16)
+        elif raw.isdigit():
+            seed = int(raw)
+        elif len(raw) >= 16 and all(c in "0123456789abcdefABCDEF" for c in raw):
+            seed = int(raw, 16)
+        else:
+            seed = int(raw)
     except ValueError:
         raise SystemExit(f"{source} must be a non-negative integer") from None
+
     if seed < 0:
         raise SystemExit(f"{source} must be a non-negative integer")
-    if arg != "ENV" and seed > DEV_SEED_MAX:
+    if arg != "ENV" and not seed_file and seed > DEV_SEED_MAX:
         raise SystemExit(f"literal seeds must be dev seeds (0-{DEV_SEED_MAX})")
-    if seed <= DEV_SEED_MAX and not dev:
+    if seed <= DEV_SEED_MAX and not dev and not seed_file:
         raise SystemExit(f"{source} is a dev seed (0-{DEV_SEED_MAX}); pass --dev to use it, or set a real event seed")
     return seed

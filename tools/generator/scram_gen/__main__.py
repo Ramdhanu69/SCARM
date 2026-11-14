@@ -76,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--variants", default=",".join(VARIANTS), help="difficulty variants to draw (default easy,normal,hard)")
         p.add_argument("--zones", type=int, default=4, choices=(3, 4, 5))
         p.add_argument("--difficulty-target", type=float, default=None, help="team difficulty target (default: from the cost models)")
+        p.add_argument("--master-seed-file", type=Path, default=None, help="file containing master seed")
 
     dev = sub.add_parser("dev", help="dev packs for team-01..team-N plus the shared _dev pack")
     dev.add_argument("--teams", type=int, required=True)
@@ -83,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     common(dev)
     gen = sub.add_parser("generate", help="packs for the teams listed in a team_seeds.csv")
     gen.add_argument("--teams", type=Path, required=True, help="CSV with a team_key column")
-    gen.add_argument("--master-seed", required=True, help="ENV (reads SCRAM_MASTER_SEED), or a dev seed together with --dev")
+    gen.add_argument("--master-seed", default="ENV", help="ENV (reads SCRAM_MASTER_SEED), or a dev seed together with --dev")
     gen.add_argument("--dev", action="store_true", help="allow a dev seed (0-9999)")
     common(gen)
     rep = sub.add_parser("report", help="re-validate generated packs and print the summary")
@@ -101,10 +102,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "dev":
         if args.teams < 1:
             raise SystemExit("--teams must be at least 1")
-        master = resolve_master_seed(args.master_seed, dev=True)
+        master = resolve_master_seed(args.master_seed, dev=True, seed_file=args.master_seed_file)
         keys = [f"team-{i:02d}" for i in range(1, args.teams + 1)] + [DEV_PACK_KEY]
     else:
-        master = resolve_master_seed(args.master_seed, dev=args.dev)
+        master = resolve_master_seed(args.master_seed, dev=args.dev, seed_file=args.master_seed_file)
         keys = _read_team_keys(args.teams)
     start = time.perf_counter()
     code = generate(master, keys, args.out, _config(args))

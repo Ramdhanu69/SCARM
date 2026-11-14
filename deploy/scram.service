@@ -13,7 +13,7 @@ Environment=DATA_DIR=/opt/scram/data
 EnvironmentFile=-/opt/scram/.env
 ExecStart=/usr/bin/node apps/server/dist/main.js
 Restart=always
-RestartSec=3
+RestartSec=3s
 LimitNOFILE=65535
 
 # Hardening

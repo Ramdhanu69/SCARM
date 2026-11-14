@@ -1,4 +1,5 @@
 # Windows PowerShell LAN startup script for SCRAM
+param([switch]$Supervised)
 $ErrorActionPreference = "Stop"
 
 Write-Host "========================================================" -ForegroundColor Cyan
@@ -52,5 +53,10 @@ if (-not (Test-Path "apps/server/dist/main.js")) {
     npm run build
 }
 
-Write-Host "Starting SCRAM server on port $port... (Press Ctrl+C to stop)`n" -ForegroundColor Green
-node apps/server/dist/main.js
+if ($Supervised) {
+    Write-Host "Delegating to supervised process runner...`n" -ForegroundColor Green
+    & "$PSScriptRoot\run-supervised.ps1"
+} else {
+    Write-Host "Starting SCRAM server on port $port... (Press Ctrl+C to stop)`n" -ForegroundColor Green
+    node apps/server/dist/main.js
+}

@@ -28,8 +28,17 @@ export function lanUrls(port: number): string[] {
   return urls;
 }
 
-export function buildHttp(mgr: RoomManager, cfg: Config, getPort: () => number, tap?: Tap): express.Express {
+export function buildHttp(
+  mgr: RoomManager,
+  cfg: Config,
+  getPort: () => number,
+  tap?: Tap,
+  getSockets?: () => { play: number; screen: number; admin: number },
+): express.Express {
   const app = express();
+  if (cfg.trustProxy) {
+    app.set('trust proxy', true);
+  }
   app.disable('x-powered-by');
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -38,7 +47,7 @@ export function buildHttp(mgr: RoomManager, cfg: Config, getPort: () => number, 
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:; frame-ancestors 'none'",
+      "default-src 'self'; img-src 'self' data: blob:; media-src 'self' data: blob:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; connect-src 'self' ws: wss:; frame-ancestors 'none'",
     );
     if (cfg.corsOrigin) {
       res.setHeader('Access-Control-Allow-Origin', cfg.corsOrigin);
@@ -128,34 +137,89 @@ export function buildHttp(mgr: RoomManager, cfg: Config, getPort: () => number, 
   route('GET', '/api/health', () => mgr.health());
 
   route('GET', '/api/admin/state', () => mgr.adminState());
-  route('POST', '/api/admin/gate', ({ body }) => (mgr.patchSettings({ lobbyOpen: body.open }), { ok: true }));
-  route('POST', '/api/admin/pause', ({ res, body }) => ack(res, mgr.pause(body.paused, body.team)));
-  route('POST', '/api/admin/teams/:teamKey/time', ({ req, res, body }) => ack(res, mgr.teamOp(req.params.teamKey, (r) => r.addTime(body.minutes))));
-  route('POST', '/api/admin/teams/:teamKey/force-start', ({ req, res }) => ack(res, mgr.teamOp(req.params.teamKey, (r) => r.forceStart())));
-  route('POST', '/api/admin/teams/:teamKey/reset', ({ req, res }) => ack(res, mgr.teamOp(req.params.teamKey, (r) => r.reset())));
-  route('POST', '/api/admin/teams/:teamKey/force-end', ({ req, res }) => ack(res, mgr.teamOp(req.params.teamKey, (r) => r.forceEnd())));
-  route('POST', '/api/admin/teams/:teamKey/kick', ({ req, res, body }) =>
-    ack(res, mgr.teamOp(req.params.teamKey, (r) => (r.removeMember(String(body.username).toLowerCase(), 'kicked_by_admin') ? { ok: true } : { ok: false, error: 'unknown_player' }))),
-  );
-  route('POST', '/api/admin/director', ({ body }) => {
-    mgr.patchSettings({ ...(body.enabled !== undefined ? { directorEnabled: body.enabled } : {}), ...(body.intensity !== undefined ? { directorIntensity: body.intensity } : {}) });
+  route('POST', '/api/admin/gate', ({ req, body }) => {
+    mgr.patchSettings({ lobbyOpen: body.open });
+    mgr.logAdminAudit('gate', null, body, req.ip, 'rest');
     return { ok: true };
   });
-  route('POST', '/api/admin/announce', ({ body }) => (mgr.announce(body.message), { ok: true }));
+  route('POST', '/api/admin/pause', ({ req, res, body }) => {
+    mgr.logAdminAudit('pause', body.team ?? 'all', body, req.ip, 'rest');
+    return ack(res, mgr.pause(body.paused, body.team));
+  });
+  route('POST', '/api/admin/teams/:teamKey/time', ({ req, res, body }) => {
+    mgr.logAdminAudit('time', req.params.teamKey, body, req.ip, 'rest');
+    return ack(res, mgr.teamOp(req.params.teamKey, (r) => r.addTime(body.minutes)));
+  });
+  route('POST', '/api/admin/teams/:teamKey/force-start', ({ req, res }) => {
+    mgr.logAdminAudit('force-start', req.params.teamKey, null, req.ip, 'rest');
+    return ack(res, mgr.teamOp(req.params.teamKey, (r) => r.forceStart()));
+  });
+  route('POST', '/api/admin/teams/:teamKey/reset', ({ req, res }) => {
+    mgr.logAdminAudit('reset', req.params.teamKey, null, req.ip, 'rest');
+    return ack(res, mgr.teamOp(req.params.teamKey, (r) => r.reset()));
+  });
+  route('POST', '/api/admin/teams/:teamKey/force-end', ({ req, res }) => {
+    mgr.logAdminAudit('force-end', req.params.teamKey, null, req.ip, 'rest');
+    return ack(res, mgr.teamOp(req.params.teamKey, (r) => r.forceEnd()));
+  });
+  route('POST', '/api/admin/teams/:teamKey/kick', ({ req, res, body }) => {
+    mgr.logAdminAudit('kick', req.params.teamKey, body, req.ip, 'rest');
+    return ack(
+      res,
+      mgr.teamOp(req.params.teamKey, (r) =>
+        r.removeMember(String(body.username).toLowerCase(), 'kicked_by_admin') ? { ok: true } : { ok: false, error: 'unknown_player' },
+      ),
+    );
+  });
+  route('POST', '/api/admin/director', ({ req, body }) => {
+    mgr.patchSettings({
+      ...(body.enabled !== undefined ? { directorEnabled: body.enabled } : {}),
+      ...(body.intensity !== undefined ? { directorIntensity: body.intensity } : {}),
+    });
+    mgr.logAdminAudit('director', null, body, req.ip, 'rest');
+    return { ok: true };
+  });
+  route('POST', '/api/admin/announce', ({ req, body }) => {
+    mgr.announce(body.message);
+    mgr.logAdminAudit('announce', null, body, req.ip, 'rest');
+    return { ok: true };
+  });
   route('GET', '/api/admin/settings', () => mgr.settings);
-  route('PUT', '/api/admin/settings', ({ body }) => mgr.patchSettings(body));
-  route('POST', '/api/admin/import-teams', ({ body }) => mgr.importCsv(body.csv, body.reset));
-  route('POST', '/api/admin/dialogue/reload', ({ res }) => {
+  route('PUT', '/api/admin/settings', ({ req, body }) => {
+    const updated = mgr.patchSettings(body);
+    mgr.logAdminAudit('settings', null, body, req.ip, 'rest');
+    return updated;
+  });
+  route('POST', '/api/admin/import-teams', ({ req, body }) => {
+    const outcome = mgr.importCsv(body.csv, body.reset);
+    mgr.logAdminAudit('import-teams', null, { reset: body.reset, created: outcome.created, updated: outcome.updated }, req.ip, 'rest');
+    return outcome;
+  });
+  route('POST', '/api/admin/dialogue/reload', ({ req, res }) => {
     try {
-      return { ok: true, lines: mgr.reloadDialogue() };
+      const lines = mgr.reloadDialogue();
+      mgr.logAdminAudit('dialogue/reload', null, { lines }, req.ip, 'rest');
+      return { ok: true, lines };
     } catch (e) {
       return void res.status(400).json({ error: 'invalid_dialogue', detail: String(e).slice(0, 500) });
     }
   });
-  route('POST', '/api/admin/backup', () => ({ ok: true, file: mgr.backup() }));
+  route('POST', '/api/admin/backup', ({ req }) => {
+    const file = mgr.backup();
+    mgr.logAdminAudit('backup', null, { file }, req.ip, 'rest');
+    return { ok: true, file };
+  });
   route('GET', '/api/admin/report', ({ req, res }) => {
     if (req.query.format !== 'csv') return { teams: mgr.report() };
     res.type('text/csv').send(mgr.reportCsv());
+  });
+  route('GET', '/api/admin/metrics', () => {
+    const sockets = getSockets ? getSockets() : { play: 0, screen: 0, admin: 0 };
+    return mgr.metrics(sockets);
+  });
+  route('GET', '/api/admin/audit', ({ req }) => {
+    const limit = Number(req.query.limit) || 200;
+    return mgr.getAdminAudit(limit);
   });
 
   const missing = REST.filter((r) => !registered.has(r));
@@ -163,8 +227,21 @@ export function buildHttp(mgr: RoomManager, cfg: Config, getPort: () => number, 
 
   app.use('/api', (_req, res) => void res.status(404).json({ error: 'not_found' }));
   if (fs.existsSync(cfg.clientDist)) {
-    app.use(express.static(cfg.clientDist));
-    app.get('*', (_req, res) => res.sendFile(path.join(cfg.clientDist, 'index.html')));
+    app.use(
+      express.static(cfg.clientDist, {
+        setHeaders: (res, filePath) => {
+          if (filePath.includes('/assets/') || filePath.includes('\\assets\\')) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (filePath.endsWith('index.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      }),
+    );
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
+      res.sendFile(path.join(cfg.clientDist, 'index.html'));
+    });
   }
   app.use((e: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const status = (e as { status?: number }).status;

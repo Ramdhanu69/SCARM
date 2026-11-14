@@ -20,11 +20,42 @@ async function main(): Promise<void> {
   for (const url of [`http://localhost:${port}`, ...lanUrls(port)]) console.log(`  ${url}`);
 
   let closing = false;
+  const emergencyCrash = (type: string, err: unknown): void => {
+    try {
+      const errorStr = err instanceof Error ? (err.stack ?? err.message) : String(err);
+      log.error(`Process crash: ${type}`, { error: errorStr });
+    } catch {}
+    try {
+      app.mgr.persist(true);
+    } catch (pe) {
+      console.error('Emergency persist failed:', pe);
+    }
+    process.exit(1);
+  };
+  process.on('uncaughtException', (err) => emergencyCrash('uncaughtException', err));
+  process.on('unhandledRejection', (err) => emergencyCrash('unhandledRejection', err));
+
   const shutdown = (): void => {
     if (closing) return;
     closing = true;
     log.info('shutting down: final snapshot');
-    app.close().then(() => process.exit(0), () => process.exit(1));
+    const timer = setTimeout(() => {
+      console.error('Shutdown timed out after 5s; force exiting');
+      process.exit(1);
+    }, 5000);
+    timer.unref();
+
+    app
+      .close()
+      .then(() => {
+        clearTimeout(timer);
+        process.exit(0);
+      })
+      .catch((e) => {
+        clearTimeout(timer);
+        console.error('Error during shutdown:', e);
+        process.exit(1);
+      });
   };
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);

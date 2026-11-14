@@ -5,11 +5,85 @@ import Database from 'better-sqlite3';
 // ---------------------------------------------------------------- logger (JSON lines; never pass passwords or tokens)
 
 const LEVELS: Record<string, number> = { debug: 10, info: 20, warn: 30, error: 40, silent: 99 };
+const SENSITIVE_KEY_RE = /password|token|jwt|secret|answer|keyplaintext|key_plaintext|masterseed|seed/i;
+const JWT_STRING_RE = /^[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}$/;
+
+export function sanitize(val: unknown, keyName?: string): unknown {
+  if (keyName && SENSITIVE_KEY_RE.test(keyName)) {
+    return '[REDACTED]';
+  }
+  if (val === null || val === undefined) return val;
+  if (typeof val === 'string') {
+    if (val.startsWith('Bearer ')) return 'Bearer [REDACTED]';
+    if (JWT_STRING_RE.test(val)) return '[REDACTED]';
+    return val;
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => sanitize(item, keyName));
+  }
+  if (typeof val === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      out[k] = sanitize(v, k);
+    }
+    return out;
+  }
+  return val;
+}
+
+export function pruneLogs(logDir: string, maxAgeDays = 7): string[] {
+  if (!fs.existsSync(logDir)) return [];
+  const files = fs.readdirSync(logDir);
+  const now = Date.now();
+  const maxAgeMs = maxAgeDays * 24 * 60 * 60 * 1000;
+  const deleted: string[] = [];
+  for (const f of files) {
+    if (!/^server-\d{4}-\d{2}-\d{2}\.log$/.test(f)) continue;
+    const p = path.join(logDir, f);
+    try {
+      const stat = fs.statSync(p);
+      if (now - stat.mtimeMs > maxAgeMs) {
+        fs.unlinkSync(p);
+        deleted.push(p);
+      }
+    } catch {}
+  }
+  return deleted;
+}
+
+export function pruneBackups(dir: string, keep: number): string[] {
+  if (keep <= 0 || !fs.existsSync(dir)) return [];
+  const files = fs.readdirSync(dir)
+    .filter((f) => f.startsWith('scram-') && f.endsWith('.db'))
+    .map((f) => ({ name: f, path: path.join(dir, f), mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
+    .sort((a, b) => b.mtime - a.mtime);
+  const deleted: string[] = [];
+  for (let i = keep; i < files.length; i++) {
+    try {
+      fs.unlinkSync(files[i].path);
+      deleted.push(files[i].path);
+    } catch {}
+  }
+  return deleted;
+}
+
 const emit = (level: string, msg: string, fields?: Record<string, unknown>): void => {
   if (LEVELS[level] < (LEVELS[process.env.LOG_LEVEL ?? 'info'] ?? 20)) return;
-  const line = JSON.stringify({ t: new Date().toISOString(), level, msg, ...fields });
+  const cleanFields = fields ? (sanitize(fields) as Record<string, unknown>) : undefined;
+  const line = JSON.stringify({ t: new Date().toISOString(), level, msg, ...cleanFields });
   if (level === 'error' || level === 'warn') console.error(line);
   else console.log(line);
+
+  if (process.env.NODE_ENV === 'production' && process.env.LOG_FILE !== '0') {
+    try {
+      const dataDir = process.env.DATA_DIR ?? path.join(process.cwd(), 'data');
+      const logDir = path.join(dataDir, 'logs');
+      fs.mkdirSync(logDir, { recursive: true });
+      const today = new Date().toISOString().slice(0, 10);
+      const logFile = path.join(logDir, `server-${today}.log`);
+      fs.appendFileSync(logFile, line + '\n', 'utf8');
+    } catch {}
+  }
 };
 export const log = {
   debug: (msg: string, f?: Record<string, unknown>) => emit('debug', msg, f),
@@ -51,6 +125,8 @@ export interface Db {
   all<T>(sql: string, ...params: unknown[]): T[];
   tx(fn: () => void): void;
   close(): void;
+  raw?: Database.Database;
+  pragma?(sql: string): unknown;
 }
 
 const SCHEMA = `
@@ -80,13 +156,54 @@ CREATE TABLE IF NOT EXISTS settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS admin_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts INTEGER NOT NULL,
+  action TEXT NOT NULL,
+  target TEXT,
+  params_json TEXT,
+  ip TEXT,
+  source TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS admin_audit_ts ON admin_audit(ts);
 `;
 
-export function openDb(file: string): Db {
-  if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
+export function openDb(file: string, opts: { isProduction?: boolean } = {}): Db {
+  const isProd = opts.isProduction ?? (process.env.NODE_ENV === 'production');
+  if (file !== ':memory:') {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    if (fs.existsSync(file)) {
+      let checkDb: Database.Database | null = null;
+      try {
+        checkDb = new Database(file);
+        const rows = checkDb.pragma('integrity_check') as { integrity_check: string }[];
+        const ok = rows.length === 1 && rows[0].integrity_check === 'ok';
+        if (!ok) {
+          const detail = rows.map((r) => r.integrity_check).join('; ');
+          if (isProd) {
+            throw new Error(`Database integrity check failed (${detail}). Run 'npm run restore <latest-backup>' to restore a valid backup.`);
+          } else {
+            log.warn('database integrity check warning', { detail });
+          }
+        }
+      } catch (e) {
+        if (checkDb && checkDb.open) checkDb.close();
+        if (isProd) {
+          throw new Error(
+            `Database integrity check failed (${e instanceof Error ? e.message : String(e)}). Run 'npm run restore <latest-backup>' to restore a valid backup.`,
+          );
+        } else {
+          log.warn('database integrity check warning', { error: String(e) });
+        }
+      } finally {
+        if (checkDb && checkDb.open) checkDb.close();
+      }
+    }
+  }
   const db = new Database(file);
   db.pragma('journal_mode = WAL');
   db.pragma('synchronous = NORMAL');
+  db.pragma('busy_timeout = 5000');
   db.exec(SCHEMA);
   const cache = new Map<string, Database.Statement>();
   const stmt = (sql: string): Database.Statement => {
@@ -100,6 +217,13 @@ export function openDb(file: string): Db {
     get: <T>(sql: string, ...p: unknown[]) => stmt(sql).get(...p) as T | undefined,
     all: <T>(sql: string, ...p: unknown[]) => stmt(sql).all(...p) as T[],
     tx: (fn) => db.transaction(fn)(),
-    close: () => void db.close(),
+    close: () => {
+      try {
+        db.pragma('wal_checkpoint(TRUNCATE)');
+      } catch {}
+      db.close();
+    },
+    raw: db,
+    pragma: (sql: string) => db.pragma(sql),
   };
 }

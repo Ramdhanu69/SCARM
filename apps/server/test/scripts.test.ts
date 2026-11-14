@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -31,6 +31,15 @@ describe('docs/PROTOCOL.md', () => {
 describe('command-line scripts', () => {
   const run = (script: string, args: string[], env: Record<string, string>) =>
     spawnSync(process.execPath, [TSX, path.join('scripts', script), ...args], { cwd: ROOT, env: { ...process.env, ...env }, encoding: 'utf8' });
+  const runAsync = (script: string, args: string[], env: Record<string, string>): Promise<{ status: number | null; stdout: string; stderr: string }> =>
+    new Promise((resolve) => {
+      const cp = spawn(process.execPath, [TSX, path.join('scripts', script), ...args], { cwd: ROOT, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      cp.stdout?.on('data', (d) => { stdout += d.toString(); });
+      cp.stderr?.on('data', (d) => { stderr += d.toString(); });
+      cp.on('close', (status) => resolve({ status, stdout, stderr }));
+    });
   const teamCount = (file: string): number => {
     const db = new Database(file, { readonly: true });
     const n = (db.prepare('SELECT COUNT(*) AS n FROM teams').get() as { n: number }).n;
@@ -98,5 +107,69 @@ describe('command-line scripts', () => {
     const audit = auditDirector(24, 240, 1);
     expect(audit.failures).toEqual([]);
     expect(audit.rows.length).toBeGreaterThan(1);
+  });
+
+  it('admin CLI commands: status, who, audit, export-all against a running server', async () => {
+    const { createApp } = await import('../src/app');
+    const { importTeams } = await import('../src/teams');
+    const { teamsCsv, writePack } = await import('./helpers');
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scram-admin-cli-'));
+    try {
+      const packsDir = path.join(dir, 'packs');
+      fs.mkdirSync(packsDir, { recursive: true });
+      writePack(packsDir, 'team-1');
+      writePack(packsDir, 'team-2');
+
+      const app = createApp({
+        cfg: {
+          port: 0,
+          dbFile: ':memory:',
+          packsDir,
+          dataDir: dir,
+          adminToken: 'test-admin-cli-token',
+        },
+      });
+      importTeams(app.db, teamsCsv(2), { rounds: 4, credentialsFile: null });
+      app.mgr.syncTeams();
+
+      const port = await app.listen(0);
+      const env = {
+        SERVER_URL: `http://localhost:${port}`,
+        ADMIN_TOKEN: 'test-admin-cli-token',
+      };
+
+      try {
+        // 1. status
+        const statusRes = await runAsync('admin.ts', ['status'], env);
+        expect(statusRes.status, statusRes.stderr).toBe(0);
+        expect(statusRes.stdout).toContain('team-1');
+        expect(statusRes.stdout).toContain('team-2');
+
+        // 2. who
+        const whoRes = await runAsync('admin.ts', ['who', 'team-1'], env);
+        expect(whoRes.status, whoRes.stderr).toBe(0);
+        expect(whoRes.stdout).toContain('Team: Team 1 (team-1)');
+
+        // 3. audit (record action by calling gate)
+        const gateRes = await runAsync('admin.ts', ['gate', 'open'], env);
+        expect(gateRes.status, gateRes.stderr).toBe(0);
+        const auditRes = await runAsync('admin.ts', ['audit', '--limit', '10'], env);
+        expect(auditRes.status, auditRes.stderr).toBe(0);
+        expect(auditRes.stdout).toContain('gate');
+
+        // 4. export-all
+        const exportRes = await runAsync('admin.ts', ['export-all'], env);
+        expect(exportRes.status, exportRes.stderr).toBe(0);
+        expect(exportRes.stdout).toContain('Export complete');
+
+        const exportsBase = path.join(process.cwd(), 'data', 'exports');
+        expect(fs.existsSync(exportsBase)).toBe(true);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 });

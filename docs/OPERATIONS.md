@@ -20,22 +20,39 @@ This runbook covers physical network setup, puzzle pack generation, server deplo
 
 ## 2. Event Puzzle Generation Drill
 
-Packs must be generated fresh with a secret high-entropy master seed prior to player arrival:
+Packs must be generated fresh with a secret high-entropy master seed prior to player arrival.
+
+### Quick Setup with `init-event`
+Use `npm run init-event --gen-seed` to create `.env` with strong random secrets (JWT_SECRET, ADMIN_TOKEN) and a 256-bit generator seed in `data/secrets/master_seed.txt`:
+```powershell
+npm run init-event --gen-seed
+```
+
+### Full Event Pack Generation Workflow
+```powershell
+# Windows PowerShell:
+npm run import-teams -- data/teams.csv
+npm run export-seeds
+npm run gen:event
+```
 
 ```bash
-# 1. Ensure team CSV is imported into DB
+# Linux / bash:
 npm run import-teams -- data/teams.csv
-
-# 2. Export deterministic team seed mappings
 npm run export-seeds
-
-# 3. Generate event packs (DO NOT emit answers in production!)
-export SCRAM_MASTER_SEED="reactor-bravo-7734-whiskey-echo"
 npm run gen:event
-
-# 4. Verify generation reports in data/packs/reports/
-# Ensure difficulty_report.json shows 0 shared orders and balanced budgets
 ```
+`gen:event` automatically reads `data/secrets/master_seed.txt` (or `$env:SCRAM_MASTER_SEED` / `$SCRAM_MASTER_SEED`).
+
+### Preflight Verification
+Before starting the event, run the preflight verification script:
+```powershell
+npm run preflight -- --expect 50
+```
+This runs 14 automated health and readiness checks (database existence, team counts, pack validity, absence of dev artifacts/answers, dialogue presence, port availability, firewall rule, and backup directory permissions).
+
+Verify generation reports in `data/packs/reports/`:
+Ensure `difficulty_report.json` shows mode `event`, valid fingerprint, 0 shared orders, and balanced budgets.
 
 ---
 
@@ -69,14 +86,52 @@ A secondary standby laptop must be ready to take over within 60 seconds if the p
 1. Clone repository, run `npm install` and `npm run build`.
 2. Copy `data/packs/` from primary laptop to standby laptop.
 
-### Live Backup Cadence
+### Live Backup Cadence & Retention
 - SCRAM auto-snapshots active rooms every 5 seconds into `data/scram.db`.
-- Run hot backup script every 15 minutes or via cron:
+- The server automatically creates hot database backups every 10 minutes in production (`BACKUP_EVERY_MIN=10`, prune retention `BACKUP_KEEP=24` copies) under `data/backups/scram-backup-<timestamp>.db`.
+- Manual backups can be taken at any time without downtime:
   ```bash
-  npm run backup
+  npm run backup -- --keep 24
   ```
-  Copies consistent snapshot to `data/backups/scram-<timestamp>.db`.
+- Backups use SQLite's online `VACUUM INTO` command, capturing a consistent checkpoint while the event is running.
 - Sync latest backup file to standby laptop USB drive or shared LAN folder.
+
+### Supervised Startup & Crash Resilience
+To ensure continuous operation without manual intervention if Node encounters an unexpected error:
+```powershell
+# Run supervised mode directly or via start-lan:
+powershell -File deploy/start-lan.ps1 -Supervised
+# Or directly:
+powershell -File deploy/run-supervised.ps1
+```
+- **Crash Recovery**: If the server exits non-zero, the supervisor restarts it with exponential backoff (1s, 2s, 5s cap). If the server was up for >= 60 seconds before dying, backoff resets to 1s.
+- **Clean Stop**: Pressing `Ctrl+C` terminates the supervisor and shuts down the server cleanly without restarting.
+- **Linux systemd**: `deploy/scram.service` configures `Restart=always` and `RestartSec=3s`.
+
+### Production File Logging & Sanitization
+- When `NODE_ENV=production` (and `LOG_FILE!=0`), structured JSON logs are written to `data/logs/server-YYYY-MM-DD.log`.
+- **Sanitization**: Passwords, tokens, JWTs, answers, and keys are automatically replaced with `[REDACTED]`.
+- **Rotation**: Logs rotate daily and files older than 7 days are automatically pruned.
+- Inspect recent logs:
+  ```powershell
+  Get-Content -Tail 50 -Wait data/logs/server-$(Get-Date -Format 'yyyy-MM-dd').log
+  ```
+
+### Database Integrity & PRAGMA integrity_check
+On startup, the server automatically checks SQLite integrity (`PRAGMA integrity_check`).
+- If corruption is detected, in production the server **refuses to start** to prevent data degradation.
+- **Recovery Procedure**:
+  1. Inspect available backups in `data/backups/`.
+  2. Restore the latest known good backup:
+     ```powershell
+     npm run restore -- data/backups/scram-backup-<latest>.db
+     ```
+  3. Start the server again.
+
+### Monitoring Health & Operator Metrics
+- Liveness check (public): `GET /api/health` returns `{ ok: true, uptimeSec, rooms, tick, lastBackupAt }`.
+- Detailed operational metrics (admin only): `GET /api/admin/metrics` returns connected socket counts per namespace, team distribution across phases, memory (RSS/heap), event-loop lag p95, snapshot age, event queue length, and DB file size.
+- Audit trail (admin only): `GET /api/admin/audit?limit=200` returns the persistent history of operator mutations.
 
 ### Emergency Failover Procedure (Primary Host Dies)
 1. Unplug Ethernet cable from primary laptop; plug into standby laptop.
@@ -115,6 +170,18 @@ npm run admin -- add-time team-14 5
 
 # Broadcast server announcement banner to all player consoles
 npm run admin -- announce "5 minutes remaining before scheduled grid disconnect"
+
+# Live terminal monitoring dashboard (refreshes every 2s)
+npm run admin -- watch
+
+# Check who is connected on a specific team
+npm run admin -- who team-14
+
+# Query administrative audit trail
+npm run admin -- audit --limit 50
+
+# Export complete event deliverables (results.csv, summary.json, per-team blackboxes)
+npm run admin -- export-all
 
 # Emergency force-start a team stuck in lobby
 npm run admin -- force-start team-08

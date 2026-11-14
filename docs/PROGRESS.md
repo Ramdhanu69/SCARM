@@ -10,10 +10,17 @@ left uncommitted on purpose. From R3 onward the work is done serially by one eng
 | R1 generator core (`tools/generator/scram_gen`) | Done |
 | R2 templates | Done: 10 core + 3 metas, all green in the shared harness (see inventory) |
 | R3 assignment, uniqueness, difficulty, reports | Done, verified at 50 teams |
-| R4 scripts | Done: `import-teams`, `export-seeds`, `admin`, `backup`, `restore`, `docs-protocol`, `sim-director`, verified with `scripts.test.ts` (4/4) |
+| R4 scripts | Done: `import-teams`, `export-seeds`, `admin`, `backup`, `restore`, `docs-protocol`, `sim-director`, verified with `scripts.test.ts` (5/5) |
 | R5 bots, sim:full, loadtest | Done: `bots.ts` (50 teams + solo dev helper), `loadtest.ts` (200 sockets churn), `sim-full.ts` (200 bots, mid-run restore, 0 leaks, tick/memory assertions) |
 | R6 deploy, docs, demo | Done: `deploy/` (`start-lan.ps1`, `scram.service`, `Caddyfile`, `FIREWALL.md`), complete docs (`README.md`, `OPERATIONS.md`, `ARCHITECTURE.md`, `PUZZLES.md`, `GENERATOR.md`, `DIRECTOR.md`, `HANDOFF.md`), `demo.ts` (`demo` and `demo:reset`) |
 | R7 audit (done by hand, no reviewer agent) | Done: single-agent security & leak audit; verified outbound data zero-leak, file endpoint auth/traversal defense, snapshot/restore edge cases (paused, countdown, mid-crisis); regression tests added |
+| WP1 Docs Truth | Done: HANDOFF/README/OPERATIONS corrected to code reality; `docs-consistency.test.ts` verified |
+| WP2 Presence & Appearance | Done: 10 Hz presence batching, rate-limiting, `presence.test.ts`, 200-socket loadtest verified |
+| WP3 Resilience | Done: crash guards, supervised restart, VACUUM INTO auto-backups, DB integrity refusal, `resilience.test.ts`, `crash.test.ts` |
+| WP4 Secrets, Preflight, Production Guards | Done: `init-event.ts`, generator metadata, `preflight.ts` (14 checks), `assertProductionPacksClean`, `.env.example` |
+| WP5 Admin Audit & Operator Tools | Done: `admin -- audit`, `admin -- watch`, `admin -- who`, `admin -- export-all`, verified with `scripts.test.ts` |
+| WP6 Serving, CI, Hygiene | Done: static asset immutable headers, CSP worker-src, `.github/workflows/ci.yml`, `.nvmrc`, `Dockerfile`, `.dockerignore`, `npm audit` documented |
+| WP7 Final Verification | Done: all suites pass (86 vitest, 129 pytest --runslow, drift check 0 drift, 50x4 sim:full 0 leaks, loadtest 200 sockets churn, demo smoke test) |
 
 ## Template inventory (2026-11-14, `pytest tools/generator/tests --runslow`: all passed)
 
@@ -49,6 +56,144 @@ through the full harness before being accepted.
 - `npm run sim:full`: 50 teams x 4 bots (200 sockets) full in-process simulation (`TIME_SCALE=60`), mid-run stop and DB restore, 0 leak violations, submit latency < 100ms, flat RSS memory, tick p95 within budget.
 - `npm run loadtest`: 200 concurrent sockets with connection churn.
 - `npm run demo`: Clean interactive startup with 6 demo teams, LAN URLs printed, and solo developer bot testing command.
+
+## Final Hardening: WP1 Docs Truth (Completed)
+Verified and aligned all documentation against the source code:
+1. Fixed dev admin token: Replaced `dev-admin-token-change-in-production` with the true default `dev-admin-token` from `apps/server/src/config.ts`.
+2. Fixed block kinds: Replaced imaginary kinds `matrix`, `switch`, `indicator` with the real 10 kinds from `packages/shared/src/blocks.ts` (`text`, `table`, `graph`, `code`, `log`, `hexdump`, `panel`, `grid`, `keyvalue`, `file_link`), documenting their exact data shapes.
+3. Fixed event names & endpoints: Replaced `role:claim` with `lobby:claimRole` / `lobby:releaseRole`. Fixed Black Box endpoint to `GET /api/blackbox/:teamKey`. Corrected `kicked` reasons (`logged_in_elsewhere`, `replaced`, `kicked_by_admin`, `removed`).
+4. Fixed Director telegraph timing: Corrected 8-12s claim to the actual 2000-3000 ms range defined in `apps/server/src/director.config.ts`.
+5. Fixed SCRAM turn window: Corrected static 15s claim to `scramWindowMs` (5000 ms) + `scramWindowPerMissingMs` (4000 ms per missing human player).
+6. Fixed ability values: Updated `PUZZLES.md` and `HANDOFF.md` to match `DEFAULT_SETTINGS` and actual mechanics (`field_repair` relieves 4 points or cancels effect; `hold_the_line` freezes drift for 60s; `override` clears lock with +3 alarm penalty; `forecast` 240s horizon).
+7. Fixed ending enum: Replaced `MELTDOWN_TIME` with `MELTDOWN_TIMER`.
+8. Fixed environment commands: Replaced sample `SCRAM_MASTER_SEED` values with guidance to generate random high-entropy seeds, providing both PowerShell (`$env:SCRAM_MASTER_SEED = ...`) and bash syntax.
+9. Added `apps/server/test/docs-consistency.test.ts` asserting backticked tokens, valid REST routes, block kinds, and forbidden strings; test fails on stale docs and passes on corrected docs.
+
+## Final Hardening: WP2 Presence and Appearance (Completed)
+Non-authoritative cosmetic multiplayer functionality implemented with strict safety boundaries:
+1. Schema & Protocol additions:
+   - Added `AppearanceSchema` (`skin: 0..7`, `hat: 0..7`), `PresenceFacingSchema`, `PresenceAnimSchema`, `PresenceUpdateSchema` (`x, y` clamped to `[-20000, 20000]`, strict validation rejecting unknown keys), and `PresenceStatePayloadSchema`.
+   - Added `lobby:setAppearance` and `presence:update` to `PLAY_C2S`. Added `presence:state` to `PLAY_S2C`.
+   - Updated `PlayerViewSchema.shape.members` with optional `appearance`.
+   - Added `bad_appearance` error code and regenerated `docs/PROTOCOL.md` (verified via `--check`).
+2. Server Engine implementation:
+   - In `apps/server/src/room.ts`: member appearance state, `lobby:setAppearance` handler (does not affect countdown or ready flags), `presence:update` handler, `tickPresence(now)` batching broadcast at <= 10 Hz, 2s full presence sync, offline disconnect tracking.
+   - In `apps/server/src/app.ts`: dedicated 20 msgs/sec rate limiter for presence socket updates isolated from normal action buckets; volatile broadcast via `play.to('team:${teamId}').volatile.emit('presence:state', payload)`.
+   - Added comprehensive tests in `apps/server/test/presence.test.ts` (3/3 passing: bounds validation, persistence through countdown, rate limiter isolation, offline flags).
+3. Telemetry & Load Verification:
+   - `loadtest.ts --presence --duration 15` (200 sockets with 10 disconnects/reconnects per sec and 10 Hz presence):
+     * Initial Connected: 200/200, Socket Errors: 0, Churn Reconnects: 145
+     * Ping Latency: p50 = 5.8 ms, p95 = 22.4 ms (< 100 ms threshold)
+     * Event Loop Lag p95: 33.9 ms
+     * Process CPU: 19%
+   - `sim:full.ts` (50 teams x 4 bots = 200 sockets, 10 Hz presence, mid-run restore):
+     * Payloads Checked: 7,690 (Contract > 500)
+     * Leak Violations: 0 (Contract = 0)
+     * Leaderboard Rows: 50/50
+     * Submit Latency p95: 8.8 ms (< 100 ms)
+     * RSS Growth: -3.1 MB (< 400 MB)
+     * Tick p95: 0.9 ms (< 20 ms budget), Tick Max: 3.35 ms
+     * ALL CONTRACTS PASSED.
+
+## Final Hardening: WP3 Resilience (Completed)
+Production crash guards, supervision, auto-backups, and integrity defenses verified:
+1. Process Crash Guards:
+   - Added `uncaughtException` and `unhandledRejection` handlers in `apps/server/src/main.ts` logging stack traces as JSON and performing emergency `mgr.persist(true)` snapshot flushes before exit(1).
+   - Added 5-second bounded shutdown timeout on `SIGINT` and `SIGTERM` with clean socket, HTTP, database, and snapshot teardown.
+2. Supervised Launch:
+   - Created `deploy/run-supervised.ps1`: loads `.env`, logs to daily `data/logs/server-YYYY-MM-DD.log`, manages exponential backoff restart loops (1s, 2s, 5s cap), resets backoff after 60s uptime, and traps Ctrl+C for clean exit.
+   - Updated `deploy/start-lan.ps1` with `-Supervised` switch delegating to the supervisor.
+   - Verified `deploy/scram.service` has `Restart=always` and `RestartSec=3s`.
+3. Auto-Backups:
+   - Implemented background wall-clock backup timer in `RoomManager` (`BACKUP_EVERY_MIN`, default 10m in production, 0 = off) performing SQLite `VACUUM INTO` snapshots to `data/backups/scram-backup-<timestamp>.db`.
+   - Automatic pruning to keep the latest `BACKUP_KEEP` copies (default 24).
+   - Updated `scripts/backup.ts` to accept `--keep <n>` using shared `pruneBackups()`.
+   - Exposed `lastBackupAt` in `/api/health` and `/api/admin/state`.
+4. Production File Logging:
+   - Appends JSON lines to daily log files in production (`LOG_FILE!=0`).
+   - Strict log sanitization function `sanitize()` replacing passwords, tokens, JWTs, answers, and keys with `[REDACTED]`.
+   - Automatic log rotation and pruning of log files older than 7 days.
+5. Database Integrity & WAL:
+   - Pre-boot `PRAGMA integrity_check` refuses to boot in production with recovery guidance if corruption is found.
+   - Configured `PRAGMA busy_timeout = 5000` and `PRAGMA wal_checkpoint(TRUNCATE)` on clean close.
+6. Health & Metrics:
+   - Public `GET /api/health` remains minimal (`ok`, `uptimeSec`, `rooms`, `tick`, `lastBackupAt`).
+   - Added authenticated `GET /api/admin/metrics` reporting socket counts by namespace, phase breakdown, memory usage (RSS/heap), event-loop lag p95, snapshot age, queue size, and DB size.
+   - Added `admin_audit` table and `GET /api/admin/audit?limit=200` endpoint.
+   - Regenerated `docs/PROTOCOL.md` and passed drift checks.
+7. Verification & Tests:
+   - Created `apps/server/test/resilience.test.ts` (5/5 tests passed: log sanitization, log retention pruning, backup pruning, DB corruption refusal, metrics/audit routes).
+   - Created `apps/server/test/crash.test.ts` (passed: child-process hard SIGKILL mid-game, instant server reboot on identical DB, clock/gauge resumption, and puzzle submission verification).
+   - Updated `docs/OPERATIONS.md`.
+
+## Final Hardening: WP4 Secrets, Preflight, and Production Guards (Completed)
+Production environment isolation, secret generation, and preflight checklist implemented:
+1. `init-event` Script (`scripts/init-event.ts`, `npm run init-event [--gen-seed] [--force]`):
+   - Interactive or automated (`--gen-seed`) creation of `.env` with crypto-secure random 32-hex `JWT_SECRET` and `ADMIN_TOKEN`.
+   - Generates 256-bit random hex master seed written with restrictive permissions (0600) to `data/secrets/master_seed.txt`.
+   - Prompts or fails safely if `.env` or `master_seed.txt` already exists unless `--force` is passed.
+2. Generator Metadata & Mode Tracking:
+   - `packwriter.py` records `mode` ("dev" or "event") and truncated `masterSeedFingerprint` in both `difficulty_report.json` and `uniqueness_report.json`.
+   - Updated `seeds.py` and `__main__.py` with `--master-seed-file` support, auto-reading `data/secrets/master_seed.txt` when `--master-seed` is not passed on CLI.
+3. Production Guards:
+   - Implemented `assertProductionPacksClean()` in `apps/server/src/packs.ts` and wired into `createApp()` in `apps/server/src/app.ts` when `NODE_ENV=production`.
+   - Hard exit refusal if `answers.dev.json` or `_dev/` pack directories exist inside `packsDir`.
+   - Verified via unit test in `apps/server/test/resilience.test.ts` (refuses `_dev`, refuses `answers.dev.json`, permits clean packs).
+4. Preflight Script (`scripts/preflight.ts`, `npm run preflight [-- --expect 50]`):
+   - 14 automated verification gates:
+     1. Database file exists (`data/scram.db`)
+     2. SQLite integrity check passes (`PRAGMA integrity_check`)
+     3. Team count matches expectation (e.g. >= 50)
+     4. Packs directory exists (`data/packs/`)
+     5. Every team has a valid `pack.json`
+     6. No `_dev` directory in production packs
+     7. No `answers.dev.json` in any pack
+     8. Generator report exists and indicates `event` mode
+     9. Dialogue file exists and contains valid dialogue lines
+     10. `JWT_SECRET` is strong (non-dev, >= 16 chars)
+     11. `ADMIN_TOKEN` is strong (non-dev, >= 16 chars)
+     12. Port availability check (attempts bind on configured port)
+     13. Windows Firewall rule check (PowerShell `Get-NetFirewallRule`)
+     14. Backups directory writable
+5. `.env.example`:
+   - Complete reference covering all server and generator options with safe placeholder descriptions.
+
+## Final Hardening: WP5 Admin Audit and Operator Tools (Completed)
+Operator CLI expanded with live monitoring, team investigation, audit inspection, and bulk export:
+1. `scripts/admin.ts`:
+   - `admin -- audit [--limit N]`: Formatted tabular output of administrative mutations from `GET /api/admin/audit` (timestamp, action, target, params, IP, source).
+   - `admin -- who <teamKey>`: Inspects connected members, assigned roles, online/offline status, and readiness for a given team.
+   - `admin -- watch`: 2s live ANSI terminal polling dashboard display showing server status, gate/director state, socket counts, memory usage (RSS/heap), event-loop lag p95, tick latency, and phase distributions.
+   - `admin -- export-all`: Automatic bulk artifact exporter writing to `data/exports/<timestamp>/`:
+     * `results.csv` (final rankings, score, wrongs, hints)
+     * `summary.json` (aggregate metadata, settings, and team states)
+     * `blackbox-<teamKey>.json` for every team (complete event timeline, wrong answers, hints, Murphy dialogue, concepts for ended teams; state metadata for running teams).
+2. Verification:
+   - Added automated tests in `apps/server/test/scripts.test.ts` exercising `admin status`, `admin who`, `admin gate`, `admin audit`, and `admin export-all` against an active server.
+   - Verified export directory generation and deliverables.
+
+## Final Hardening: WP6 Serving, CI, and Hygiene (Completed)
+Static asset delivery, continuous integration, containerization, and dependency hygiene completed:
+1. Static Serving & Headers (`apps/server/src/http.ts`):
+   - Caching headers: `Cache-Control: public, max-age=31536000, immutable` for `/assets/*`, `no-cache` for `index.html`.
+   - Security headers: CSP includes `worker-src 'self' blob:` and `connect-src 'self' ws: wss:`.
+   - Tunable socket keepalive: `SOCKET_PING_INTERVAL_MS` (default 25s) and `SOCKET_PING_TIMEOUT_MS` (default 20s).
+2. Continuous Integration (`.github/workflows/ci.yml`):
+   - Complete GitHub Actions pipeline running on `ubuntu-latest` with Node 22 and Python 3.12.
+   - Verifies `npm run typecheck`, `npm run lint`, `npm run build`, `scripts/docs-protocol.ts --check`, `npm run test:ts` (vitest), `pytest`, and `npm run gen:dev`.
+3. Node Version & Containerization:
+   - Created `.nvmrc` pinned to Node `22`.
+   - Created multi-stage `Dockerfile` (builder with build tools -> slim runtime running as non-root `node` user, volume `/app/data`, `HEALTHCHECK` probing `/api/health`).
+   - Created `.dockerignore` excluding dependencies, artifacts, secrets, and caches.
+4. Dependency Audit (`npm audit --omit=dev`):
+   - 5 vulnerabilities reported in upstream transitive dependencies:
+     * `express@4.21.2` -> `body-parser` (GHSA-v422-hmwv-36x6, GHSA-27r3-jxmh-p828), `path-to-regexp` (GHSA-37ch-88jc-xwx2), `qs` (GHSA-w7fw-mjwx-w883, GHSA-6rw7-vpxm-498p, GHSA-q8mj-m7cp-5q26, GHSA-4mjr-xmp4-gh2g).
+       Mitigation: In SCRAM, `express.json({ limit: '100kb' })` strictly bounds request body parsing sizes, and strict IP/email rate limiters guard public endpoints. Upgrading Express to 4.22+ or 5.x would require breaking changes.
+     * `zod@3.24.1` (GHSA-mrhx-c7xc-m3w5): Potential memory exhaustion on oversized unbounded collections.
+       Mitigation: In SCRAM, all inbound network payloads are bounded by HTTP limits (100 KB) and Socket.IO frame limits (64 KB `maxHttpBufferSize`). Zod 4 is an incompatible breaking major release.
+
+
+
 
 ## Budget (estimate, 1,000,000 total)
 

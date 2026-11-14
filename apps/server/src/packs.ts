@@ -101,6 +101,28 @@ export function loadPack(dir: string): LoadedPack {
   return indexPack(pack, dir);
 }
 
+/** Refuse to start in production if any dev packs or dev answer files are present. */
+export function assertProductionPacksClean(packsDir: string): void {
+  if (!fs.existsSync(packsDir)) return;
+  const entries = fs.readdirSync(packsDir, { withFileTypes: true });
+  for (const e of entries) {
+    if (e.isDirectory() && e.name === DEV_PACK_KEY) {
+      throw new Error('REFUSING TO RUN PRODUCTION EVENT: dev packs/answers detected. Delete them or re-run generator in event mode.');
+    }
+  }
+  const checkDir = (dir: string): void => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        checkDir(full);
+      } else if (ent.name === 'answers.dev.json') {
+        throw new Error('REFUSING TO RUN PRODUCTION EVENT: dev packs/answers detected. Delete them or re-run generator in event mode.');
+      }
+    }
+  };
+  checkDir(packsDir);
+}
+
 /** The team's own pack, or the shared dev pack when allowed. Null when neither exists. */
 export function loadTeamPack(packsDir: string, teamKey: string, allowDevPack: boolean): LoadedPack | null {
   const own = path.join(packsDir, teamKey);

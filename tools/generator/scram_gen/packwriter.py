@@ -321,24 +321,28 @@ def generate(master: int, team_keys: list[str], out_dir: Path, cfg: Config, log=
         failures += [f"{team_key}: {e}" for e in errs]
         built.append(tb)
         log(f"  {team_key}: difficulty {tb.pack['difficulty']['total']:.1f}/{target:.1f}, attempt {tb.attempt}" + (f", {len(errs)} PROBLEMS" if errs else ""))
-    failures += write_reports(out_dir, built, target, cfg, failures)
+    failures += write_reports(out_dir, built, target, cfg, failures, master=master)
     for f in failures[:30]:
         log(f"FAIL {f}")
     log(f"{len(built)}/{len(team_keys)} packs written to {out_dir}; {len(failures)} failure(s); reports in {out_dir / 'reports'}")
     return 1 if failures else 0
 
 
-def write_reports(out_dir: Path, built: list[TeamBuild], target: float, cfg: Config, failures: list[str]) -> list[str]:
+def write_reports(out_dir: Path, built: list[TeamBuild], target: float, cfg: Config, failures: list[str], master: int = 0) -> list[str]:
     """Writes the four reports; returns report-level failures (quirk rate)."""
     reports = out_dir / "reports"
     reports.mkdir(parents=True, exist_ok=True)
     n = len(built)
+    mode = "dev" if (cfg.emit_answers or any(tb.pack["teamKey"] == "_dev" for tb in built)) else "event"
+    master_fingerprint = hashlib.sha256(str(master).encode("utf-8")).hexdigest()[:8]
     orders: dict[str, int] = {}
     for tb in built:
         seq = canonical([[s["templateId"] for s in [*z["puzzles"], z["meta"]]] for z in tb.pack["zones"]] + [tb.pack["zoneOrder"]])
         orders[seq] = orders.get(seq, 0) + 1
     all_content = [h for tb in built for h in tb.content.values()]
     uniqueness = {
+        "mode": mode,
+        "masterSeedFingerprint": master_fingerprint,
         "teams": n,
         "distinctUniquenessHashes": len({tb.pack["uniquenessHash"] for tb in built}),
         "pairsCompared": n * (n - 1) // 2,
@@ -363,6 +367,8 @@ def write_reports(out_dir: Path, built: list[TeamBuild], target: float, cfg: Con
     totals = {tb.pack["teamKey"]: tb.pack["difficulty"]["total"] for tb in built}
     values = list(totals.values()) or [0.0]
     difficulty = {
+        "mode": mode,
+        "masterSeedFingerprint": master_fingerprint,
         "target": target, "tolerance": cfg.tolerance, "min": min(values), "max": max(values),
         "spread": round(max(values) - min(values), 3),
         "withinTolerance": sum(abs(v - target) <= cfg.tolerance * target for v in totals.values()),

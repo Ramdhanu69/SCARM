@@ -29,7 +29,9 @@
     "demo:reset": "tsx scripts/demo.ts --reset",
     "backup": "tsx scripts/backup.ts",
     "restore": "tsx scripts/restore.ts",
-    "docs:protocol": "tsx scripts/docs-protocol.ts"
+    "docs:protocol": "tsx scripts/docs-protocol.ts",
+    "init-event": "tsx scripts/init-event.ts",
+    "preflight": "tsx scripts/preflight.ts"
   },
   "devDependencies": {
     "@types/bcryptjs": "2.4.6",
