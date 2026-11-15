@@ -1,0 +1,318 @@
+// In-game HUD: DOM layered over the canvas, so every number is real text and every control is a button.
+import { ABILITY_IDS, type AbilityId, type AvatarState, type DirectorEventType, type MurphyLine, type PlayerView } from '@scram/shared';
+import { ctx2d } from '../engine/canvas';
+import { gaugeColor } from '../gfx/palette';
+import { iconSprite, skullSprite, spriteCanvas } from '../gfx/sprites';
+import { formatClock } from '../net/sync';
+import type { ConnState } from '../net/play';
+import { clear, el } from '../ui/dom';
+import { ROLE_LABEL } from '../game/world';
+
+export const ABILITY_INFO: Record<AbilityId, { name: string; what: string }> = {
+  hold_the_line: { name: 'Hold the line', what: 'Freeze the instability drift for a while.' },
+  forecast: { name: 'Forecast', what: 'Reveal what MURPHY is planning next.' },
+  field_repair: { name: 'Field repair', what: 'Cancel the active crisis, or bleed off some instability.' },
+  override: { name: 'Override', what: 'Break a console lock. Raises an alarm and costs instability.' },
+};
+
+export const EVENT_LABEL: Record<DirectorEventType, string> = {
+  aftershock: 'Aftershock',
+  pipe_burst: 'Pipe burst',
+  panic_mode: 'Panic mode',
+  locked_console: 'Console locked',
+  flicker: 'Power flicker',
+  fake_alarm: 'Alarm',
+  bad_mother_advice: 'Interference',
+};
+
+export type ToastKind = 'info' | 'good' | 'warn' | 'bad';
+
+export interface HudTick {
+  serverNow: number;
+  remainingMs: number | null;
+  instability: number | null;
+  driftFrozen: boolean;
+}
+
+export interface HudHandlers {
+  ability(id: AbilityId): void;
+  toggleMute(): boolean;
+  help(): void;
+  logout(): void;
+}
+
+interface AbilitySlot {
+  btn: HTMLButtonElement;
+  uses: HTMLElement;
+  cd: HTMLElement;
+  cooldownUntil: number;
+  total: number;
+  lastFrac: number;
+}
+
+const set = (node: HTMLElement, text: string): void => {
+  if (node.textContent !== text) node.textContent = text;
+};
+
+export class Hud {
+  readonly root: HTMLElement;
+  private readonly teamName = el('span', { class: 'team-name' });
+  private readonly role = el('span', { class: 'chip', hidden: true });
+  private readonly aux = el('span', { class: 'chip chip-dim', hidden: true });
+  private readonly timer = el('div', { class: 'timer', role: 'timer', 'aria-label': 'Time remaining' });
+  private readonly gauge = el('div', { class: 'gauge', role: 'meter', 'aria-label': 'Core instability', 'aria-valuemin': '0', 'aria-valuemax': '100' });
+  private readonly gaugeNum = el('span', { class: 'gauge-num' });
+  private readonly zones = el('div', { class: 'zones', role: 'list', 'aria-label': 'Zones' });
+  private readonly conn = el('span', { class: 'conn', role: 'status', 'data-state': 'connecting', title: 'Connection' });
+  private readonly muteBtn: HTMLButtonElement;
+  private readonly bannerEl = el('div', { class: 'hud-banner', role: 'alert', hidden: true });
+  private readonly effects = el('div', { class: 'hud-effects' });
+  private readonly toasts = el('div', { class: 'hud-toasts', role: 'log', 'aria-live': 'polite' });
+  private readonly murphyFace: HTMLCanvasElement;
+  private readonly murphyText = el('div', { class: 'murphy-text', 'data-empty': 'true', 'aria-live': 'polite' });
+  private readonly hotbar = el('div', { class: 'hud-hotbar', role: 'toolbar', 'aria-label': 'Abilities' });
+  private readonly debug = el('pre', { class: 'hud-debug', hidden: true });
+  private readonly core = el('div', { class: 'hud-core' });
+  private readonly slots = new Map<AbilityId, AbilitySlot>();
+  private zonesSig = '';
+  private effectsSig = '';
+  private effectChips: { node: HTMLElement; label: string; endsAt: number }[] = [];
+  private frozenChip: HTMLElement | null = null;
+  private auxReadyAt = 0;
+  private telegraph: { label: string; at: number } | null = null;
+  private banner: { text: string; kind: ToastKind } | null = null;
+  private say: { line: MurphyLine; shown: number; startedAt: number; doneAt: number } | null = null;
+  private faceKey = '';
+  /** MURPHY's face state for the in-world monitors. */
+  murphy: { state: AvatarState; talking: boolean } = { state: 'idle', talking: false };
+
+  constructor(parent: HTMLElement, on: HudHandlers) {
+    this.muteBtn = el('button', { class: 'hud-btn', type: 'button', title: 'Mute (M)', on: { click: () => this.setMuted(on.toggleMute()) } });
+    const help = el('button', { class: 'hud-btn', type: 'button', text: '?', title: 'Controls (H)', 'aria-label': 'Controls', on: { click: () => on.help() } });
+    const out = el('button', { class: 'hud-btn', type: 'button', text: 'Exit', title: 'Log out', on: { click: () => on.logout() } });
+    this.gauge.append(el('div', { class: 'gauge-fill' }), this.gaugeNum);
+    this.core.append(this.timer, this.gauge);
+    this.murphyFace = spriteCanvas(skullSprite('idle', false), 'pix murphy-face');
+    for (const [i, id] of ABILITY_IDS.entries()) {
+      const info = ABILITY_INFO[id];
+      const uses = el('span', { class: 'ab-uses' });
+      const cd = el('span', { class: 'ab-cd' });
+      const btn = el(
+        'button',
+        { class: 'ability', type: 'button', title: `${info.name} (${i + 1}): ${info.what}`, on: { click: () => on.ability(id) } },
+        spriteCanvas(iconSprite(id)),
+        el('span', { class: 'ab-key', text: String(i + 1) }),
+        uses,
+        cd,
+      );
+      this.slots.set(id, { btn, uses, cd, cooldownUntil: 0, total: 1, lastFrac: -1 });
+      this.hotbar.append(btn);
+    }
+    this.root = el(
+      'div',
+      { class: 'hud' },
+      el('div', { class: 'hud-top' }, el('div', { class: 'hud-team' }, this.teamName, this.role, this.aux), this.core, el('div', { class: 'hud-right' }, this.zones, this.conn, this.muteBtn, help, out)),
+      this.bannerEl,
+      this.effects,
+      this.toasts,
+      el('div', { class: 'hud-murphy' }, this.murphyFace, this.murphyText),
+      this.hotbar,
+      this.debug,
+    );
+    parent.append(this.root);
+  }
+
+  setMuted(muted: boolean): void {
+    this.muteBtn.textContent = muted ? 'Muted' : 'Sound';
+    this.muteBtn.setAttribute('aria-pressed', String(muted));
+  }
+
+  setConn(state: ConnState): void {
+    this.conn.dataset.state = state;
+    this.conn.title = `Connection: ${state}`;
+    this.conn.setAttribute('aria-label', `Connection ${state}`);
+  }
+
+  setView(v: PlayerView, serverNow: number): void {
+    set(this.teamName, v.team.name);
+    const con = v.you.console;
+    this.role.hidden = !con;
+    if (con) set(this.role, v.you.isAux ? `AUX ${ROLE_LABEL[con]}` : ROLE_LABEL[con]);
+    this.auxReadyAt = v.you.auxSwitchReadyAt;
+
+    const inGame = v.phase === 'PLAYING' || v.phase === 'ENDED';
+    this.core.hidden = !inGame || !v.clock;
+    this.hotbar.hidden = v.phase !== 'PLAYING';
+    this.zones.hidden = !inGame;
+
+    const zsig = v.zones.map((z) => `${z.id}:${z.status}`).join('|');
+    if (zsig !== this.zonesSig) {
+      this.zonesSig = zsig;
+      clear(this.zones);
+      v.zones.forEach((z, i) =>
+        this.zones.append(el('span', { class: 'zone-pip', role: 'listitem', 'data-status': z.status, title: `Zone ${i + 1}: ${z.name} (${z.status})`, 'aria-label': `Zone ${i + 1} ${z.name}: ${z.status}` })),
+      );
+    }
+
+    for (const a of v.abilities) {
+      const slot = this.slots.get(a.id);
+      if (!slot) continue;
+      const mine = con === a.role;
+      slot.btn.dataset.mine = String(mine);
+      set(slot.uses, `x${a.usesLeft}`);
+      if (a.cooldownUntil !== slot.cooldownUntil) {
+        slot.cooldownUntil = a.cooldownUntil;
+        slot.total = Math.max(1000, a.cooldownUntil - serverNow);
+      }
+      const ready = a.cooldownUntil <= serverNow;
+      slot.btn.setAttribute('aria-disabled', String(!(mine && a.usesLeft > 0 && ready)));
+      const info = ABILITY_INFO[a.id];
+      slot.btn.setAttribute('aria-label', `${info.name}, ${ROLE_LABEL[a.role]} ability, ${a.usesLeft} uses left${ready ? '' : ', cooling down'}${mine ? '' : ', not your console'}`);
+    }
+
+    const esig = v.effects.map((e) => `${e.id}:${e.type}:${e.endsAt}:${e.targetRole}`).join('|');
+    if (esig !== this.effectsSig) {
+      this.effectsSig = esig;
+      this.effectChips.forEach((c) => c.node.remove());
+      this.effectChips = v.effects.map((e) => {
+        const label = `${EVENT_LABEL[e.type] ?? e.type}${e.targetRole ? `: ${ROLE_LABEL[e.targetRole]}` : ''}`;
+        const node = el('div', { class: `chip ${e.type === 'flicker' ? 'chip-warn' : 'chip-bad'}`, role: 'status' });
+        this.effects.append(node);
+        return { node, label, endsAt: e.endsAt };
+      });
+    }
+    this.paused = v.alerts.paused;
+  }
+
+  private paused = false;
+
+  /** Cheap per-frame updates: only touches the DOM when a displayed value changed. */
+  tick(t: HudTick): void {
+    if (t.remainingMs !== null) {
+      set(this.timer, formatClock(t.remainingMs));
+      this.timer.classList.toggle('is-low', t.remainingMs < 5 * 60000 && !this.paused);
+      this.timer.classList.toggle('is-paused', this.paused);
+    }
+    if (t.instability !== null) {
+      const pct = Math.round(t.instability);
+      const label = `${pct}%`;
+      if (this.gaugeNum.textContent !== label) {
+        this.gaugeNum.textContent = label;
+        this.gauge.setAttribute('aria-valuenow', String(pct));
+        this.gauge.style.setProperty('--gcol', gaugeColor(t.instability));
+      }
+      this.gauge.style.setProperty('--level', `${t.instability.toFixed(1)}%`);
+      this.gauge.classList.toggle('is-critical', t.instability >= 80);
+      this.gauge.classList.toggle('is-frozen', t.driftFrozen);
+    }
+    if (t.driftFrozen && !this.frozenChip) {
+      this.frozenChip = el('div', { class: 'chip chip-dim', text: 'Drift frozen', role: 'status' });
+      this.effects.prepend(this.frozenChip);
+    } else if (!t.driftFrozen && this.frozenChip) {
+      this.frozenChip.remove();
+      this.frozenChip = null;
+    }
+
+    for (const c of this.effectChips) set(c.node, `${c.label} ${Math.max(0, Math.ceil((c.endsAt - t.serverNow) / 1000))}s`);
+    const auxLeft = Math.ceil((this.auxReadyAt - t.serverNow) / 1000);
+    this.aux.hidden = auxLeft <= 0;
+    if (auxLeft > 0) set(this.aux, `Aux switch ${auxLeft}s`);
+
+    for (const slot of this.slots.values()) {
+      const left = slot.cooldownUntil - t.serverNow;
+      const frac = left > 0 ? Math.min(1, left / slot.total) : 0;
+      if (Math.abs(frac - slot.lastFrac) > 0.004 || (frac === 0 && slot.lastFrac !== 0)) {
+        slot.lastFrac = frac;
+        slot.btn.style.setProperty('--cd', frac.toFixed(3));
+      }
+      set(slot.cd, left > 0 ? String(Math.ceil(left / 1000)) : '');
+    }
+
+    // Banner priority: telegraph countdown, then whatever was set explicitly.
+    const now = performance.now();
+    if (this.telegraph && now >= this.telegraph.at + 400) this.telegraph = null;
+    if (this.telegraph) {
+      const s = Math.max(0, (this.telegraph.at - now) / 1000);
+      this.showBanner(`Warning: ${this.telegraph.label} in ${s.toFixed(1)}`, 'warn');
+    } else if (this.banner) this.showBanner(this.banner.text, this.banner.kind);
+    else this.bannerEl.hidden = true;
+
+    this.tickMurphy(now);
+  }
+
+  private showBanner(text: string, kind: ToastKind): void {
+    this.bannerEl.hidden = false;
+    this.bannerEl.dataset.kind = kind;
+    set(this.bannerEl, text);
+  }
+
+  /** A persistent banner (paused, reconnecting). Pass null to clear it. */
+  setBanner(text: string | null, kind: ToastKind = 'warn'): void {
+    this.banner = text ? { text, kind } : null;
+  }
+
+  showTelegraph(type: DirectorEventType, inMs: number): void {
+    this.telegraph = { label: EVENT_LABEL[type] ?? 'Trouble', at: performance.now() + Math.max(0, inMs) };
+  }
+
+  /** The warned event has started: the countdown is over whatever the local clock says. */
+  clearTelegraph(): void {
+    this.telegraph = null;
+  }
+
+  toast(text: string, kind: ToastKind = 'info', ms = 5200): void {
+    const node = el('div', { class: 'toast', 'data-kind': kind, text });
+    this.toasts.append(node);
+    while (this.toasts.childElementCount > 5) this.toasts.firstElementChild?.remove();
+    window.setTimeout(() => node.remove(), ms);
+  }
+
+  murphySay(line: MurphyLine): void {
+    if (!line || typeof line.text !== 'string') return;
+    const cps = Math.min(120, Math.max(8, Number(line.typeSpeedHint) || 30));
+    const now = performance.now();
+    this.say = { line, shown: -1, startedAt: now, doneAt: now + (line.text.length / cps) * 1000 };
+  }
+
+  private tickMurphy(now: number): void {
+    const say = this.say;
+    let state: AvatarState = 'idle';
+    let talking = false;
+    if (say) {
+      const total = say.line.text.length;
+      const k = Math.min(1, (now - say.startedAt) / Math.max(1, say.doneAt - say.startedAt));
+      const shown = Math.floor(total * k);
+      talking = shown < total;
+      state = say.line.avatarState ?? 'talk';
+      if (shown !== say.shown) {
+        say.shown = shown;
+        clear(this.murphyText);
+        this.murphyText.append(el('b', { text: 'MURPHY ' }), say.line.text.slice(0, shown));
+        this.murphyText.dataset.empty = 'false';
+      }
+      if (now > say.doneAt + 9000) {
+        this.say = null;
+        this.murphyText.dataset.empty = 'true';
+      } else if (!talking && now > say.doneAt + 1500 && state === 'talk') state = 'idle';
+    }
+    this.murphy = { state, talking };
+    const open = talking && Math.floor(now / 110) % 2 === 0;
+    const key = `${state}|${open}`;
+    if (key !== this.faceKey) {
+      this.faceKey = key;
+      const ctx = ctx2d(this.murphyFace);
+      ctx.clearRect(0, 0, 12, 11);
+      ctx.drawImage(skullSprite(state, open), 0, 0);
+      this.murphyFace.dataset.state = state;
+    }
+  }
+
+  setDebug(text: string | null): void {
+    this.debug.hidden = text === null;
+    if (text !== null) set(this.debug, text);
+  }
+
+  dispose(): void {
+    this.root.remove();
+  }
+}

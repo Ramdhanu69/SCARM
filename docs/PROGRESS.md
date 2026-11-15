@@ -287,3 +287,114 @@ Independent re-run of every check on the uncommitted working tree (single agent,
 - `npm run sim:full` (one run, exit 0): 200/200 sockets connected, mid-run stop + DB restore + restart OK, 200/200 reconnected, all 50 teams finished. 44,540 payloads checked, 0 leaks, submit p95 96.1 ms (limit 100, thin margin), RSS +122.3 MB, tick p95 4.4 ms. Submission count is enforced > 0 by the harness but not printed.
 - Not run here: `pytest tools/generator/tests`, frontend, any git commit.
 
+
+## Frontend (2026-11-15)
+
+The client in `apps/client`, built by a single agent with no commits. Server, shared and generator
+code were not touched. Architecture and controls: [FRONTEND.md](FRONTEND.md). Backend findings:
+[FRONTEND_NOTES.md](FRONTEND_NOTES.md).
+
+"Verified" below means it was run in Chrome against `npm run demo` and looked at, unless it says
+unit test. The eight checkpoints were written up together at the end of the work, not one by one.
+
+### Dependencies
+
+- `socket.io-client` 4.8.1 (runtime): the socket client the task allows.
+- `vite` 5.4.21 (dev): the bundler the task allows; also the dev server with a proxy to the API.
+- `happy-dom` 15.11.7 (dev): gives the unit tests a DOM so the block renderers can be tested for
+  "server strings never become markup" without a browser. Not in the bundle.
+- `opentype.js` 1.3.4 (dev): used only by `apps/client/scripts/gen-font.mjs` to turn the bitmap
+  glyphs into the DOM pixel font, so no font file is downloaded or hand-made. The generated module
+  is checked in; the library is not in the bundle.
+
+### M1: scaffold, engine, login, socket, debug HUD
+
+- Works (verified): Vite build served by the server under the strict CSP with no console errors;
+  login with a wrong password shows "Wrong email or password."; token restored on reload; socket
+  online; F3 debug overlay (fps, rev, rtt, clock offset, schema check).
+- Works (unit test): rev gate, clock model, presence interpolation, send throttle, stepper (22 tests).
+- Stubbed: nothing.
+- Next: M2.
+
+### M2: lobby
+
+- Works (verified): walk and jump, claim a role at its door, wardrobe (suit and hat applied), bots
+  shown at their spots with ready ticks, ready pad, countdown, start; two real clients see each
+  other; an admin reset returns a finished team to the hall with roles kept.
+- Stubbed: nothing. Name tags of players at adjacent doors can touch.
+- Next: M3.
+
+### M3: facility
+
+- Works (verified): facility scene, timer, gauge, zone pips, hotbar, ladder, lift, area changes,
+  teammate console toasts, AUX console for an unclaimed role, chamber sealed until every zone is
+  solved; joining a game already in progress lands in the facility.
+- Stubbed: nothing.
+- Next: M4.
+
+### M4: consoles and block renderers
+
+- Works (verified): console overlay with pack data; table, text and graph blocks; wrong answer
+  feedback and penalty; lockout with countdown; correct answer with concept toast; hint confirm,
+  delay, delivery, cooldown and rising cost; inventory with fragments and keys; all 16 puzzles of
+  the `_dev` pack solved through the UI.
+- Works (unit test): all ten block kinds, unknown-kind fallback, CSV and hexdump helpers, graph
+  layout, and the check that markup in server strings stays text (18 tests).
+- Not inspected closely: code, log, panel, keyvalue and file_link blocks. The `_dev` pack contains
+  them, so they were on screen during the solve run with no console errors, but only table, text
+  and graph were looked at in detail. Hexdump and grid are not in the pack: unit tests only.
+- Stubbed: nothing.
+- Next: M5.
+
+### M5: Director, MURPHY, SCRAM, cinematics, audio
+
+- Works (verified): telegraph banners; aftershock, locked console and power flicker effects;
+  MURPHY lines; field repair ability with uses and cooldown; wrong-console warning; critical state;
+  meltdown cinematic and debrief; SCRAM panel: wrong key (penalty, message), key insert, AUX switch
+  from the panel with cooldown, turn window bar, missed window (turns reset, penalty, message), and
+  a full win by two players covering four consoles; victory scene and win debrief with Black Box
+  and rank; pause banner; "Session ended" debrief after an admin force end.
+- Not seen in a browser: the pipe burst and panic mode visuals (those crises did not fire in the
+  sessions run).
+- Not verified: sound. The synth runs without errors, but nothing was listened to.
+- Next: M6.
+
+### M6: `/screen`
+
+- Works (verified): team tiles with status and gauge, leaderboard with top-three spotlight and
+  live reordering, event clock counting down, join address, ticker, zone-clear and win banners,
+  `RECONNECTING` when the server stops.
+- Not verified: a configured `SCREEN_KEY` (the demo server runs without one, so `?key=` was only
+  seen being ignored); meltdown, near-meltdown and first-solve banners.
+- Next: M7.
+
+### M7: `/admin`
+
+- Works (verified): token gate (bad token refused, good token kept for the tab); live stats and
+  team table; filter and sort; gate close/open; pause all and resume all; freeze and unfreeze;
+  Director on/off and intensity; announce; backup; report CSV download; reload MURPHY lines; per
+  team force start, pause, resume, add minutes, force end, reset, kick; Black Box modal; settings
+  save and restore; team import (bad CSV reports the row error, good CSV creates the team);
+  metrics; audit log; `Reconnecting` when the server stops. Confirm dialogs appear for the
+  destructive actions and Cancel leaves things unchanged.
+- Not run: import with "reset existing teams first" (the confirm dialog was checked, then
+  cancelled, to keep the demo teams).
+- Side effect of testing: the demo database now has one extra team, "UI Check Team", and Demo Team
+  1 lost one bot member. `npm run demo -- --reset` restores the stock demo data.
+- Next: M8.
+
+### M8: polish and docs
+
+- Works (verified): reconnect across a server restart; session takeover returns to login with a
+  reason; debrief can be closed and reopened; fixes found while testing (answer feedback target,
+  stale SCRAM messages, zone label past the last zone, wall clock label overlap, clipped
+  leaderboard state, settings layout).
+- Done, not looked at in a browser afterwards: SCRAM key field and button on one row; reduced
+  motion on the canvas (no shake, strobe, flash or dropouts).
+- Contrast: computed for the palette, body text colours are 5.8:1 or better on the panel
+  backgrounds. No automated accessibility audit was run.
+- Performance: 126 to 144 fps on the development machine with two to four players. Not measured at
+  1366x768 on low-end hardware.
+- Final run: `npm run typecheck` (root) and `npm run typecheck -w @scram/client` clean,
+  `npm run lint` clean, `npm run test -w @scram/client` 40 passed, `npm run build -w @scram/client`
+  clean. The 50-team simulation was not run.

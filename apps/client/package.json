@@ -1,1 +1,22 @@
-{ "name": "@scram/client", "version": "0.1.0", "private": true }
+{
+  "name": "@scram/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run --reporter=dot",
+    "gen:font": "tsx scripts/gen-font.mjs"
+  },
+  "dependencies": {
+    "socket.io-client": "4.8.1"
+  },
+  "devDependencies": {
+    "happy-dom": "15.11.7",
+    "opentype.js": "1.3.4",
+    "vite": "5.4.21"
+  }
+}
