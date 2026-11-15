@@ -102,16 +102,23 @@ class PumpStandoff(Template):
     concept = "Deadlock detection on a wait-for graph and victim selection"
     titles = {"reactor": "Pump Standoff", "cs": "OS Deadlock"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_procs", "pump controllers", 6, 6, 9, 6, 10),
+                ParamSpec("n_extra", "extra log events", 2, 2, 5, 2, 7),
+            )
         return (
             ParamSpec("n_procs", "pump controllers", 6, 6, 12, 6, 14),
             ParamSpec("n_extra", "extra log events", 3, 3, 9, 2, 12),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.4 + 0.35 * params["n_procs"] + 0.25 * params["n_extra"]
         return 3.0 + 0.65 * params["n_procs"] + 0.3 * params["n_extra"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n, n_extra = params["n_procs"], params["n_extra"]
         procs = [f"K{x}" for x in sample(rng, range(10, 100), n)]
         lock_ids = [f"L{x}" for x in sample(rng, range(10, 100), 90)]
@@ -236,6 +243,7 @@ class PumpStandoff(Template):
                     "Every valve has one lock and a lock has at most one holder; FREE means nobody holds it. The table is the snapshot "
                     "taken at shift start. Every grant and release since then is in the lock manager log and overrides this table.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "valvework", "Valve maintenance backlog",
                     ["Lock", "Open work orders", "Last stroke test (days ago)"],
@@ -243,7 +251,7 @@ class PumpStandoff(Template):
                     tier="supplemental",
                 ),
                 B.text("ownnote", "Shift note", "Lock numbers follow the valve tag register, not the loop a valve sits in.", tier="supplemental"),
-            ],
+            ]),
             "HACKER": [
                 B.log("lockmgr", "Lock manager log (since shift start)", lines),
                 B.text(
@@ -252,9 +260,10 @@ class PumpStandoff(Template):
                     "WAIT: the controller is blocked on that lock and stays blocked until a later GRANT gives it that same lock. "
                     "Entries apply in time order on top of the shift-start ownership table; lines without an action are noise.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.log("archive", "Lock manager log (previous shift, already cleared)", archive, tier="supplemental"),
                 B.keyvalue("lmstatus", "Lock manager status", [("Build", f"LMG-{int(rng.integers(100, 999))}"), ("Uptime h", int(rng.integers(20, 900)))], tier="supplemental"),
-            ],
+            ]),
             "OPERATOR": [
                 B.table(
                     "controllers", "Pump controller table",
@@ -289,8 +298,9 @@ class PumpStandoff(Template):
                     "An aborted controller releases every lock it holds and stops waiting, which breaks its circle; then look again. "
                     "Controller ids never decide.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.text("general", "General precautions", "Confirm pump coast-down before restarting an aborted controller. Log every abort with the shift supervisor.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step(

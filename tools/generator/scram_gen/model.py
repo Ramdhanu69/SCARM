@@ -13,14 +13,19 @@ from .template import ROLES, BuiltInstance, Fragment, Params, Template
 
 
 def build_valid(
-    template: Template, rng: np.random.Generator, k: float, fragments: list[Fragment] | None = None, max_redraws: int = 20
+    template: Template,
+    rng: np.random.Generator,
+    k: float,
+    fragments: list[Fragment] | None = None,
+    max_redraws: int = 20,
+    profile: str = "gentle",
 ) -> tuple[Params, BuiltInstance]:
     """Sample parameters and build until both the parameter guard and the instance guard pass."""
-    sampler = ParamSampler(template.param_specs(), rng, template.guard)
+    sampler = ParamSampler(template.param_specs(profile), rng, template.guard)
     violations: list[str] = []
     for _ in range(max_redraws + 1):
         params, _rejections = sampler.sample_valid(k)
-        built = template.build(params, rng, k, fragments)
+        built = template.build(params, rng, k, fragments, profile=profile)
         violations = template.guard_instance(built)
         if not violations:
             return params, built

@@ -273,8 +273,69 @@ textarea {
   .login-card {
     width: min(800px, 94vw);
     grid-template-columns: 1fr 1fr;
-    gap: 28px;
+    gap: 16px 28px;
   }
+
+  /* The join panel sits under the brand; on a narrow screen it follows the form instead. */
+  .login-form {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+
+  .login-join {
+    grid-column: 1;
+    grid-row: 2;
+  }
+}
+
+/* ---- join address with its QR code (login screen; the wall display resizes it) */
+
+.login-join {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--steel);
+  container-type: inline-size;
+}
+
+.login-join:empty {
+  display: none;
+}
+
+.login-join .qr {
+  flex: none;
+  width: 120px;
+  height: 120px;
+}
+
+/* As large as fits beside the code: an address like 192.168.137.120:3000 must stay on one line. */
+.login-join .join-url {
+  font-size: clamp(15px, 5cqw, 24px);
+}
+
+.join-text {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.join-label {
+  font-family: var(--pixel);
+  font-size: 16px;
+  line-height: 18px;
+  color: var(--cyan);
+  text-transform: uppercase;
+}
+
+.join-url {
+  font-family: var(--mono);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--white);
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
 .login-art {
@@ -1578,16 +1639,27 @@ code.example {
   overflow-wrap: anywhere;
 }
 
-/* Drawings keep their natural size so the labels stay readable; wide ones scroll sideways. */
-.b-graph {
+/* Drawings shrink a little to fit (the script sets a min-width so labels stay readable); wider ones scroll sideways. */
+/* A drawing is shown whole: the height cap of .block-body would hide part of it behind a scrollbar. */
+.block-body:has(.g-picture:not([hidden])) {
+  max-height: none;
+}
+
+.b-graph .g-canvas,
+.b-graph-data {
   overflow-x: auto;
 }
 
 .b-graph svg {
   display: block;
-  max-width: none;
+  max-width: 100%;
+  height: auto;
   background: var(--ink1);
   border: 1px solid var(--steel);
+}
+
+.b-graph .g-canvas {
+  margin-top: 8px;
 }
 
 .b-graph .g-edge {
@@ -1600,17 +1672,34 @@ code.example {
   fill: var(--azure);
 }
 
+.b-graph .g-node {
+  cursor: pointer;
+}
+
 .b-graph .g-node rect {
   fill: var(--navy);
   stroke: var(--white);
   stroke-width: 1;
 }
 
+.b-graph .g-node:hover rect {
+  fill: var(--steel);
+}
+
+.b-graph .g-node:focus-visible {
+  outline: none;
+}
+
+.b-graph .g-node:focus-visible rect {
+  stroke: var(--cyan);
+  stroke-width: 3;
+}
+
 .b-graph text {
   fill: var(--white);
   font-family: var(--mono);
   font-size: 12px;
-  user-select: text;
+  pointer-events: none;
 }
 
 .b-graph .g-edge-label {
@@ -1621,11 +1710,438 @@ code.example {
   stroke-width: 4px;
 }
 
-.b-graph-data {
+/* Crowded drawings show a label only for the arrows of the picked node. */
+.b-graph .g-dense .g-edge-label {
+  display: none;
+}
+
+/* A node is picked: everything it does not touch steps back. */
+.b-graph .has-sel .g-edge {
+  opacity: 0.18;
+}
+
+.b-graph .has-sel .g-node {
+  opacity: 0.4;
+}
+
+.b-graph .has-sel .g-edge-label {
+  display: none;
+}
+
+.b-graph .has-sel .g-node.is-sel,
+.b-graph .has-sel .g-node.is-near {
+  opacity: 1;
+}
+
+.b-graph .g-node.is-sel rect {
+  fill: var(--cyan);
+  stroke-width: 2;
+}
+
+.b-graph .g-node.is-sel text {
+  fill: var(--ink0);
+  font-weight: 700;
+}
+
+/* Outgoing arrows are solid cyan, incoming ones dashed amber: told apart without colour too. */
+.b-graph .has-sel .g-edge.is-out {
+  opacity: 1;
+  stroke: var(--cyan);
+  stroke-width: 2.5;
+}
+
+.b-graph .has-sel .g-edge.is-in {
+  opacity: 1;
+  stroke: var(--amber);
+  stroke-width: 2;
+  stroke-dasharray: 6 4;
+}
+
+.b-graph .g-arrow-out {
+  fill: var(--cyan);
+}
+
+.b-graph .g-arrow-in {
+  fill: var(--amber);
+}
+
+.b-graph .has-sel .g-edge-label.is-hot {
+  display: block;
+  fill: var(--white);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.b-graph .g-info {
+  margin-top: 8px;
+  padding: 6px 10px;
+  background: var(--ink2);
+  border-left: 3px solid var(--cyan);
+  color: var(--white);
+  overflow-wrap: anywhere;
+}
+
+.b-graph-tables {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 16px;
-  margin-top: 10px;
+}
+
+/* ------------------------------------------------------------------ interactive tables */
+
+.tbl-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.tbl-search {
+  width: min(280px, 100%);
+  padding: 5px 8px;
+  font-size: 14px;
+}
+
+.tbl-count {
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.b-table th:has(.tbl-sort) {
+  padding: 0;
+}
+
+.tbl-sort {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 7px 16px;
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tbl-sort:hover {
+  background: var(--steel);
+}
+
+/* Keeps its width whether or not an arrow shows, so sorting never shifts the columns. */
+.tbl-arrow {
+  width: 1em;
+  color: var(--cyan);
+  font-size: 11px;
+}
+
+.b-table .tbl-markcol {
+  width: 30px;
+  padding: 0 0 0 6px;
+}
+
+.tbl-mark {
+  display: block;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--blue);
+  color: var(--ink0);
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+}
+
+.tbl-mark:hover {
+  border-color: var(--white);
+}
+
+.b-table tbody tr {
+  cursor: pointer;
+}
+
+.b-table tbody tr[data-mark='1'],
+.b-table tbody tr[data-mark='1']:hover {
+  background: rgba(79, 195, 255, 0.22);
+  box-shadow: inset 4px 0 0 var(--cyan);
+}
+
+.b-table tbody tr[data-mark='2'],
+.b-table tbody tr[data-mark='2']:hover {
+  background: rgba(255, 179, 71, 0.22);
+  box-shadow: inset 4px 0 0 var(--amber);
+}
+
+.b-table tbody tr[data-mark='3'],
+.b-table tbody tr[data-mark='3']:hover {
+  background: rgba(255, 77, 94, 0.24);
+  box-shadow: inset 4px 0 0 var(--red);
+}
+
+tr[data-mark='1'] .tbl-mark {
+  background: var(--cyan);
+  border-color: var(--cyan);
+}
+
+tr[data-mark='2'] .tbl-mark {
+  background: var(--amber);
+  border-color: var(--amber);
+}
+
+tr[data-mark='3'] .tbl-mark {
+  background: var(--red);
+  border-color: var(--red);
+}
+
+.b-table .tbl-empty td {
+  color: #8fa6d6;
+  cursor: default;
+}
+
+/* ------------------------------------------------------------------ console: checklist, team, tools */
+
+.check {
+  border-left-color: var(--amber);
+}
+
+.check .brief-tag {
+  color: var(--amber);
+}
+
+.check-count {
+  color: var(--ice);
+  font-size: 14px;
+}
+
+.check-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+}
+
+.check-step {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+
+.check-step::before {
+  counter-increment: step;
+  content: counter(step) '.';
+  grid-column: 2;
+  grid-row: 1;
+  color: #8fa6d6;
+  font-variant-numeric: tabular-nums;
+}
+
+.check-step .check-box {
+  grid-column: 1;
+  grid-row: 1;
+  width: 18px;
+  height: 18px;
+  margin: 3px 0 0;
+  accent-color: var(--cyan);
+  cursor: pointer;
+}
+
+.check-step span {
+  grid-column: 3;
+}
+
+.check-list li[data-state='now'] .check-step {
+  background: var(--navy);
+  color: var(--white);
+  font-weight: 600;
+}
+
+.check-list li[data-state='done'] .check-step span {
+  color: #8fa6d6;
+  text-decoration: line-through;
+}
+
+.team-list {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.team-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.team-who {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.team-state {
+  grid-column: 2;
+  color: #8fa6d6;
+  font-size: 12px;
+}
+
+/* The dot repeats what the text line says: hollow = nobody or offline, filled = online, ringed = console open. */
+.team-dot {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #6f86b6;
+}
+
+.team-row[data-state='on'] .team-dot {
+  border-color: var(--ice);
+  background: var(--ice);
+}
+
+.team-row[data-state='console'] .team-dot {
+  border-color: var(--cyan);
+  background: var(--cyan);
+  box-shadow: 0 0 0 2px var(--ink0), 0 0 0 3px var(--cyan);
+}
+
+.team-row[data-state='console'] .team-state {
+  color: var(--cyan);
+}
+
+.team-row[data-state='off'] .team-who,
+.team-row[data-state='none'] .team-who {
+  color: #8fa6d6;
+}
+
+.tools {
+  display: grid;
+  gap: 6px;
+}
+
+.tools .section-title {
+  margin-bottom: 2px;
+}
+
+.tool {
+  background: var(--ink1);
+  border-left: 3px solid var(--blue);
+}
+
+.tool[open] {
+  border-left-color: var(--cyan);
+}
+
+.tool-sum {
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tool-body {
+  display: grid;
+  gap: 6px;
+  padding: 2px 10px 10px;
+}
+
+.tool-body .input {
+  padding: 6px 8px;
+  font-size: 14px;
+}
+
+.tool-notes {
+  min-height: 110px;
+  resize: vertical;
+  line-height: 1.4;
+}
+
+.tool-body .btn {
+  justify-self: start;
+}
+
+.tool-row {
+  display: flex;
+  gap: 6px;
+}
+
+.tool-row .input {
+  min-width: 0;
+}
+
+.tool-out {
+  min-height: 1.4em;
+  font-family: var(--mono);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.tool-out[data-kind='good'] {
+  color: var(--white);
+  font-weight: 700;
+}
+
+.tool-out[data-kind='bad'] {
+  color: var(--amber);
+  font-size: 13px;
+}
+
+.tool-alt {
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tool-history {
+  display: grid;
+  gap: 2px;
+}
+
+.tool-past {
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  border-left: 2px solid var(--steel);
+  color: var(--ice);
+  font-family: var(--mono);
+  font-size: 12px;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.tool-past:hover {
+  background: var(--navy);
+  color: var(--white);
+}
+
+.tool-help {
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.tool-field {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ice);
 }
 
 .b-raw {

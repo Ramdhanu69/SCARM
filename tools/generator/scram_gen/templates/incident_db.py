@@ -105,16 +105,23 @@ class IncidentDb(Template):
     concept = "SQL filtering and gaps-and-islands grouping against an exact definition"
     titles = {"reactor": "Incident Database", "cs": "SQL"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_sensors", "sensors", 5, 5, 8, 5, 10),
+                ParamSpec("n_slots", "readings per sensor", 8, 8, 11, 8, 13),
+            )
         return (
             ParamSpec("n_sensors", "sensors", 6, 6, 11, 6, 14),
             ParamSpec("n_slots", "readings per sensor", 8, 8, 14, 8, 16),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 0.8 + 0.3 * params["n_sensors"] + 0.2 * params["n_slots"]
         return 2.0 + 0.5 * params["n_sensors"] + 0.4 * params["n_slots"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n, n_slots = params["n_sensors"], params["n_slots"]
         sensors = sorted(f"TC{x:02d}" for x in sample(rng, range(10, 100), n))
         zones = sample(rng, _ZONES, 3)
@@ -192,6 +199,7 @@ class IncidentDb(Template):
                     "Zones are the fire compartments of the reactor building. The historian knows a thermocouple only by its sensor id "
                     "and has no zone column, so this schedule is the only place that says which sensors belong to a zone.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "caldue", "Calibration due list",
                     ["Sensor", "Days to next calibration"],
@@ -199,7 +207,7 @@ class IncidentDb(Template):
                     tier="supplemental",
                 ),
                 B.text("engnote", "Shift note", "Rack numbers in the historian are instrument racks, not zones.", tier="supplemental"),
-            ],
+            ]),
             "OPERATOR": [
                 B.panel(
                     "trip", "High-temperature alarm panel",
@@ -227,13 +235,14 @@ class IncidentDb(Template):
                     "The dump loads into SQLite as is. ts is plant time HH:MM, all on one day; value is in degC. status is OK, "
                     "TEST (maintenance test signal), CAL (calibration run) or LATE (reading delivered late).",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.log(
                     "backups", "Historian backup log",
                     [f"{_clock(int(t))} BACKUP {pick(rng, ('OK', 'OK', 'SKIPPED', 'VERIFIED'))}" for t in sorted(sample(rng, range(0, 1440), 4))],
                     tier="supplemental",
                 ),
                 B.keyvalue("dbinfo", "Historian status", [("Engine", "SQLite"), ("Retention (days)", int(rng.integers(30, 400)))], tier="supplemental"),
-            ],
+            ]),
             "SAFETY_OFFICER": [
                 B.keyvalue(
                     "inquiry", "Inspector's inquiry sheet",
@@ -252,8 +261,9 @@ class IncidentDb(Template):
                     "are ONE incident: walk each sensor's readings in time order, every reading in the log whatever its status or time, "
                     "and count a qualifying reading only when the reading just before it on that sensor does not qualify or does not exist.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.text("general", "Reporting precautions", "Report counts exactly as defined. Do not round, and do not merge sensors.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step("s1", "Number of incidents in the zone under review during the review window, by the house definition (format: 7).", {"kind": "int"}, answers[0]),

@@ -138,16 +138,23 @@ class BreakerPanel(Template):
     concept = "Boolean satisfiability: turning gates, clauses and side constraints into one search for the unique model"
     titles = {"reactor": "Breaker Panel", "cs": "Boolean Logic / SAT"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_breakers", "breakers", 5, 5, 8, 5, 10),
+                ParamSpec("n_gates", "gates", 3, 3, 6, 2, 8),
+            )
         return (
             ParamSpec("n_breakers", "breakers", 7, 7, 12, 6, _MAX_BREAKERS),
             ParamSpec("n_gates", "gates", 4, 4, 9, 3, 12),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.1 + 0.4 * params["n_breakers"] + 0.25 * params["n_gates"]
         return 1.3 + 0.7 * params["n_breakers"] + 0.4 * params["n_gates"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n, n_gates = params["n_breakers"], params["n_gates"]
         ids = sorted(f"B{x:02d}" for x in sample(rng, range(10, 100), n))
         wires = [f"W{x:02d}" for x in sample(rng, range(10, 100), n)]
@@ -242,6 +249,7 @@ class BreakerPanel(Template):
                     "mapped sense wire carries logic 1. Report one digit per breaker in ascending Report position (position 1 is "
                     "the first digit): 1 = CLOSED, 0 = OPEN. The harness letter names the cable loom the wire runs in.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "cables", "Cable pull list",
                     ["Sense wire", "Length (m)", "Terminal block"],
@@ -249,7 +257,7 @@ class BreakerPanel(Template):
                     tier="supplemental",
                 ),
                 B.text("engnote", "Shift note", "Looms were re-tagged after the last outage; the harness letters on the schedule are current.", tier="supplemental"),
-            ],
+            ]),
             "OPERATOR": [
                 B.table("gates", "Interlock gate schedule", ["Gate", "Function", "Input 1", "Input 2"], [list(g) for g in gates]),
                 B.table("lamps", "Permissive lamp requirements", ["Lamp", "Fed by gate", "Required state"], [list(x) for x in lamps]),
@@ -277,13 +285,14 @@ class BreakerPanel(Template):
                     "FALSE'. A clause holds when at least one of its entries holds, and every clause must hold. Lines starting with c "
                     "are comments, the p line gives the variable and clause counts, and the 0 at the end of a line closes the clause.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.log(
                     "solverlog", "Interlock solver service log",
                     [f"{int(t):04d} {pick(rng, ('EXPORT WRITTEN', 'WATCHDOG OK', 'CONFIG RELOAD', 'CLIENT POLL'))}" for t in sorted(sample(rng, range(100, 2400), 5))],
                     tier="supplemental",
                 ),
                 B.keyvalue("solverinfo", "Solver service status", [("Build", f"ILS-{int(rng.integers(100, 999))}"), ("Clients", int(rng.integers(1, 6)))], tier="supplemental"),
-            ],
+            ]),
             "SAFETY_OFFICER": [
                 B.table(
                     "lockouts", "Active lockout tags",
@@ -299,8 +308,9 @@ class BreakerPanel(Template):
                     "Wires on every other harness carry logic 1 when the breaker is CLOSED. The rule holds wherever the wire is used, "
                     "gates and solver variables alike.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.text("precautions", "General precautions", "Verify dead before touching. Tags are removed only by the person who hung them.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step(

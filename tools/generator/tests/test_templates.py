@@ -22,10 +22,10 @@ def harness_fragments(seed: int) -> list[dict]:
     return [{"role": r, "text": token(rng, 6), "source": f"Puzzle {i + 1}"} for i, r in enumerate(roles)]
 
 
-def build(template, seed: int, variant: str):
+def build(template, seed: int, variant: str, profile: str = "gentle"):
     fragments = harness_fragments(seed) if template.is_meta else None
     rng = slot_stream(seed, "harness", template.id, VARIANTS.index(variant))
-    params, built = build_valid(template, rng, VARIANT_K[variant], fragments)
+    params, built = build_valid(template, rng, VARIANT_K[variant], fragments, profile=profile)
     return params, built, fragments
 
 
@@ -67,7 +67,7 @@ def test_cost_grows_with_k(template):
 
 @pytest.mark.parametrize("template", list(ALL.values()), ids=list(ALL))
 def test_cost_scale(template):
-    """Normal-variant cost stays near the documented scale (about 10 core, about 5 meta)."""
-    mean = statistics.mean(template.cost(build(template, s, "normal")[0]) for s in range(25))
-    lo, hi = (3.0, 7.0) if template.is_meta else (7.0, 13.0)
+    """Normal-variant cost stays near the documented scale (about 4.5 gentle core, 2.2 gentle meta)."""
+    mean = statistics.mean(template.cost(build(template, s, "normal")[0], profile="gentle") for s in range(25))
+    lo, hi = (1.8, 3.5) if template.is_meta else (3.5, 6.0)
     assert lo <= mean <= hi, mean

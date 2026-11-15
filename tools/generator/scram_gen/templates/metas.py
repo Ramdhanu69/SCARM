@@ -42,10 +42,10 @@ def _order_block(order: list[str]) -> dict:
     return B.keyvalue("order", "Key assembly: fragment order", [("Fragment order (by holder)", ", ".join(order))])
 
 
-def _views(rng, parts: list[list[dict]]) -> dict:
+def _views(rng, parts: list[list[dict]], profile: str = "gentle") -> dict:
     """Three rule parts go to three random roles; every console gets the bench note."""
     roles = shuffled(rng, ROLES)
-    views = {r: [B.text(f"bench{i}", "Key assembly bench", _BENCH, tier="supplemental")] for i, r in enumerate(ROLES)}
+    views = {r: ([B.text(f"bench{i}", "Key assembly bench", _BENCH, tier="supplemental")] if profile != "gentle" or i == 0 else []) for i, r in enumerate(ROLES)}
     for role, blocks in zip(roles, parts):
         views[role] = blocks + views[role]
     return views
@@ -109,10 +109,14 @@ class MetaTaps(Meta):
     concept = "String indexing: ordering, rotation and positional selection"
     titles = {"reactor": "Zone Key Assembly", "cs": "Indexing and Rotation"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (ParamSpec("n_taps", "characters read", 4, 4, 9, 3, 11),)
         return (ParamSpec("n_taps", "characters read", 6, 6, 12, 4, 14),)
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.0 + 0.22 * params["n_taps"]
         return 2.0 + 0.4 * params["n_taps"]
 
     @staticmethod
@@ -130,7 +134,7 @@ class MetaTaps(Meta):
         except IndexError:
             raise Unsolvable("position outside the assembled string") from None
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         order = [f["role"] for f in shuffled(rng, fragments)]
         size = sum(len(f["text"]) for f in fragments)
         rot = int(rng.integers(1, size))
@@ -159,7 +163,7 @@ class MetaTaps(Meta):
                     "(the first characters move to the end). Positions are then counted from the stated end of the rotated string.",
                 ),
             ],
-        ])
+        ], profile=profile)
         built = BuiltInstance(views, [], self._hints(), self._misleading(), planted={"fragments": fragments})
         answer = self._read(views, fragments, True)
         built.steps = [Step("s1", f"The {n} tapped characters in tap order, as one word with no spaces (format: QXKZTM).", {"kind": "string"}, answer)]
@@ -210,10 +214,14 @@ class MetaCipher(Meta):
     concept = "Polyalphabetic (Vigenere) substitution over a custom alphabet"
     titles = {"reactor": "Zone Key Cipher", "cs": "Vigenere Cipher"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (ParamSpec("key_len", "key word letters", 3, 3, 6, 3, 8),)
         return (ParamSpec("key_len", "key word letters", 4, 4, 10, 3, 12),)
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.1 + 0.3 * params["key_len"]
         return 2.5 + 0.35 * params["key_len"]
 
     @staticmethod
@@ -227,7 +235,7 @@ class MetaCipher(Meta):
         except ValueError:
             raise Unsolvable("letter outside the alphabet") from None
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         order = [f["role"] for f in shuffled(rng, fragments)]
         take = 3
         order_block = _order_block(order)
@@ -242,7 +250,7 @@ class MetaCipher(Meta):
                 B.keyvalue("alphabet", "Cipher: house alphabet", [("House alphabet", "".join(shuffled(rng, AZ)))]),
                 B.text("alphanote", "Cipher: letter values", "Letter values are positions in the house alphabet, its first letter being 0. The sum is turned back into a letter with the same alphabet. The ordinary A-Z order is never used."),
             ],
-        ])
+        ], profile=profile)
         built = BuiltInstance(views, [], self._hints(), self._misleading(), planted={"fragments": fragments})
         answer = self._encrypt(views, fragments, True)
         built.steps = [Step("s1", f"The {take * len(fragments)}-letter ciphertext as one word (format: QXKZTMWPA).", {"kind": "string"}, answer)]
@@ -291,10 +299,14 @@ class MetaLookup(Meta):
     concept = "Table lookup and weighted checksums"
     titles = {"reactor": "Zone Key Ledger", "cs": "Lookup Tables and Checksums"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (ParamSpec("max_weight", "largest position weight", 2, 2, 5, 2, 7),)
         return (ParamSpec("max_weight", "largest position weight", 2, 2, 8, 2, 9),)
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.3 + 0.3 * params["max_weight"]
         return 3.0 + 0.4 * params["max_weight"]
 
     @staticmethod
@@ -309,7 +321,7 @@ class MetaLookup(Meta):
                 raise Unsolvable("letter missing from the code table") from None
         return ",".join(str(x) for x in out)
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         order = [f["role"] for f in shuffled(rng, fragments)]
         width = max(len(f["text"]) for f in fragments)
         weights = [1 + int(w) for w in rng.integers(params["max_weight"], size=width)]
@@ -325,7 +337,7 @@ class MetaLookup(Meta):
                 B.table("weights", "Ledger: position weights (house rule)", ["Letter position", "Weight"], [[i + 1, w] for i, w in enumerate(weights)]),
                 B.text("weightnote", "Ledger: line totals", "A line total is NOT the plain sum of its codes. Multiply the code of the letter in each position by that position's weight, then add the products."),
             ],
-        ])
+        ], profile=profile)
         built = BuiltInstance(views, [], self._hints(), self._misleading(), planted={"fragments": fragments})
         answer = self._sums(views, fragments, True)
         built.steps = [Step("s1", "The three line totals in ledger order, separated by commas (format: 412,388,507).", {"kind": "ordered_list"}, answer)]

@@ -21,6 +21,8 @@ from .registry import ParamSpec
 ROLES = ("ENGINEER", "OPERATOR", "SAFETY_OFFICER", "HACKER")
 VARIANTS = ("easy", "normal", "hard")
 VARIANT_K = {"easy": 0.3, "normal": 0.65, "hard": 1.0}
+PROFILES = ("gentle", "standard")
+DEFAULT_PROFILE = "gentle"
 
 Views = dict[str, list[dict]]
 Files = dict[str, bytes]
@@ -101,7 +103,7 @@ class Template:
     roles_used: tuple[str, ...] = ROLES  # roles that hold essential data (>= 3 for core templates)
     is_meta: bool = False
 
-    def param_specs(self) -> tuple[ParamSpec, ...]:
+    def param_specs(self, profile: str = DEFAULT_PROFILE) -> tuple[ParamSpec, ...]:
         """Size/shape parameters. Give size parameters nominal == low so larger k means larger instances."""
         raise NotImplementedError
 
@@ -109,11 +111,18 @@ class Template:
         """Violations of a parameter draw (empty = valid). The sampler redraws on violations."""
         return []
 
-    def cost(self, params: Params) -> float:
-        """Difficulty units; about 10 for a normal-variant core puzzle, about 5 for a meta. Grows with size."""
+    def cost(self, params: Params, profile: str = DEFAULT_PROFILE) -> float:
+        """Difficulty units; about 4.5 gentle / 10 standard for a normal-variant core puzzle. Grows with size."""
         raise NotImplementedError
 
-    def build(self, params: Params, rng: np.random.Generator, variant_k: float, fragments: list[Fragment] | None = None) -> BuiltInstance:
+    def build(
+        self,
+        params: Params,
+        rng: np.random.Generator,
+        variant_k: float,
+        fragments: list[Fragment] | None = None,
+        profile: str = DEFAULT_PROFILE,
+    ) -> BuiltInstance:
         """Plant one instance. All randomness comes from ``rng``. Meta templates receive the zone fragments."""
         raise NotImplementedError
 

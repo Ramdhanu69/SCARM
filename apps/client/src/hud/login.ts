@@ -6,6 +6,7 @@ import { PAL } from '../gfx/palette';
 import { drawCharacter, skullSprite } from '../gfx/sprites';
 import { ApiError, errorText, login, type LoginResult } from '../net/api';
 import { el } from '../ui/dom';
+import { showJoin } from '../ui/qr';
 
 const REMEMBER_KEY = 'scram.login';
 
@@ -112,10 +113,14 @@ export function showLogin(parent: HTMLElement, notice: string | null, onDone: (r
       });
   });
 
+  // The address and its QR code, so a teammate can join from their own device by pointing a phone here.
+  const join = el('div', { class: 'login-join' });
+  showJoin(join, 'Teammates join at');
+
   const root = el(
     'main',
     { class: 'login' },
-    el('div', { class: 'login-card' }, el('div', { class: 'login-brand' }, el('h1', { class: 'login-title', text: 'SCRAM' }), el('p', { class: 'login-sub', text: 'Reactor emergency shutdown drill' }), art), form),
+    el('div', { class: 'login-card' }, el('div', { class: 'login-brand' }, el('h1', { class: 'login-title', text: 'SCRAM' }), el('p', { class: 'login-sub', text: 'Reactor emergency shutdown drill' }), art), form, join),
   );
   parent.append(root);
   (prev.email ? (prev.username ? password : username) : email).focus();

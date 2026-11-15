@@ -24,7 +24,13 @@ def _config(args) -> Config:
     variants = tuple(v.strip() for v in args.variants.split(",") if v.strip())
     if not variants or set(variants) - set(VARIANTS):
         raise SystemExit(f"--variants must be a comma-separated subset of {','.join(VARIANTS)}")
-    return Config(n_zones=args.zones, variants=variants, emit_answers=args.emit_answers, target=args.difficulty_target)
+    return Config(
+        n_zones=args.zones,
+        variants=variants,
+        emit_answers=args.emit_answers,
+        target=args.difficulty_target,
+        profile=args.profile,
+    )
 
 
 def _read_team_keys(path: Path) -> list[str]:
@@ -77,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--zones", type=int, default=4, choices=(3, 4, 5))
         p.add_argument("--difficulty-target", type=float, default=None, help="team difficulty target (default: from the cost models)")
         p.add_argument("--master-seed-file", type=Path, default=None, help="file containing master seed")
+        p.add_argument("--profile", choices=("gentle", "standard"), default="gentle", help="difficulty profile (default: gentle)")
 
     dev = sub.add_parser("dev", help="dev packs for team-01..team-N plus the shared _dev pack")
     dev.add_argument("--teams", type=int, required=True)

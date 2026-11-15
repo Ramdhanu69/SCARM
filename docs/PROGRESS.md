@@ -398,3 +398,134 @@ unit test. The eight checkpoints were written up together at the end of the work
 - Final run: `npm run typecheck` (root) and `npm run typecheck -w @scram/client` clean,
   `npm run lint` clean, `npm run test -w @scram/client` 40 passed, `npm run build -w @scram/client`
   clean. The 50-team simulation was not run.
+
+## Milestone: Gentle Profile Puzzle Generator Overhaul
+
+To prevent college students from stalling on the first puzzle and ensure a 2-hour completion pace within a 4-hour event timer, the Python puzzle generator (`scram_gen`) was re-engineered with a `"gentle"` profile (now default) alongside the existing `"standard"` profile.
+
+### 1. Key Changes Implemented
+- **Profile Support**: Added `--profile {gentle,standard}` to CLI and generator architecture. Default is `gentle`.
+- **Cognitive Target**:
+  * Core puzzles: reduced from ~10 cost points (~15 min par) to 4.0–5.0 cost points (~6–8 min par).
+  * Meta puzzles: reduced from ~5 cost points (~8 min par) to 2.0–3.0 cost points (~3–4 min par).
+  * Par clamp adjusted from `(300, 1800)` to `(180, 1800)` seconds to support 3-minute metas.
+  * Total team event budget reduced from 138.4 to 63.58 points (~95.4 min nominal par).
+- **Size Reduction across All 13 Templates**:
+  * Graph nodes reduced from 8–18 to 4–8.
+  * Table rows / sample ticks reduced from 15–30 to 8–12.
+  * Logic gates / clauses reduced from 6–15 to 3–6.
+  * VM bytecode instructions reduced from 8–16 to 4–7; iterations reduced from 5–10 to 2–5.
+  * Telemetry packets reduced from 8–15 to 4–7; bytes from 16–32 to 10–14.
+- **Distractor Pruning**: Pruned supplemental distractor panels across consoles to 1–2 per puzzle (from 4–8 noisy blocks), preventing cognitive fatigue.
+- **Single Plain-Language Quirk**: Exactly one non-obvious twist per puzzle, explicitly documented in plain language in the Safety Officer's reference rule.
+- **Zone 1 Approachability Ordering**:
+  * Stratified templates into Tier 1 (Approachable: `control_rods`, `sensor_drift`, `power_budget`, `breaker_panel`), Tier 2 (Intermediate: `pump_standoff`, `door_lock`), and Tier 3 (Hardest: `packet_forensics`, `legacy_controller`, `incident_db`, `coolant_network`).
+  * Enforced in `assign.py` that `zoneOrder[0]` (Zone 1) strictly selects 3 templates from Tier 1 Approachable.
+  * Hardest templates are reserved for zones 2, 3, and 4.
+  * Zero shared slot orders across 50 teams preserved.
+
+### 2. Pack Generation & Audit Reports (`data/packs/reports/`)
+Regenerated 51 packs (`_dev` + `team-01`..`team-50`) in 35.8 s with 0 failures:
+- `uniqueness_report.json`: 51/51 distinct hashes, 0 teams sharing a slot order, 0 shared puzzle instances, 0 redraw attempts.
+- `solvability_report.json`: 2,448/2,448 instances solved by automated solver; 0 failures.
+- `difficulty_report.json`: Target 63.58 points. Min 61.10, Max 66.57, Spread 5.47 points (100% within ±10% tolerance across all 50 teams).
+- `quirk_report.json`: 100% quirk bite rate across all 13 templates (naive/textbook answer differs in 100% of instances).
+
+### 3. Verification Commands & Real Outputs
+- `npm test`:
+  * `npm run test:ts`: 86 passed across 13 test files (11.13s).
+  * `npm run test:py`: 90 passed, 39 skipped (fast mode) in 18.30s.
+- `npm run docs:protocol`: Wrote `docs/PROTOCOL.md` (40,134 bytes), 0 drift.
+- `npm run sim:full`: 50 teams x 4 bots (200 sockets), mid-run server kill and snapshot restore:
+  * Payloads Checked: 44,605
+  * Leak Violations: 0
+  * Leaderboard Rows: 50
+  * Submit Latency p95: 59.4 ms (< 100 ms threshold)
+  * RSS Growth: 67.9 MB (< 400 MB threshold)
+  * Tick p95: 3.61 ms (< 20 ms budget)
+  * All contracts passed cleanly.
+
+### 4. Solve Time & Event Configuration Recommendation
+- **Expected Solve Time**: Par time is ~95.4 minutes of pure problem solving. Factoring in inter-role discussions, console navigation, and minor false submissions, a typical 4-student college team is expected to finish the 4 zones in ~120 minutes (2.0 hours).
+- **Timer Recommendation**: Keep the event countdown timer at the default 14,400s (4.0 hours). This guarantees that typical teams complete the challenge comfortably around the 2-hour mark, leaving 2 hours of buffer for slower teams, crisis management, and the final SCRAM turn coordination.
+- **Gauge / Director Recommendation**: Retain default gauge settings (starting instability 15, max 100, tick drift 0.05/sec). Because puzzles solve faster, teams spend less time idling between zones, which naturally lowers total cumulative instability drift without needing to soften the Director's crisis mechanics.
+
+## Frontend round 3: hands-on consoles (2026-11-15)
+
+Client only (`apps/client`) plus docs. No protocol, server, shared or generator change, no commits.
+What each feature does is in [FRONTEND.md](FRONTEND.md), section "The role console".
+
+### New dependency: `lean-qr` 2.7.4 (runtime, exact pin)
+
+The join address is shown as a QR code on the login screen and on `/screen`. Encoding a QR code
+(Reed-Solomon, masking, version tables) is not something to hand-write for one feature, so one
+library was added. Why this one:
+
+- No dependencies of its own, MIT licence, ships its own TypeScript types.
+- Small: 69 kB unpacked on disk against 555 kB for `qrcode-generator`, and 8.3 kB (4.4 kB gzip)
+  in the bundle, as its own lazy chunk that only the login screen and the wall display load.
+- It returns the module matrix, so the client draws the code itself as one SVG path through the
+  same DOM builders as everything else. No canvas data URL, no inline style or script, nothing
+  fetched: the strict CSP (`default-src 'self'`) is unchanged.
+- Pinned to an exact version.
+
+The install also updated the root `package-lock.json`, which is outside `apps/client`.
+
+### Built
+
+- Diagrams for `graph` blocks, the door lock state table and the breaker gate schedule, with
+  click-to-highlight and a table view toggle. Every other block stays a table or text because
+  its edges are not in the block (list in FRONTEND.md).
+- Sortable, searchable tables with three row marks.
+- Tools per console: notes, calculator, hex/dec/bin converter; `Convert` on code and hexdump
+  blocks.
+- "Do this now" checklist per puzzle type and role. `docs/PUZZLE_GUIDE.md` does not exist, so the
+  steps were written from the existing briefing copy and the generated packs' block text.
+- Teammate status in the console, from `room:view` members and the presence animation the client
+  already sends.
+- QR code and large address on the login screen and the wall display.
+- The blank line between lines in log and code blocks is gone (the renderer added a newline
+  after each line element that was already a block).
+
+### Verified in Chrome against the running demo server
+
+Two players on Demo Team 2 (Engineer, Operator), force-started through the admin API.
+
+- Checklist: steps for the role, tick, count, strike-through, next step highlighted; still ticked
+  after a reload.
+- Tables (rod position table): sort ascending, descending and off; search with the row count;
+  cyan and amber marks; sort, search and marks still there after a reload.
+- Tools: notes kept across a reload; calculator (`0x4D xor 0xA9` = 228, `-7 mod 5` = 3, division
+  by zero and an unfinished expression give a message, Keep list); converter in all three
+  directions and the error for a bad hex value.
+- Diagrams: control rod drawing (layered, picked node kept across a reload) and the door lock
+  state table on the Safety Officer Aux console (10 states, 49 arrows, loops, labels for the
+  picked state, table view toggle).
+- Team list: "Online, console open" and "Online, away from the console" follow the other
+  player's console; an Aux console shows who covers it.
+- Log block: five lines in five rows, single newlines when selected.
+- Login and `/screen`: QR code and address shown; both codes decoded from a screenshot to
+  `http://192.168.31.120:3000` by a separate decoder (jsQR, kept outside the repository).
+- No console errors on the three pages.
+
+Found and fixed during this pass: an arrow drawn through an unrelated node (arrows now bow
+around), oversized arrowheads on highlighted arrows, tall diagrams cut off by the block's height
+cap, the team list ignoring Aux coverage, the wall address wrapping its last digit, and the login
+address wrapping.
+
+### Not verified
+
+- `Convert` on a code block, the gate schedule diagram, `grid` and `hexdump`: unit tests only.
+  No puzzle open in the demo game had them.
+- The QR code scanned by a real phone, and scan distance from a projector.
+- The "Offline" team state (unit test only) and a bot teammate.
+- Narrow windows below about 1050 px, and low-end hardware.
+- Sound and the other surfaces were not re-checked; `/admin` was not changed.
+
+### Final run
+
+`npm run typecheck -w @scram/client` clean, `npx eslint apps/client` clean,
+`npm run test -w @scram/client` 152 passed in 9 files, `npm run build -w @scram/client` clean.
+
+Side effect of testing: Demo Team 2 was force-started and is still running with two test players
+(`asha`, `ben`). Demo Team 1 was already running and was not touched.

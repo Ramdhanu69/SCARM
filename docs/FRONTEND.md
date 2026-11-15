@@ -36,9 +36,14 @@ Checks:
 
 ```bash
 npm run typecheck -w @scram/client
-npm run test -w @scram/client      # 69 unit tests (state sync, block renderers, answer formats, briefings)
+npm run test -w @scram/client      # 152 unit tests in 9 files (listed below)
 npm run lint                       # root lint covers the client
 ```
+
+Test files in `apps/client/test`: `sync` (state sync), `blocks` (block renderers), `answer` (answer
+formats), `guide` (briefings and checklists), `table` (sort, search, marks), `diagram` (table to
+graph, connections, arrow routing, the view), `calc` (calculator and base converter), `store`
+(per-console storage and teammate status), `qr` (join address and QR drawing).
 
 ## Player controls
 
@@ -61,12 +66,14 @@ game is playable with Tab and Enter apart from walking.
 
 1. **Login.** Email and username are remembered in `localStorage`; the password is not. The
    session token lives in memory and `sessionStorage`, so a reload resumes and closing the tab logs
-   out.
+   out. Next to the form a QR code and the address in large type show where teammates join (see
+   [Join address and QR code](#join-address-and-qr-code)).
 2. **Assembly Hall.** Walk to a role door and press E to claim it. The wardrobe changes suit and
    hat. Stand on the ready pad; when everyone with a role is ready the countdown starts.
 3. **Facility.** Each role has a console in its own room. E opens it: puzzle list on the left; in
-   the middle the briefing, the puzzle's information blocks and the answer; hints and inventory on
-   the right (see [The role console](#the-role-console)). A role nobody claimed shows as an AUX
+   the middle the briefing, the "Do this now" checklist, the puzzle's information blocks and the
+   answer; on the right the team status, hints, inventory and tools (see
+   [The role console](#the-role-console)). A role nobody claimed shows as an AUX
    console that any player can open (with a switch cooldown).
 4. **Crises.** MURPHY pops in at the top of the screen, a telegraph banner counts down, then the
    event runs (aftershock, pipe burst, panic mode, locked console, power flicker). Abilities on the
@@ -79,12 +86,20 @@ game is playable with Tab and Enter apart from walking.
 
 ### The role console
 
-The middle column reads top to bottom: briefing, information, answer.
+The middle column reads top to bottom: briefing, checklist, information, answer. The right column
+reads: your team, hints, items, tools.
 
 - **Briefing.** A collapsible panel: the goal, three "Your job" lines for this role and puzzle
   type, a "Talk to your team" list naming who holds the other pieces (with usernames), and the
   answer example. It is open the first time a puzzle is opened on a console and collapsed after
   that. The copy lives in `console/guide.ts`.
+- **Do this now.** A collapsible checklist under the briefing: four or five plain steps for this
+  puzzle type and role (read this piece, tell that teammate, wait for theirs, combine, type the
+  answer). Each step has a tick box; done steps are struck through and the first open one is
+  highlighted, with an "N of M done" count in the heading. Teammates are named by role and
+  username, or "(Aux console)" when nobody holds the role. The steps live in `STEPS` in
+  `console/guide.ts`; zone metas share one list and an unknown type gets a general one. Ticks stay
+  on this console (see [What a console remembers](#what-a-console-remembers)).
 - **Puzzle type.** `room:view` does not carry the pack's `templateId`. `templateOf()` derives it
   from the puzzle title, which the server builds as `<reactor name> (<CS name>)` with one fixed
   title per template, and falls back to the block id suffix (`<instanceId>:<suffix>`). An unknown
@@ -93,6 +108,51 @@ The middle column reads top to bottom: briefing, information, answer.
 - **Information.** Only blocks with `tier: "essential"` are listed. `Show extra info (N)` adds the
   supplemental ones, marked `extra`. A tab strip shows one block at a time (Left/Right move
   between tabs). All text stays selectable.
+- **Tables** (`console/table.ts`). Click a column header to sort: ascending, descending, back to
+  the original order (`aria-sort` follows). Numbers sort by value and ids by their number (`R3`
+  before `R20`). Tables with five or more rows get a search box that keeps the rows containing
+  every typed word. Clicking a row, or the box at its left, cycles three marks: cyan 1, amber 2,
+  red 3, none. The digit is shown too, so a mark is never colour-only. Marks follow the row
+  through sorting and searching.
+- **Diagrams** (`console/diagram.ts`). Blocks that carry nodes and edges are drawn as an SVG of
+  boxes and arrows. Click a node (or Tab to it and press Enter or Space) to highlight its
+  connections: outgoing arrows solid cyan, incoming ones dashed amber, everything else dimmed, and
+  a sentence under the drawing lists both ("Q53 goes to: Q77 (3) ... Comes from: Q64 (J) ...").
+  Click again to clear. Acyclic directed graphs are laid out in layers left to right, everything
+  else on a circle; an arrow bows around a node it does not touch; a state that leads to itself
+  gets a loop. Drawings with more than 14 arrows show arrow labels only for the picked node. The
+  plain table is behind the `Table view` / `Diagram view` button in the block header. Which blocks
+  get a diagram:
+
+  | Block                                              | Drawn as                                  |
+  | -------------------------------------------------- | ----------------------------------------- |
+  | `graph` kind (control rods drawing, coolant topology) | Its nodes and edges                    |
+  | Door lock state table (`transitions`)              | State diagram: an arrow per cell, labelled with the key; keys to the same state share one arrow |
+  | Breaker gate schedule (`gates`)                    | Circuit: each `Input N` cell points at its gate |
+
+  The rule for tables is in `tableGraph()`: a state table has named, unique row ids and every
+  other cell is one of those ids; an input table has columns called `Input ...`. Everything else
+  stays a table, because its edges are not in the block: the pump ownership table (the wait-for
+  edges are in the Hacker's log on another console), the breaker lamp and wire maps, the control
+  rod interlock log and the legacy controller listing (their links need rules from another
+  console), and all `keyvalue`, `panel`, `text` and `file_link` blocks. The `grid` and `hexdump`
+  kinds have renderers but no generated pack uses them.
+- **Log and code blocks** put one line per row with no blank row between lines, and copying a
+  selection gives single newlines. `code` and `hexdump` blocks have a `Convert` button that opens
+  the converter tool and loads the text selected in the block into it.
+- **Your team.** One row per role: who plays it and what they are doing. "Online, console open"
+  and "Online, away from the console" come from presence: a client already reports the `interact`
+  animation while its console is open, and the row counts it only inside a console room. A player
+  without presence (a bot, a hidden tab) is just "Online". A role nobody claimed says "Nobody.
+  Open it as an Aux console.", or names the player covering it as an Aux console. Refreshed four
+  times a second. No protocol was added for this (`console/team.ts`).
+- **Tools** (`console/tools.ts`), three collapsible sections, all local to the player:
+  - *Notes*: a scratchpad of up to 4000 characters, saved as you type.
+  - *Calculator*: the result appears as you type, with its hex and binary form. `+ - * / ^ mod xor
+    and or << >>` and brackets; numbers as `42`, `0x2A` or `0b101010`. `Keep` (or Enter) moves the
+    line to a list of the last four. It is a small parser in `console/calc.ts`, not `eval`.
+  - *Hex / dec / bin*: type in any of the three fields and the other two follow. Several values
+    separated by spaces convert together (`A9 D9 D6`).
 - **Answer.** `parseAnswerFormat()` in `console/answer.ts` reads `step.format` and the
   `(format: EXAMPLE)` at the end of the prompt, and `console/widgets.ts` builds a matching widget:
 
@@ -116,6 +176,35 @@ The middle column reads top to bottom: briefing, information, answer.
 `sessionStorage` keys: `scram.tutorialDone` (tutorial seen) and `scram.briefSeen.<teamKey>` (the
 console/puzzle pairs whose briefing has been opened).
 
+#### What a console remembers
+
+Notes, checklist ticks, row marks, table sort and search, the picked diagram node, the table or
+diagram view and which tool sections are open are kept in `sessionStorage` under
+`scram.console.<teamKey>.<ROLE>`, one flat JSON object per console (`console/store.ts`). So they
+survive a reload, belong to this tab only, are never sent to the server, and end when the tab
+closes, like the session token. An Aux console has its own entry, so notes written on the
+Operator console do not show on the Safety Officer console. Calculator history is not saved.
+
+| Key in the object          | Holds                                             |
+| -------------------------- | ------------------------------------------------- |
+| `notes`                    | The scratchpad text                               |
+| `ticks:<puzzleId>`         | Indexes of the ticked checklist steps             |
+| `steps-open:<puzzleId>`    | `false` when the checklist is collapsed           |
+| `block:<blockId>:marks`    | Row index to mark number (1 to 3)                 |
+| `block:<blockId>:sort`, `:q` | Sorted column and direction, search text        |
+| `block:<blockId>:sel`, `:view` | Picked diagram node, `table` when the table view is on |
+| `tool:<name>`              | Whether a tool section is open                    |
+
+### Join address and QR code
+
+The login screen and the wall display show the address players type and the same address as a QR
+code (`ui/qr.ts`). The address is the page's own origin, unless that is `localhost` or a loopback
+address, which is useless to a phone: then it is the first LAN URL from `/api/join-info`. The
+text leaves out `http://`; the QR code holds the full URL. The code is computed in the browser by
+`lean-qr` (error correction M or better) and drawn as one SVG path, black on a white square with
+a quiet zone, so nothing is fetched and the CSP stays strict. The library loads as its own lazy
+chunk.
+
 ### MURPHY
 
 The popup sits top-centre under the HUD bar, above any open panel, and is hidden until a
@@ -132,8 +221,9 @@ through the same synth as every other sound, so the mute toggle silences them.
 
 Read-only, no input, sized in viewport units for a projector. Shows a tile per team (status,
 instability bar, zone and solved count), the leaderboard with the top three enlarged, the event
-clock (the longest time any running team has left), the address players should join at (from
-`/api/join-info`), a ticker of recent events and a full-width banner for wins, meltdowns, zone
+clock (the longest time any running team has left), the address players should join at with its
+QR code in the top right corner (see [Join address and QR code](#join-address-and-qr-code)), a
+ticker of recent events and a full-width banner for wins, meltdowns, zone
 clears, the first solve and near-meltdowns. It reconnects on its own and shows `RECONNECTING` while the server is
 away.
 
@@ -180,16 +270,23 @@ src/
     game.ts          the loop; wires server events to HUD, effects and overlays
   hud/               login screen, in-game HUD (with the MURPHY popup), overlay shell, wardrobe, help, debrief
   console/
-    overlay.ts       the role console: puzzle list, briefing, block tabs, answer steps, hints, items
+    overlay.ts       the role console: puzzle list, briefing, checklist, block tabs, answer steps, team, hints, items, tools
     blocks.ts        the ten block renderers
+    table.ts         sortable, searchable tables with row marks
+    diagram.ts       node-and-arrow diagrams: graph blocks and tables that are graphs, layout, highlight
     answer.ts        pure logic: answer format parsing, answer string <-> widget state
     widgets.ts       click-to-answer widgets (bit toggles, ordered chips, checkboxes)
-    guide.ts         puzzle type lookup and briefing copy per type and role
+    guide.ts         puzzle type lookup, briefing copy and checklist steps per type and role
+    store.ts         what a console remembers (sessionStorage, one entry per team and console)
+    team.ts          teammate status from room:view members and presence
+    tools.ts         notes, calculator, hex/dec/bin converter
+    calc.ts          pure logic: expression parser and base conversion
     tutorial.ts      first-time tutorial
     scram.ts         SCRAM panel
   screen/            wall display
   admin/             operator dashboard
   ui/dom.ts          safe DOM builders, font loading
+  ui/qr.ts           join address and QR code
 ```
 
 ### Principles
@@ -250,13 +347,15 @@ under other text needs a line height above the font size.
 
 ## Dependencies
 
-Runtime: `socket.io-client` only.
+Runtime: `socket.io-client` and `lean-qr` (pinned to 2.7.4; computes the QR code, see
+`docs/PROGRESS.md` for why this one).
 
 Build and test only: `vite` (bundler and dev server), `happy-dom` (DOM for the unit tests),
 `opentype.js` (used by `scripts/gen-font.mjs`; not in the bundle).
 
-Built size: about 139 kB for the game chunk, 124 kB for the shared chunk (socket client, schemas,
-font), 19 kB admin, 7 kB wall display, before gzip.
+Built size: about 171 kB for the game chunk, 124 kB for the shared chunk (socket client, schemas,
+font), 19 kB admin, 7 kB wall display, 8 kB for the QR chunk, before gzip (59, 35, 7, 3 and 4 kB
+gzipped).
 
 ## Known limits
 
@@ -264,14 +363,31 @@ font), 19 kB admin, 7 kB wall display, before gzip.
   `TIME_SCALE` above 1. Test runs only.
 - The hint cost shown before confirming is a copy of the server's numbers (see the notes file).
 - Name tags of two players standing at adjacent doors can touch.
-- The briefing copy in `console/guide.ts` was written from the generated packs' block text, not
-  from `docs/PUZZLE_GUIDE.md`, which did not exist at the time. Replace it when the guide lands.
+- The briefing copy and the checklist steps in `console/guide.ts` were written from the generated
+  packs' block text, not from `docs/PUZZLE_GUIDE.md`, which did not exist at the time. Replace
+  them when the guide lands.
+- Checklist ticks are per player. A teammate does not see them, and nothing checks that a ticked
+  step was really done.
+- "Console open" in the team list depends on presence. A player whose tab is hidden stops sending
+  presence, so their last state stays on screen until it goes stale, and bots show only "Online".
+- The search box is left out of tables with fewer than five rows.
+- Wide diagrams shrink to three quarters of their size at most and then scroll sideways, so the
+  labels stay readable. On a 1050 px wide window the control rod drawing scrolls. There is no pan
+  or zoom.
+- In a crowded state diagram two arrow labels of the picked node can sit on top of each other
+  near the middle. The sentence under the drawing lists every arrow in full.
+- The `Convert` button on code blocks, the gate schedule diagram and the `grid` and `hexdump`
+  renderers are covered by unit tests only; no puzzle open in the demo game used them when this
+  was checked in a browser.
+- The QR code was decoded from screenshots by a software decoder, not scanned with a phone. Its
+  side is 15.6% of the wall display's height; scan distance in a real hall was not measured. The
+  typed address on the wall is sized to fit beside the code (about 2.7% of the screen height at
+  16:10), which is smaller than the timer.
 - The puzzle type is derived from the title (see [The role console](#the-role-console)). If a
   title changes on the server, add it to `TITLE_START` in `guide.ts` or the briefing falls back to
   general advice.
 - Only the Engineer's breaker panel console knows the real breaker count. The other three start
   the bit toggles at the example's length and rely on Fewer / More.
-- `log` and `code` blocks render with a blank line between lines.
 - The Black Box view in `/admin` is the raw JSON timeline, not a formatted report.
 - Frame rate was measured on one development machine only (126 to 144 fps with the debug overlay
   on). It has not been measured on low-end hardware.

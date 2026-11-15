@@ -27,7 +27,7 @@ from .templates import ALL, CORE, META
 SCHEMA_FILE = Path(__file__).with_name("pack.schema.json")
 TEAM_KEY_RE = re.compile(r"^[a-z0-9_][a-z0-9_-]{0,63}$")
 PAR_SECONDS_PER_COST = 90
-PAR_CLAMP = (300, 1800)
+PAR_CLAMP = (180, 1800)
 SLOT_RETRIES = 40
 QUIRK_MIN_RATE = 0.95
 QUIRK_MIN_SAMPLE = 20
@@ -46,6 +46,7 @@ class Config:
     target: float | None = None
     tolerance: float = 0.10
     max_attempts: int = 12
+    profile: str = "gentle"
 
 
 @dataclass
@@ -64,16 +65,16 @@ def canonical(obj) -> str:
 
 
 @functools.lru_cache(maxsize=None)
-def expected_cost(template_id: str) -> float:
+def expected_cost(template_id: str, profile: str = "gentle") -> float:
     """Mean normal-variant cost of a template, from its own cost model (independent of any team)."""
     t = ALL[template_id]
-    sampler = ParamSampler(t.param_specs(), np.random.default_rng(hash32("cost:" + template_id)), t.guard)
-    return statistics.fmean(t.cost(sampler.sample_valid(VARIANT_K["normal"])[0]) for _ in range(200))
+    sampler = ParamSampler(t.param_specs(profile), np.random.default_rng(hash32(f"cost:{template_id}:{profile}")), t.guard)
+    return statistics.fmean(t.cost(sampler.sample_valid(VARIANT_K["normal"])[0], profile=profile) for _ in range(200))
 
 
-def default_target(n_zones: int) -> float:
-    core = statistics.fmean(expected_cost(t) for t in CORE)
-    meta = statistics.fmean(expected_cost(t) for t in META)
+def default_target(n_zones: int, profile: str = "gentle") -> float:
+    core = statistics.fmean(expected_cost(t, profile) for t in CORE)
+    meta = statistics.fmean(expected_cost(t, profile) for t in META)
     return round(n_zones * (3 * core + meta), 2)
 
 
@@ -90,7 +91,7 @@ def _variant_k(variants: tuple[str, ...]) -> dict[str, float]:
 def build_team(master: int, team_key: str, attempt: int, cfg: Config, target: float) -> TeamBuild:
     ext = (attempt,) if attempt else ()
     salt = pack_salt(master, team_key)
-    plan = assign(stream(master, team_key, "assign", *ext), list(CORE), list(META), cfg.n_zones)
+    plan = assign(stream(master, team_key, "assign", *ext), list(CORE), list(META), cfg.n_zones, profile=cfg.profile)
     key_rng = stream(master, team_key, "keys", *ext)
     k_for = _variant_k(cfg.variants)
     tb = TeamBuild(pack={}, files={}, answers={"teamKey": team_key, "answers": {}, "keys": {}}, content={}, checks=[], attempt=attempt)
@@ -100,11 +101,11 @@ def build_team(master: int, team_key: str, attempt: int, cfg: Config, target: fl
         for retry in range(SLOT_RETRIES):
             makers = {
                 v: (lambda vi=vi, v=v, retry=retry: build_valid(
-                    template, slot_stream(master, team_key, slot_id, vi, attempt * 64 + retry), k_for[v], fragments))
+                    template, slot_stream(master, team_key, slot_id, vi, attempt * 64 + retry), k_for[v], fragments, profile=cfg.profile))
                 for vi, v in enumerate(VARIANTS)
             }
             builds = {v: makers[v]() for v in VARIANTS}
-            costs = [template.cost(builds[v][0]) for v in VARIANTS]
+            costs = [template.cost(builds[v][0], profile=cfg.profile) for v in VARIANTS]
             if costs[0] <= costs[1] <= costs[2] or len(cfg.variants) < len(VARIANTS):
                 break
         else:
@@ -121,7 +122,7 @@ def build_team(master: int, team_key: str, attempt: int, cfg: Config, target: fl
             tb.checks.append({"template": template.id, "variant": v, "slot": slot_id, "failures": result["failures"], "quirk": result["quirk_differs"]})
             if v == "normal":
                 normal_hashes[slot_id] = tb.content[iid]
-        cost = template.cost(builds["normal"][0])
+        cost = template.cost(builds["normal"][0], profile=cfg.profile)
         return {
             "slotId": slot_id, "templateId": template.id, "titles": dict(template.titles), "concept": template.concept,
             "parSeconds": par_seconds(cost), "difficulty": round(cost, 3), "variants": variants,
@@ -285,7 +286,7 @@ def generate(master: int, team_keys: list[str], out_dir: Path, cfg: Config, log=
     if bad or len(set(team_keys)) != len(team_keys) or not team_keys:
         log(f"invalid, duplicate or missing team keys: {bad[:5]}")
         return 1
-    target = cfg.target if cfg.target is not None else default_target(cfg.n_zones)
+    target = cfg.target if cfg.target is not None else default_target(cfg.n_zones, profile=cfg.profile)
     out_dir.mkdir(parents=True, exist_ok=True)
     seen_content: dict[str, str] = {}
     seen_unique: dict[str, str] = {}

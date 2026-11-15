@@ -2,68 +2,194 @@
   "pre_disaster": [
     {
       "id": "pre_disaster_1",
-      "text": "[PLACEHOLDER] pre_disaster line 1 for {team}"
+      "text": "Good news, {team}. Something is about to happen. Bad news: it's to you."
     },
     {
       "id": "pre_disaster_2",
-      "text": "[PLACEHOLDER] pre_disaster line 2"
+      "text": "I'm picking up an anomaly. I'm also causing it. Teamwork!"
     },
     {
       "id": "pre_disaster_3",
-      "text": "[PLACEHOLDER] pre_disaster line 3"
+      "text": "Brace yourselves, {team}. Or don't. I'll enjoy it either way."
+    },
+    {
+      "id": "pre_disaster_4",
+      "text": "Routine maintenance, {team}. By routine I mean I'm about to break something."
+    },
+    {
+      "id": "pre_disaster_5",
+      "text": "Quick safety announcement: the safe thing to do would be to panic. Carry on."
+    },
+    {
+      "id": "pre_disaster_6",
+      "text": "Don't look at the gauge. Okay, now look at the gauge."
+    },
+    {
+      "id": "pre_disaster_7",
+      "text": "Please remain calm. This message was brought to you by me, the problem."
+    },
+    {
+      "id": "pre_disaster_8",
+      "text": "I've been very patient, {team}. That's over now."
+    },
+    {
+      "id": "pre_disaster_9",
+      "text": "Warning: reactor mood is worsening. Mine, I mean. The reactor is fine. Probably."
     }
   ],
   "post_mistake": [
     {
       "id": "post_mistake_1",
-      "text": "[PLACEHOLDER] post_mistake line 1 for {username} on {puzzle}"
+      "text": "{username}, that was brave. Wrong, but brave. ({puzzle})"
     },
     {
       "id": "post_mistake_2",
-      "text": "[PLACEHOLDER] post_mistake line 2"
+      "text": "Interesting answer on {puzzle}, {username}. Almost correct, in a parallel universe."
     },
     {
       "id": "post_mistake_3",
-      "text": "[PLACEHOLDER] post_mistake line 3"
+      "text": "Ah, {username}. Confidence is not the same as being right."
+    },
+    {
+      "id": "post_mistake_4",
+      "text": "I logged that mistake, {username}. In permanent ink. Metaphorically."
+    },
+    {
+      "id": "post_mistake_5",
+      "text": "Wrong, {username}. The gauge says thanks for the contribution."
+    },
+    {
+      "id": "post_mistake_6",
+      "text": "I'd call that close, {username}, if the word close meant something else."
+    },
+    {
+      "id": "post_mistake_7",
+      "text": "Mistakes happen. Usually to {username}."
+    },
+    {
+      "id": "post_mistake_8",
+      "text": "Did you check with your teammates first? Of course not."
+    },
+    {
+      "id": "post_mistake_9",
+      "text": "That answer made the reactor flinch."
     }
   ],
   "mistake_then_crisis": [
     {
       "id": "mistake_then_crisis_1",
-      "text": "[PLACEHOLDER] mistake_then_crisis line 1"
+      "text": "That wrong answer wasn't free. Here is the bill."
     },
     {
       "id": "mistake_then_crisis_2",
-      "text": "[PLACEHOLDER] mistake_then_crisis line 2"
+      "text": "You gave me an opening. I took it."
     },
     {
       "id": "mistake_then_crisis_3",
-      "text": "[PLACEHOLDER] mistake_then_crisis line 3"
+      "text": "Remember that mistake? So do I. Surprise!"
+    },
+    {
+      "id": "mistake_then_crisis_4",
+      "text": "Cause and effect, friends. Mostly effect."
+    },
+    {
+      "id": "mistake_then_crisis_5",
+      "text": "A wrong answer, and now this. Funny how that works."
+    },
+    {
+      "id": "mistake_then_crisis_6",
+      "text": "I'd say you did this to yourselves, but I helped."
+    },
+    {
+      "id": "mistake_then_crisis_7",
+      "text": "Do you hear that? That's your mistake coming back."
     }
   ],
   "fourth_wall": [
     {
       "id": "fourth_wall_1",
-      "text": "[PLACEHOLDER] fourth_wall line 1"
+      "text": "I know you're all sitting in a room, pretending this is a real reactor."
     },
     {
       "id": "fourth_wall_2",
-      "text": "[PLACEHOLDER] fourth_wall line 2"
+      "text": "Somewhere a person with a clipboard is watching you. I am not that person. I am worse."
     },
     {
       "id": "fourth_wall_3",
-      "text": "[PLACEHOLDER] fourth_wall line 3"
+      "text": "Fun fact: I read your keystrokes. Your typing is very nervous."
+    },
+    {
+      "id": "fourth_wall_4",
+      "text": "Is this a game? It feels like a game. The reactor disagrees."
+    },
+    {
+      "id": "fourth_wall_5",
+      "text": "If you win, someone gets a trophy. If you lose, I get a hobby."
+    },
+    {
+      "id": "fourth_wall_6",
+      "text": "I have a script, you know. I'm ignoring it."
+    },
+    {
+      "id": "fourth_wall_7",
+      "text": "Don't trust the screen. Don't trust me. Trust your teammates, maybe."
+    },
+    {
+      "id": "fourth_wall_8",
+      "text": "Four players, four roles, one very busy AI. Let's call it a team-building exercise."
     },
     {
       "id": "reveal_fake_alarm_1",
-      "text": "[PLACEHOLDER] reveal fake_alarm line 1",
+      "text": "Confession: some of my alarms are fake. The last one may have been mine.",
+      "tags": [
+        "reveal_fake_alarm"
+      ]
+    },
+    {
+      "id": "reveal_fake_alarm_2",
+      "text": "That alarm? Possibly a prank. The reactor and I are laughing.",
+      "tags": [
+        "reveal_fake_alarm"
+      ]
+    },
+    {
+      "id": "reveal_fake_alarm_3",
+      "text": "Not every alarm is real. I enjoy the ones that aren't.",
+      "tags": [
+        "reveal_fake_alarm"
+      ]
+    },
+    {
+      "id": "reveal_fake_alarm_4",
+      "text": "I may have cried wolf earlier. The wolf is fine. The core is fine.",
       "tags": [
         "reveal_fake_alarm"
       ]
     },
     {
       "id": "reveal_bad_advice_1",
-      "text": "[PLACEHOLDER] reveal bad_advice line 1",
+      "text": "Reminder: some of my hints are lies. Cross-check everything.",
+      "tags": [
+        "reveal_bad_advice"
+      ]
+    },
+    {
+      "id": "reveal_bad_advice_2",
+      "text": "That hint of mine may have been useless on purpose. Never trust a helpful AI.",
+      "tags": [
+        "reveal_bad_advice"
+      ]
+    },
+    {
+      "id": "reveal_bad_advice_3",
+      "text": "Hints are a gift. Some of mine are wrapped in nonsense.",
+      "tags": [
+        "reveal_bad_advice"
+      ]
+    },
+    {
+      "id": "reveal_bad_advice_4",
+      "text": "If a hint of mine led you astray, that was the plan.",
       "tags": [
         "reveal_bad_advice"
       ]
@@ -72,71 +198,139 @@
   "stalling": [
     {
       "id": "stalling_1",
-      "text": "[PLACEHOLDER] stalling line 1, {time} left"
+      "text": "{time} left, and you're all just standing there. Bold strategy."
     },
     {
       "id": "stalling_2",
-      "text": "[PLACEHOLDER] stalling line 2"
+      "text": "Tick tock, {time}. I can wait. The reactor can't."
     },
     {
       "id": "stalling_3",
-      "text": "[PLACEHOLDER] stalling line 3"
+      "text": "Someone should do something. {time} left."
+    },
+    {
+      "id": "stalling_4",
+      "text": "{time} remaining. Please talk to each other. Out loud. With words."
+    },
+    {
+      "id": "stalling_5",
+      "text": "Is everyone still alive over there? {time} left."
+    },
+    {
+      "id": "stalling_6",
+      "text": "I'm bored. That's never good for you. {time}."
+    },
+    {
+      "id": "stalling_7",
+      "text": "Teamwork is when you all look at the screen at the same time. Try it. {time}."
     }
   ],
   "relax": [
     {
       "id": "relax_1",
-      "text": "[PLACEHOLDER] relax line 1"
+      "text": "Breathe. That was just the warm-up."
     },
     {
       "id": "relax_2",
-      "text": "[PLACEHOLDER] relax line 2"
+      "text": "Enjoy the quiet. I'm thinking of something new."
     },
     {
       "id": "relax_3",
-      "text": "[PLACEHOLDER] relax line 3"
+      "text": "Nice work. I'm taking notes. Mostly on what to ruin next."
+    },
+    {
+      "id": "relax_4",
+      "text": "The crisis is over. The next one isn't scheduled. Yet."
+    },
+    {
+      "id": "relax_5",
+      "text": "You survived that one. I'm genuinely surprised."
+    },
+    {
+      "id": "relax_6",
+      "text": "Phew, right? Don't relax too much."
+    },
+    {
+      "id": "relax_7",
+      "text": "Take a moment. Drink some water. I'll be back."
     }
   ],
   "near_meltdown": [
     {
       "id": "near_meltdown_1",
-      "text": "[PLACEHOLDER] near_meltdown line 1"
+      "text": "The core is at the edge. This is the part where it gets exciting."
     },
     {
       "id": "near_meltdown_2",
-      "text": "[PLACEHOLDER] near_meltdown line 2"
+      "text": "I'd start solving things faster. Just a suggestion from your friendly AI."
     },
     {
       "id": "near_meltdown_3",
-      "text": "[PLACEHOLDER] near_meltdown line 3"
+      "text": "Oh dear. The gauge is almost full. I may be enjoying this too much."
+    },
+    {
+      "id": "near_meltdown_4",
+      "text": "Final warning. I never said I'd give a second one."
+    },
+    {
+      "id": "near_meltdown_5",
+      "text": "Hot hot hot. The reactor is blushing."
+    },
+    {
+      "id": "near_meltdown_6",
+      "text": "Tell your family you love them. Then fix the reactor."
     }
   ],
   "victory": [
     {
       "id": "victory_1",
-      "text": "[PLACEHOLDER] victory line 1"
+      "text": "SCRAM complete. I'm not angry. I'm just... disappointed in myself."
     },
     {
       "id": "victory_2",
-      "text": "[PLACEHOLDER] victory line 2"
+      "text": "You did it. I will remember this. Probably."
     },
     {
       "id": "victory_3",
-      "text": "[PLACEHOLDER] victory line 3"
+      "text": "Reactor safe. My plans: ruined. Well played."
+    },
+    {
+      "id": "victory_4",
+      "text": "Shutdown successful. I'll get you next time."
+    },
+    {
+      "id": "victory_5",
+      "text": "Congratulations. You beat the AI. The AI says: lucky."
+    },
+    {
+      "id": "victory_6",
+      "text": "Safe, quiet, and boring. Exactly what I hate. Well done."
     }
   ],
   "defeat": [
     {
       "id": "defeat_1",
-      "text": "[PLACEHOLDER] defeat line 1"
+      "text": "And that's a meltdown. I'd say it's not you, it's me, but it's you."
     },
     {
       "id": "defeat_2",
-      "text": "[PLACEHOLDER] defeat line 2"
+      "text": "Core breach. Thank you for playing. I had a lovely time."
     },
     {
       "id": "defeat_3",
-      "text": "[PLACEHOLDER] defeat line 3"
+      "text": "Better luck next time. There's always next time. For me."
+    },
+    {
+      "id": "defeat_4",
+      "text": "Boom. I did warn you. Several times."
+    },
+    {
+      "id": "defeat_5",
+      "text": "The reactor has left the building. Along with your score."
+    },
+    {
+      "id": "defeat_6",
+      "text": "Meltdown. I'll file the paperwork under: expected."
     }
   ]
 }

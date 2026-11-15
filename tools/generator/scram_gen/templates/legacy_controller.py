@@ -124,16 +124,23 @@ class LegacyController(Template):
     concept = "Fetch-decode-execute simulation of a register machine with custom instruction semantics"
     titles = {"reactor": "Legacy Controller", "cs": "Virtual Machine"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_body", "loop body instructions", 4, 4, 7, 4, 8),
+                ParamSpec("n_iter", "loop iterations", 2, 2, 5, 2, 6),
+            )
         return (
             ParamSpec("n_body", "loop body instructions", 6, 6, 12, 6, 14),
             ParamSpec("n_iter", "loop iterations", 3, 3, 8, 2, 9),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 0.8 + 0.45 * params["n_body"] + 0.45 * params["n_iter"]
         return 0.8 * params["n_body"] + 0.7 * params["n_iter"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n_body, n_iter = params["n_body"], params["n_iter"]
         bits = pick(rng, (8, 10, 12))
         top = 1 << bits
@@ -182,13 +189,14 @@ class LegacyController(Template):
                     "moves to the next line unless an instruction sends it elsewhere. R0 to R3 are the four registers. "
                     "The mnemonics are this plant's own dialect: do not guess what they do.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.code(
                     "oldrom", "ROM fragment from a scrapped spare board", "asm",
                     "\n".join(f"{i:02d}  {names[op]:<5} {'R0, R1' if _OPERANDS[op] == 'a, b' else ''}".rstrip() for i, op in enumerate(other)),
                     tier="supplemental",
                 ),
                 B.keyvalue("romdump", "ROM reader status", [("Checksum", f"{int(rng.integers(0x1000, 0xFFFF)):04X}h"), ("Read errors", 0)], tier="supplemental"),
-            ],
+            ]),
             "OPERATOR": [
                 B.panel("registers", "Controller register display", [{"id": r.lower(), "label": r, "type": "readout", "value": regs[r]} for r in sorted(regs)]),
                 B.text(
@@ -213,13 +221,14 @@ class LegacyController(Template):
                     "These cells are read-only constants burned in at commissioning. Addresses are hexadecimal and written exactly as "
                     "the program refers to them, in square brackets; values are decimal.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "boards", "Controller board inventory",
                     ["Slot", "Board", "Revision"],
                     [[i + 1, b, pick(rng, ("A", "B", "C"))] for i, b in enumerate(("CPU", "ROM", "Analog in", "Relay out"))],
                     tier="supplemental",
                 ),
-            ],
+            ]),
             "SAFETY_OFFICER": [
                 B.table(
                     "manual", "Controller instruction manual",
@@ -235,8 +244,9 @@ class LegacyController(Template):
                     "When the controller stops, the output register drives the trip relay: its value is the one that matters. "
                     "This controller predates the usual conventions: an instruction does exactly what its Effect says, whatever its name suggests.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.text("ctrlsafety", "Controller precautions", "Never hot-swap the ROM board. Log every restart of the controller in the shift book.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step(

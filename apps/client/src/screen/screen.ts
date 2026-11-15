@@ -4,9 +4,9 @@ import './screen.css';
 import { ROLES, type Leaderboard } from '@scram/shared';
 import { io } from 'socket.io-client';
 import { gaugeColor } from '../gfx/palette';
-import { api } from '../net/api';
 import { formatClock } from '../net/sync';
 import { clear, el } from '../ui/dom';
+import { showJoin } from '../ui/qr';
 
 type Status = 'lobby' | 'countdown' | 'playing' | 'critical' | 'paused' | 'won' | 'meltdown' | 'aborted';
 interface GridTeam {
@@ -272,14 +272,8 @@ export function startScreen(app: HTMLElement): void {
     nextBanner(performance.now());
   }, 250);
 
-  // Where players point their browsers. Public endpoint; failure just leaves the corner empty.
-  api<{ urls: string[] }>('GET', '/api/join-info').then(
-    (info) => {
-      const url = Array.isArray(info?.urls) ? info.urls[0] : undefined;
-      if (typeof url === 'string') join.append(el('span', { class: 'wall-join-label', text: 'Join at' }), el('span', { class: 'wall-join-url', text: url.replace(/^https?:\/\//, '') }));
-    },
-    () => undefined,
-  );
+  // Where players point their browsers: the address in large text and as a QR code.
+  showJoin(join, 'Join at');
 
   renderGrid();
   renderClock();

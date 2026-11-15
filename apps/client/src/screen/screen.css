@@ -3,7 +3,7 @@
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: 15vh 1fr 6vh;
+  grid-template-rows: 18vh 1fr 6vh;
   gap: 1.2vh;
   padding: 1.6vh 1.4vw;
   background: radial-gradient(120% 90% at 50% 0%, var(--ink2) 0%, var(--ink0) 60%, var(--void) 100%);
@@ -66,32 +66,57 @@
   text-shadow: 0 0 3vh rgba(255, 77, 94, 0.6);
 }
 
+/* Address and connection state on the left, the QR code beside them over the full height of the header. */
 .wall-meta {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: 1fr 1fr;
   justify-items: end;
-  gap: 0.8vh;
+  column-gap: 1.2vw;
+  row-gap: 0.8vh;
+  min-width: 0;
+  container-type: inline-size;
 }
 
+/* The QR code and the text are placed straight into the header grid. */
 .wall-join {
-  display: grid;
-  justify-items: end;
+  display: contents;
 }
 
-.wall-join-label {
+.wall-join .qr {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  align-self: center;
+  width: 15.6vh;
+  height: 15.6vh;
+}
+
+.wall-join .join-text {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+  justify-items: end;
+  gap: 0;
+}
+
+.wall-join .join-label {
+  font-family: inherit;
   font-size: 1.8vh;
+  line-height: 1.4;
   color: var(--ice);
-  text-transform: uppercase;
   letter-spacing: 0.1em;
 }
 
-.wall-join-url {
-  font-family: var(--mono);
-  font-size: 3.4vh;
-  font-weight: 700;
-  color: var(--white);
+/* Sized from the room left of the QR code so an address of up to 21 characters stays on one line. */
+.wall-join .join-url {
+  font-size: min(4vh, calc((100cqw - 15.6vh - 1.2vw) / 13));
+  text-align: right;
 }
 
 .wall-conn {
+  grid-column: 1;
+  grid-row: 2;
+  align-self: start;
   font-size: 1.8vh;
   text-transform: uppercase;
   letter-spacing: 0.1em;

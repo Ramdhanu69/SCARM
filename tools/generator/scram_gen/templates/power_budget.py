@@ -96,16 +96,23 @@ class PowerBudget(Template):
     concept = "0/1 knapsack with forced and excluded items"
     titles = {"reactor": "Power Budget", "cs": "Knapsack"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_items", "subsystems", 5, 5, 8, 4, 10),
+                ParamSpec("n_mods", "modifier rows", 1, 1, 4, 1, 5),
+            )
         return (
             ParamSpec("n_items", "subsystems", 7, 7, 13, 7, 14),
             ParamSpec("n_mods", "modifier rows", 2, 2, 7, 1, 8),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.4 + 0.45 * params["n_items"] + 0.2 * params["n_mods"]
         return 2.5 + 0.7 * params["n_items"] + 0.3 * params["n_mods"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n = params["n_items"]
         ids = [f"S{x}" for x in sample(rng, range(10, 100), n)]
         names = sample(rng, _SUBSYSTEMS, n)
@@ -148,6 +155,7 @@ class PowerBudget(Template):
                     "Draw is the measured steady-state draw in kW from the last survey. A subsystem is either fully powered or fully shed; "
                     "there is no partial load.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "nameplate", "Nameplate ratings (design values, not measured)",
                     ["Id", "Nameplate (kW)", "Voltage (V)"],
@@ -155,7 +163,7 @@ class PowerBudget(Template):
                     tier="supplemental",
                 ),
                 B.text("surveynote", "Survey remark", "Feeder numbers refer to the emergency switchboard, not to the normal supply.", tier="supplemental"),
-            ],
+            ]),
             "OPERATOR": [
                 B.table(
                     "criticality", "Subsystem criticality table",
@@ -185,12 +193,13 @@ class PowerBudget(Template):
                     "Add every delta to the Operator's criticality of that subsystem before anything is optimised. "
                     "Subsystems without a row keep their criticality.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.log(
                     "diaglog", "Diagnostics channel log",
                     [f"{500 + 11 * i:04d} DIAG-{int(rng.integers(10, 99))} {pick(rng, ('SELFTEST PASS', 'RESYNC', 'BUFFER FLUSH'))}" for i in range(3)],
                     tier="supplemental",
                 ),
-            ],
+            ]),
             "SAFETY_OFFICER": [
                 B.keyvalue("limits", "Emergency bus limits", [("Bus budget (kW)", budget), ("Breaker step (kW)", step)]),
                 B.table(
@@ -206,8 +215,9 @@ class PowerBudget(Template):
                     "(a draw that already is a multiple stays as it is). The rounded draws together must not exceed the bus budget. "
                     "Among all selections that obey these rules, power the one with the highest total criticality.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.text("general", "General precautions", "Shed loads one breaker at a time and confirm bus voltage after each operation.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step("s1", "Highest total criticality that can stay powered, as a whole number (format: 123).", {"kind": "int"}, str(best or 0)),

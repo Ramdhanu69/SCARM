@@ -85,16 +85,23 @@ class ControlRods(Template):
     concept = "Topological sorting with a priority tie-break (Kahn's algorithm)"
     titles = {"reactor": "Control Rods", "cs": "Topological Sort"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_rods", "rods", 5, 5, 8, 4, 10),
+                ParamSpec("n_log", "interlock log entries", 3, 3, 6, 2, 8),
+            )
         return (
             ParamSpec("n_rods", "rods", 6, 6, 12, 5, 14),
             ParamSpec("n_log", "interlock log entries", 4, 4, 10, 3, 12),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.6 + 0.35 * params["n_rods"] + 0.2 * params["n_log"]
         return 3.0 + 0.6 * params["n_rods"] + 0.3 * params["n_log"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n, n_log = params["n_rods"], params["n_log"]
         channels = sample(rng, [f"{c}{d}" for c in "ABCDEFGH" for d in range(1, 9)], n)
         rod_ids = [f"R{x:02d}" for x in sample(rng, range(10, 100), n)]
@@ -149,6 +156,7 @@ class ControlRods(Template):
                     "An arrow X -> Y means the rod in channel X must be fully inserted before the rod in channel Y may move. "
                     "The drawing shows the as-built interlocks only; later changes are in the interlock controller log.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "inspection", "Channel inspection history",
                     ["Channel", "Last inspected (days ago)", "Finding"],
@@ -156,7 +164,7 @@ class ControlRods(Template):
                     tier="supplemental",
                 ),
                 B.text("note", "Shift note", "Guide tubes were re-surveyed last outage. Channel coordinates on the drawing are current.", tier="supplemental"),
-            ],
+            ]),
             "HACKER": [
                 B.log("interlock", "Interlock controller log (live)", lines),
                 B.text(
@@ -164,9 +172,10 @@ class ControlRods(Template):
                     "INTERLOCK ADD X>Y creates the precedence X before Y. INTERLOCK REVOKE X>Y deletes it, "
                     "including when it comes from the original drawing. Entries apply in time order; other lines are noise.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.log("archive", "Interlock controller log (archived, previous outage, already on the drawing)", old, tier="supplemental"),
                 B.keyvalue("controller", "Controller status", [("Firmware", f"ILK-{int(rng.integers(100, 999))}"), ("Uptime h", int(rng.integers(20, 900)))], tier="supplemental"),
-            ],
+            ]),
             "OPERATOR": [
                 B.table(
                     "rods", "Rod position table",
@@ -195,8 +204,9 @@ class ControlRods(Template):
                     "When several rods are free at once, take the bank that comes first in the bank priority; "
                     "inside that bank the worth rule decides. Rod ids never decide the order.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.text("general", "General precautions", "Confirm rod bottom lights after each insertion. Report any drive stall to the shift supervisor.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step(

@@ -500,3 +500,308 @@ export function briefingFor(template: TemplateId | null, role: Role): Briefing {
     talk: '',
   };
 }
+
+// ---------------------------------------------------------------- "Do this now" checklists
+
+/**
+ * Three to five plain steps per puzzle type and role: read your piece, tell a teammate, wait for
+ * theirs, combine, answer. `{ROLE}` tokens are replaced with the role name and who plays it.
+ */
+const STEPS: Record<Exclude<TemplateId, 'meta_taps' | 'meta_cipher' | 'meta_lookup'>, Record<Role, string[]>> = {
+  control_rods: {
+    ENGINEER: [
+      'Open the precedence drawing. An arrow X -> Y means channel X goes in before channel Y.',
+      'Read the arrows to the {OPERATOR}, who turns channel names into rod ids.',
+      'Ask the {HACKER} which interlocks were added or revoked, and correct your arrows.',
+      "With the {SAFETY_OFFICER}'s tie-break, agree the order one rod at a time.",
+      'Check the final order against your corrected arrows before it is submitted.',
+    ],
+    OPERATOR: [
+      'Find the WITHDRAWN rods in the rod table. Only those go in the answer.',
+      "Tell the team each withdrawn rod's id, channel, bank and worth.",
+      "Wait for the {ENGINEER}'s arrows and the {HACKER}'s changes, then work out which rods are free.",
+      'When several rods are free, give the {SAFETY_OFFICER} their bank and worth and take the pick.',
+      'Type the rod ids in the agreed order.',
+    ],
+    HACKER: [
+      'Open the live interlock log. Only INTERLOCK ADD and INTERLOCK REVOKE lines matter.',
+      'Read those lines to the {ENGINEER} in time order.',
+      'Wait while the {ENGINEER} corrects the drawing. A REVOKE removes an arrow even if it is on the drawing.',
+      'Check the corrected arrows against your log before the order is built.',
+    ],
+    SAFETY_OFFICER: [
+      'Read the insertion procedure and the tie-break rule.',
+      'Tell the team the rule: bank priority first, then worth.',
+      'Wait until the {ENGINEER} and the {OPERATOR} say which rods are free.',
+      'Ask the {OPERATOR} for the bank and worth of each free rod and call out which goes next.',
+      'Repeat until every withdrawn rod is placed.',
+    ],
+  },
+  coolant_network: {
+    ENGINEER: [
+      'Open the piping drawing and find the source and the sink junction.',
+      'Read the routes from source to sink to the team, pipe by pipe. Arrows are one-way.',
+      "Ask the {OPERATOR} for each pipe's capacity, then take the {HACKER}'s measured values and the {SAFETY_OFFICER}'s closed pipes.",
+      'With the final capacity on every pipe, work out the largest total flow together.',
+      'For the second answer, name the pipes that form the bottleneck.',
+    ],
+    OPERATOR: [
+      'Open the valve table: the rated capacity of every pipe in L/s.',
+      "Read out a pipe's capacity when the {ENGINEER} names it.",
+      'Ask the {HACKER} which pipes have a measured value, and use that instead of yours.',
+      'Ask the {SAFETY_OFFICER} which pipes are locked out: those carry nothing.',
+      'Help add up the flow and check the answer before it is typed.',
+    ],
+    HACKER: [
+      'Download the flow sensor export (a CSV file) and open it.',
+      'Read out every pipe in the file with its measured value.',
+      'Tell the {OPERATOR}: these replace the rated capacity. Pipes not in the file keep the rated one.',
+      "Check the team's capacities against your file before the flow is added up.",
+    ],
+    SAFETY_OFFICER: [
+      'Read the lockout list and the lockout house rule.',
+      'Tell the team which pipes are locked out: they carry no flow at all.',
+      'Wait for the {ENGINEER} and the {OPERATOR} to work out the largest flow.',
+      'Explain the bottleneck (the minimum cut) for the second answer. A locked-out pipe is never part of it.',
+    ],
+  },
+  pump_standoff: {
+    ENGINEER: [
+      'Open the lock ownership table: who held which lock at shift start.',
+      'Read it to the team as the starting picture.',
+      "Follow the {HACKER}'s log entry by entry: GRANT gives a lock a holder, RELEASE frees it.",
+      'Say who holds each lock after the last entry, so the team can find the circle.',
+    ],
+    OPERATOR: [
+      "Open the controller table: each pump controller's priority number.",
+      'Wait until the {ENGINEER} and the {HACKER} find the controllers waiting in a circle.',
+      'Read the priorities of those controllers to the {SAFETY_OFFICER}.',
+      "Type the controller ids to abort, in the order the {SAFETY_OFFICER}'s rule gives.",
+    ],
+    HACKER: [
+      'Open the lock manager log. Only GRANT, RELEASE and WAIT lines matter.',
+      'Read those lines to the {ENGINEER} in time order.',
+      'After the last line, say who is waiting for which lock.',
+      'Follow the waits together: A waits for a lock B holds, B waits for the next, until it comes back to A. That is the circle.',
+    ],
+    SAFETY_OFFICER: [
+      'Read the standoff procedure and the victim rule.',
+      'Explain a circular wait to the team. A controller waiting behind the circle is not part of it.',
+      'Wait for the circle, then ask the {OPERATOR} for the priorities of the controllers in it.',
+      'Name the one controller your rule aborts first. Repeat while a circle remains.',
+    ],
+  },
+  power_budget: {
+    ENGINEER: [
+      'Open the load survey: the draw of every subsystem in kW.',
+      'Read out each subsystem id and its draw.',
+      'Ask the {SAFETY_OFFICER} for the breaker step and round every draw UP to it.',
+      "With the {OPERATOR}'s scores, try selections whose rounded total fits the budget.",
+    ],
+    OPERATOR: [
+      'Open the criticality table: the score of each subsystem.',
+      "Ask the {HACKER} for the deltas first, and add each one to its subsystem's score.",
+      'Read out the corrected scores.',
+      "With the {ENGINEER}'s draws and the {SAFETY_OFFICER}'s budget, find the selection with the highest total score.",
+      'Type the answer in the format shown.',
+    ],
+    HACKER: [
+      'Download the diagnostics export (a CSV file) and open it.',
+      'Read each row to the {OPERATOR}: subsystem id and delta.',
+      'Make sure the deltas are added before anyone compares selections.',
+      'Help check the totals of the selections the team tries.',
+    ],
+    SAFETY_OFFICER: [
+      'Read the bus limits, the standing orders and the house rules.',
+      'Tell the team the bus budget and the breaker step.',
+      'Tell the team which subsystems MUST RUN (always on) and which are LOCKED OUT (always off).',
+      'Check the chosen selection: every draw rounded up, the rounded total within the budget.',
+    ],
+  },
+  breaker_panel: {
+    ENGINEER: [
+      'Open the wiring schedule: breaker, sense wire, harness, solver variable, report position.',
+      'Translate when asked: the {OPERATOR} talks in wires, the {HACKER} in variables, the {SAFETY_OFFICER} in breakers.',
+      'Collect from all three what each breaker must be: closed or open.',
+      'Write one digit per breaker in Report position order and type it.',
+    ],
+    OPERATOR: [
+      'Open the gate schedule and the lamp requirements.',
+      'Work out which sense wire values (1 or 0) give every lamp its required state.',
+      'Tell the {ENGINEER} the wire values. They map wires to breakers.',
+      'Ask the {SAFETY_OFFICER} which harness is active-low: on it, 1 means OPEN.',
+    ],
+    HACKER: [
+      'Download the solver export and read the clause file format.',
+      'Read each clause to the team: at least one entry must hold. k means variable k is TRUE, -k FALSE.',
+      'Ask the {ENGINEER} which sense wire each variable number is.',
+      "Check the team's line-up against every clause.",
+    ],
+    SAFETY_OFFICER: [
+      'Read the lockout tags and the sense wiring house rule.',
+      'Tell the team each tag (MUST BE OPEN, MUST BE CLOSED or EXACTLY ONE CLOSED) and its breakers.',
+      'Tell the team which harness is active-low: on it, logic 1 means the breaker is OPEN.',
+      'Check the final line-up against every tag.',
+    ],
+  },
+  incident_db: {
+    ENGINEER: [
+      'Open the location schedule: which sensor is in which zone.',
+      'Ask the {SAFETY_OFFICER} which zone is under review.',
+      'Give the {HACKER} the sensor ids in that zone. The database has no zone column.',
+      'Check the sensor list in the second answer against your schedule.',
+    ],
+    OPERATOR: [
+      'Open the alarm panel: the setpoint and the review window.',
+      'Tell the {HACKER} the setpoint, and the start and end of the window.',
+      'Remind the team: only readings strictly above the setpoint count.',
+      'Ask the {SAFETY_OFFICER} whether the end minute is inside the window.',
+    ],
+    HACKER: [
+      'Download the historian dump and read the schema.',
+      "Get the zone's sensors from the {ENGINEER}, and the setpoint and window from the {OPERATOR}.",
+      'Get the definition of an incident from the {SAFETY_OFFICER}: which statuses do not count, how readings group.',
+      'Filter the readings and count the incidents.',
+      'Type the count, then the sensors that logged one.',
+    ],
+    SAFETY_OFFICER: [
+      "Read the inspector's inquiry sheet and the house definition of an incident.",
+      'Tell the team the zone under review.',
+      'Tell the {HACKER} which statuses do not count and whether the end minute is inside the window.',
+      'Read out exactly how qualifying readings group into incidents.',
+    ],
+  },
+  packet_forensics: {
+    ENGINEER: [
+      'Open the device register and the shutdown code routing.',
+      'Find the device that carries the message and look up its device id.',
+      'Tell the {HACKER} that id: its packet holds the message.',
+      'Every other packet is routine telemetry. Say so if the team looks at the wrong one.',
+    ],
+    OPERATOR: [
+      'Open the scrambler panel and read the key (hex bytes).',
+      'Tell the {HACKER} the key, byte by byte.',
+      'Explain: payload byte k is XORed with key byte k, and the key repeats.',
+      'Ask the {SAFETY_OFFICER} where the payload sits in a packet.',
+    ],
+    HACKER: [
+      'Download the bus capture (a hexdump file).',
+      "Cut it into packets with the {SAFETY_OFFICER}'s layout.",
+      "Check each packet's checksum with their parameters, and type the number of the packet that fails.",
+      "Find the packet of the {ENGINEER}'s carrier device and XOR its payload with the {OPERATOR}'s key.",
+      'Type the decoded message.',
+    ],
+    SAFETY_OFFICER: [
+      'Read the packet layout and the checksum parameters and procedure.',
+      "Tell the {HACKER} each field's offset and length.",
+      'Read out the checksum parameters and the procedure exactly.',
+      'Remind the team that packets are numbered from 1.',
+    ],
+  },
+  door_lock: {
+    ENGINEER: [
+      'Open the latch survey. Find the ENTRY state and the UNLOCKED states.',
+      'Tell the {SAFETY_OFFICER} the entry state: the code starts there.',
+      'Tell the team the UNLOCKED states (the code must end in one) and the ALARM states (the code must never pass through one).',
+      'Check the finished code against your survey.',
+    ],
+    OPERATOR: [
+      'Open the keypad condition report.',
+      'Tell the team the dead keys: no code contains one.',
+      'Tell the team the worn key: the code presses it at least once.',
+      'Check the finished code against both.',
+    ],
+    HACKER: [
+      'Open the keypad wire tap. Only TAP KEY lines matter.',
+      'Read those keys out in order: the code starts with exactly these.',
+      'Tell the {SAFETY_OFFICER} the tap lost power, so the code continues after them.',
+      'Check that the finished code starts with your keys.',
+    ],
+    SAFETY_OFFICER: [
+      'Open the state table: the row is the current state, the column the key pressed, the cell the next state.',
+      "Start at the {ENGINEER}'s entry state and follow the {HACKER}'s keys.",
+      'Go on to an UNLOCKED state by the shortest path: no dead key, never ALARM, the worn key at least once.',
+      'Break ties with your keypad order, not the alphabet.',
+      'Type the key sequence.',
+    ],
+  },
+  sensor_drift: {
+    ENGINEER: [
+      'Open the calibration sheet: gain, offset and loop of every sensor.',
+      "Give the {HACKER} each sensor's gain and offset. Calibrated reading = raw count x gain + offset.",
+      'Tell the team which loop each sensor is on.',
+      'Check the list of drifting sensors against your sheet.',
+    ],
+    OPERATOR: [
+      'Open the loop reference temperatures.',
+      'Read out the reference for each loop.',
+      "Wait for the {HACKER}'s calibrated medians.",
+      "With the {SAFETY_OFFICER}'s tolerance, compare each median with its loop's reference.",
+    ],
+    HACKER: [
+      'Download the trend export (a CSV file): raw counts per sensor per tick.',
+      'Ask the {SAFETY_OFFICER} for the window: the last valid ticks, skipping MAINT.',
+      "Calibrate those readings with the {ENGINEER}'s gain and offset.",
+      'Take the MEDIAN per sensor and read it to the {OPERATOR}.',
+      'Type the count of drifting sensors, then their ids.',
+    ],
+    SAFETY_OFFICER: [
+      'Read the drift criterion and the assessment procedure.',
+      'Tell the {HACKER} the window size: last valid ticks, skip MAINT, use the MEDIAN, never the mean.',
+      'Tell the team the tolerance.',
+      "A sensor drifts when its median differs from its loop's reference by more than the tolerance. Call each one.",
+    ],
+  },
+  legacy_controller: {
+    ENGINEER: [
+      'Open the memory map: constants at fixed addresses.',
+      'When the program reads a cell such as [0x41], read out its value.',
+      'Remember: addresses are hexadecimal, values are decimal.',
+      'Help keep track of the registers as the team steps through the program.',
+    ],
+    OPERATOR: [
+      'Open the register display: the starting values of the registers.',
+      'Read the starting values out to the team.',
+      'Keep the running value of every register as the {SAFETY_OFFICER} explains each instruction. The display does not update.',
+      'When the program stops, read out the output register and type it.',
+    ],
+    HACKER: [
+      'Open the program listing, one instruction per line.',
+      'Read out the instruction at line 00.',
+      'Wait for the {SAFETY_OFFICER} to say what it does and the {OPERATOR} to update the registers.',
+      'Read the next instruction that runs, following jumps. Repeat until the program stops.',
+    ],
+    SAFETY_OFFICER: [
+      'Open the instruction manual and the word format.',
+      'Tell the team the word size and the name of the output register.',
+      'For each instruction the {HACKER} reads, say exactly what it does.',
+      'Remind the team: every result wraps around the word size.',
+    ],
+  },
+};
+
+const META_STEPS = [
+  "Collect the zone's three fragments: ask every console to read its item list (right side).",
+  'Read out the steps and tables this console shows, and say which step each one is.',
+  "Wait for the other consoles' steps. One console may have nothing for this puzzle.",
+  'Do the steps in order, with the fragments in the listed order.',
+  'Type the result.',
+];
+
+const GENERAL_STEPS = [
+  'Read everything this console shows for the puzzle.',
+  'Tell your team what you found, and ask what their consoles show.',
+  'Put the parts together.',
+  'Type the answer in the format shown.',
+];
+
+/** The checklist for one console. Unknown puzzle types get general steps. */
+export function stepsFor(template: TemplateId | null, role: Role): string[] {
+  if (!template) return GENERAL_STEPS;
+  return template in STEPS ? STEPS[template as keyof typeof STEPS][role] : META_STEPS;
+}
+
+/** Replaces `{ROLE}` tokens in a step with `name(role)`. Unknown tokens are left alone. */
+export function nameRoles(text: string, name: (role: Role) => string): string {
+  return text.replace(/\{([A-Z_]+)\}/g, (all, r: string) => (r in ROLE_NAME ? name(r as Role) : all));
+}

@@ -137,16 +137,23 @@ class CoolantNetwork(Template):
     concept = "Maximum flow and minimum cut (Ford-Fulkerson with augmenting paths)"
     titles = {"reactor": "Coolant Network", "cs": "Max Flow"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_junctions", "junctions", 4, 4, 7, 4, 8),
+                ParamSpec("n_extra", "extra pipes", 2, 2, 5, 1, 7),
+            )
         return (
             ParamSpec("n_junctions", "junctions", 5, 5, 11, 5, 12),
             ParamSpec("n_extra", "extra pipes", 3, 3, 9, 2, 10),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.3 + 0.42 * params["n_junctions"] + 0.3 * params["n_extra"]
         return 2.6 + 0.7 * params["n_junctions"] + 0.5 * params["n_extra"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n = params["n_junctions"]
         # Junction 0 is the source and n-1 the sink of a hidden flow order; every pipe runs forward in it.
         pairs = {(int(rng.integers(0, v)), v) for v in range(1, n - 1)}
@@ -220,6 +227,7 @@ class CoolantNetwork(Template):
                     "Coolant enters at the source junction and must reach the sink junction; no junction stores coolant, so what flows in "
                     "flows out. The sheet shows routing only: capacities are on the Operator's valve table.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "pipespec", "Pipe specification (as built)",
                     ["Pipe", "DN (mm)", "Material", "Length (m)"],
@@ -227,7 +235,7 @@ class CoolantNetwork(Template):
                     tier="supplemental",
                 ),
                 B.text("isonote", "Drafting note", "Junction numbers follow the construction sequence, not the flow direction.", tier="supplemental"),
-            ],
+            ]),
             "OPERATOR": [
                 B.table(
                     "valves", "Valve line-up table",
@@ -257,13 +265,14 @@ class CoolantNetwork(Template):
                     "sensor tag (no meaning). For a pipe that has a row, the measured value REPLACES the rated capacity from the valve table. "
                     "Pipes without a row keep their rated capacity.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.log(
                     "sensorlog", "Sensor gateway log (previous campaign, superseded by the export)",
                     [f"{300 + 9 * i:04d} FT-{int(rng.integers(100, 999))} {pids[k]} {int(rng.integers(2, 45))} L/s" for i, k in enumerate(sample(rng, range(m), 3))],
                     tier="supplemental",
                 ),
                 B.keyvalue("gateway", "Sensor gateway status", [("Firmware", f"UFS-{int(rng.integers(100, 999))}"), ("Polling s", int(rng.integers(2, 30)))], tier="supplemental"),
-            ],
+            ]),
             "SAFETY_OFFICER": [
                 B.table(
                     "lockout", "Active lockout / tagout list",
@@ -276,6 +285,7 @@ class CoolantNetwork(Template):
                     "The bottleneck is the minimum cut: the set of pipes that, each running at full capacity, separate everything the source "
                     "can still feed from the rest of the network. A locked-out pipe is never reported as part of the bottleneck.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "cleared", "Tags cleared last outage (pipes back in service)",
                     ["Pipe", "Tag", "Status"],
@@ -283,7 +293,7 @@ class CoolantNetwork(Template):
                     tier="supplemental",
                 ),
                 B.text("precautions", "General precautions", "Verify zero energy before breaking any flange. Tags are removed only by the person who hung them.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step("s1", "Maximum coolant flow that can reach the sink junction from the source junction, in whole L/s (format: 57).", {"kind": "int"}, str(flow)),

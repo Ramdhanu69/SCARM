@@ -112,16 +112,23 @@ class DoorLock(Template):
     concept = "Shortest accepted string of a finite automaton (breadth-first search with a custom symbol order)"
     titles = {"reactor": "Door Lock", "cs": "Finite Automata"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_states", "controller states", 8, 8, 11, 8, 13),
+                ParamSpec("n_keys", "keypad keys", 4, 4, 7, 4, 8),
+            )
         return (
             ParamSpec("n_states", "controller states", 8, 8, 13, 7, 14),
             ParamSpec("n_keys", "keypad keys", 5, 5, 10, 5, 12),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 0.2 + 0.33 * params["n_states"] + 0.22 * params["n_keys"]
         return 0.2 + 0.7 * params["n_states"] + 0.4 * params["n_keys"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n, n_keys = params["n_states"], params["n_keys"]
         m = 2 + (n - 8) * 3 // 5  # chain length; the code has m + 3 keys
         keys = sorted(sample(rng, _ALPHABET, n_keys))
@@ -193,6 +200,7 @@ class DoorLock(Template):
                     "controller is in an UNLOCKED state right after the last key of the code. LOCKED states keep the bolts shut; "
                     "in the ALARM state the keypad is frozen.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "hinges", "Door hardware inspection",
                     ["Part", "Last serviced (days ago)", "Finding"],
@@ -200,7 +208,7 @@ class DoorLock(Template):
                     tier="supplemental",
                 ),
                 B.text("doornote", "Fitter's note", "State names are stamped on the controller board and match the lock manual exactly.", tier="supplemental"),
-            ],
+            ]),
             "OPERATOR": [
                 B.keyvalue("keypad", "Keypad condition report", [("Dead keys", " ".join(sorted(dead))), ("Worn key", worn)]),
                 B.text(
@@ -226,9 +234,10 @@ class DoorLock(Template):
                     "Each line 'TAP KEY x' is one key press, in order: the valid code starts with exactly these keys and then continues. "
                     "All other lines are noise.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.log("oldtap", "Keypad wire tap (archived, storage room door)", old, tier="supplemental"),
                 B.keyvalue("tapdev", "Tap device status", [("Battery mV", int(rng.integers(2900, 3300))), ("Buffer", "truncated")], tier="supplemental"),
-            ],
+            ]),
             "SAFETY_OFFICER": [
                 B.table("transitions", "Lock controller manual: state table", ["State", *keys], [[s, *(delta[s][k] for k in keys)] for s in order_rows]),
                 B.keyvalue("keyorder", "Keypad layout", [("Keypad order, first key to last key", " ".join(house))]),
@@ -239,8 +248,9 @@ class DoorLock(Template):
                     "If several sequences are equally short, compare them key by key from the first key: the sequence whose key comes "
                     "earlier in the keypad order wins. The keypad order replaces alphabetical and numeric order entirely.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.text("doorsafety", "Airlock precautions", "Three wrong codes freeze the keypad for ten minutes. Never prop the inner door open.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step(

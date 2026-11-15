@@ -2,12 +2,20 @@
 // with textContent; server strings are never parsed as HTML. Unknown or malformed blocks degrade to a
 // readable placeholder instead of throwing.
 import { copyButton, el, svg } from '../ui/dom';
+import { diagramView, graphOf, tableGraph } from './diagram';
+import { arr, str, tableView, type BlockState } from './table';
+
+export { layoutGraph } from './diagram';
 
 export interface BlockCtx {
   /** Starts the authenticated download of a `file_link`. Rejects with an Error whose message is shown. */
   download?: (name: string) => Promise<void>;
   /** Leave the block kind ("keyvalue", "file link") out of the header. */
   plain?: boolean;
+  /** Where the block keeps its row marks, sort, search text and view mode. Not kept when absent. */
+  state?: BlockState;
+  /** Opens the hex/decimal/binary converter, seeded with the text the player has selected. */
+  convert?: (seed: string) => void;
 }
 
 interface AnyBlock {
@@ -17,9 +25,6 @@ interface AnyBlock {
   tier?: unknown;
   data?: any;
 }
-
-const str = (v: unknown): string => (v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 // ---------------------------------------------------------------- pure helpers (unit tested)
 
@@ -105,179 +110,7 @@ export function blockToText(block: unknown): string {
   }
 }
 
-// ---------------------------------------------------------------- graph layout
-
-interface GNode {
-  id: string;
-  label: string;
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-/** Layered left-to-right layout for directed acyclic graphs, a circle for everything else. */
-export function layoutGraph(rawNodes: unknown[], rawEdges: unknown[], directed: boolean): { nodes: GNode[]; width: number; height: number; layered: boolean } {
-  const nodes: GNode[] = [];
-  const byId = new Map<string, GNode>();
-  const add = (id: string, label?: unknown): void => {
-    if (byId.has(id)) return;
-    const text = label !== undefined && str(label) !== id ? `${id}: ${str(label)}` : id;
-    const n = { id, label: text, x: 0, y: 0, w: Math.max(44, Math.min(220, text.length * 7.4 + 18)), h: 26 };
-    byId.set(id, n);
-    nodes.push(n);
-  };
-  for (const n of rawNodes as any[]) if (n && n.id !== undefined) add(str(n.id), n.label);
-  const edges = (rawEdges as any[]).filter((e) => e && e.from !== undefined && e.to !== undefined).map((e) => ({ from: str(e.from), to: str(e.to) }));
-  for (const e of edges) {
-    add(e.from); // edges may mention nodes the node list forgot
-    add(e.to);
-  }
-  if (nodes.length === 0) return { nodes, width: 120, height: 60, layered: false };
-
-  let layered = false;
-  if (directed) {
-    const indeg = new Map(nodes.map((n) => [n.id, 0]));
-    for (const e of edges) if (e.from !== e.to) indeg.set(e.to, indeg.get(e.to)! + 1);
-    const layer = new Map<string, number>();
-    const queue = nodes.filter((n) => indeg.get(n.id) === 0).map((n) => n.id);
-    for (const id of queue) layer.set(id, 0);
-    let done = 0;
-    while (queue.length) {
-      const id = queue.shift()!;
-      done++;
-      for (const e of edges) {
-        if (e.from !== id || e.to === id) continue;
-        layer.set(e.to, Math.max(layer.get(e.to) ?? 0, layer.get(id)! + 1));
-        indeg.set(e.to, indeg.get(e.to)! - 1);
-        if (indeg.get(e.to) === 0) queue.push(e.to);
-      }
-    }
-    if (done === nodes.length) {
-      layered = true;
-      const cols: GNode[][] = [];
-      for (const n of nodes) (cols[layer.get(n.id)!] ??= []).push(n);
-      const rowH = 48;
-      const tallest = Math.max(...cols.map((c) => c.length));
-      let x = 16;
-      cols.forEach((col, ci) => {
-        if (ci > 0) {
-          // Order by the average row of the predecessors to keep edges short.
-          const rank = (n: GNode): number => {
-            const ys = edges.filter((e) => e.to === n.id && byId.get(e.from) !== n).map((e) => byId.get(e.from)!.y);
-            return ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 0;
-          };
-          col.sort((a, b) => rank(a) - rank(b));
-        }
-        const colW = Math.max(...col.map((n) => n.w));
-        const top = 16 + ((tallest - col.length) * rowH) / 2;
-        col.forEach((n, i) => {
-          n.x = x + colW / 2;
-          n.y = top + i * rowH + n.h / 2;
-        });
-        x += colW + 64;
-      });
-      return { nodes, width: x - 64 + 16, height: tallest * rowH + 16, layered };
-    }
-  }
-  const maxW = Math.max(...nodes.map((n) => n.w));
-  const r = Math.max(70, (nodes.length * (maxW * 0.5 + 30)) / (2 * Math.PI) + 20);
-  const cx = r + maxW / 2 + 16;
-  const cy = r + 13 + 16;
-  nodes.forEach((n, i) => {
-    const a = -Math.PI / 2 + (i / nodes.length) * Math.PI * 2;
-    n.x = cx + Math.cos(a) * r;
-    n.y = cy + Math.sin(a) * r;
-  });
-  return { nodes, width: cx * 2, height: cy * 2, layered };
-}
-
-/** Point where the segment from the node centre towards (tx,ty) leaves the node's box. */
-function edgeOfBox(n: GNode, tx: number, ty: number, pad = 0): [number, number] {
-  const dx = tx - n.x;
-  const dy = ty - n.y;
-  if (dx === 0 && dy === 0) return [n.x, n.y];
-  const k = Math.min((n.w / 2 + pad) / Math.abs(dx || 1e-9), (n.h / 2 + pad) / Math.abs(dy || 1e-9));
-  return [n.x + dx * k, n.y + dy * k];
-}
-
-let graphSeq = 0;
-
-function renderGraph(d: any): { body: HTMLElement; tools: HTMLElement[] } {
-  const directed = d.directed === true;
-  const lay = layoutGraph(arr(d.nodes), arr(d.edges), directed);
-  const byId = new Map(lay.nodes.map((n) => [n.id, n]));
-  const markerId = `arrow-${++graphSeq}`;
-  const root = svg('svg', { viewBox: `0 0 ${Math.ceil(lay.width)} ${Math.ceil(lay.height)}`, width: Math.ceil(lay.width), height: Math.ceil(lay.height), role: 'img', 'aria-label': `Graph with ${lay.nodes.length} nodes` });
-  if (directed) {
-    root.append(svg('defs', {}, svg('marker', { id: markerId, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, orient: 'auto-start-reverse' }, svg('path', { d: 'M0,0 L10,5 L0,10 z', class: 'g-arrow' }))));
-  }
-  const edges = arr(d.edges).filter((e: any) => e && byId.has(str(e.from)) && byId.has(str(e.to))) as any[];
-  const seen = new Map<string, number>();
-  for (const e of edges) {
-    const a = byId.get(str(e.from))!;
-    const b = byId.get(str(e.to))!;
-    const pairKey = [a.id, b.id].sort().join('\u0000');
-    const nth = seen.get(pairKey) ?? 0;
-    seen.set(pairKey, nth + 1);
-    const hasReverse = edges.some((o) => o !== e && str(o.from) === b.id && str(o.to) === a.id);
-    let path: string;
-    let lx: number;
-    let ly: number;
-    if (a === b) {
-      const top = a.y - a.h / 2;
-      path = `M${a.x - 10},${top} C${a.x - 26},${top - 34} ${a.x + 26},${top - 34} ${a.x + 10},${top}`;
-      lx = a.x;
-      ly = top - 28;
-    } else {
-      // Parallel and opposite edges bow apart so both stay visible.
-      const bend = (hasReverse || nth > 0 ? 18 : 0) + nth * 14;
-      const mx = (a.x + b.x) / 2;
-      const my = (a.y + b.y) / 2;
-      const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-      const cx = mx + (-(b.y - a.y) / len) * bend;
-      const cy = my + ((b.x - a.x) / len) * bend;
-      const [sx, sy] = edgeOfBox(a, cx, cy);
-      const [ex, ey] = edgeOfBox(b, cx, cy, directed ? 2 : 0);
-      path = `M${sx.toFixed(1)},${sy.toFixed(1)} Q${cx.toFixed(1)},${cy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)}`;
-      lx = (sx + 2 * cx + ex) / 4;
-      ly = (sy + 2 * cy + ey) / 4;
-    }
-    const attrs: Record<string, string> = { d: path, class: 'g-edge' };
-    if (directed) attrs['marker-end'] = `url(#${markerId})`;
-    root.append(svg('path', attrs));
-    if (e.label !== undefined && str(e.label) !== '') root.append(svg('text', { x: lx.toFixed(1), y: (ly + 4).toFixed(1), 'text-anchor': 'middle', class: 'g-edge-label' }, str(e.label)));
-  }
-  for (const n of lay.nodes) {
-    root.append(
-      svg('g', { class: 'g-node' }, svg('rect', { x: (n.x - n.w / 2).toFixed(1), y: (n.y - n.h / 2).toFixed(1), width: n.w.toFixed(1), height: n.h }), svg('text', { x: n.x.toFixed(1), y: (n.y + 4).toFixed(1), 'text-anchor': 'middle' }, n.label)),
-    );
-  }
-
-  const nodeTable = tableEl(['Node', 'Label'], arr(d.nodes).map((n: any) => [str(n?.id), str(n?.label ?? '')]));
-  const edgeTable = tableEl(['From', 'To', 'Label'], arr(d.edges).map((e: any) => [str(e?.from), str(e?.to), str(e?.label ?? '')]));
-  const dataId = `graph-data-${graphSeq}`;
-  const data = el('div', { class: 'b-graph-data', id: dataId, hidden: true }, nodeTable, edgeTable);
-  const toggle = el('button', { class: 'btn btn-ghost btn-small', type: 'button', text: 'Data table', 'aria-expanded': 'false', 'aria-controls': dataId });
-  toggle.addEventListener('click', () => {
-    data.hidden = !data.hidden;
-    toggle.setAttribute('aria-expanded', String(!data.hidden));
-  });
-  const kind = el('p', { class: 'muted', text: `${directed ? 'Directed' : 'Undirected'} graph, ${lay.nodes.length} nodes, ${edges.length} edges.` });
-  return { body: el('div', { class: 'b-graph' }, kind, root, data), tools: [toggle] };
-}
-
 // ---------------------------------------------------------------- DOM renderers
-
-function tableEl(columns: unknown[], rows: unknown[][]): HTMLTableElement {
-  const head = el('tr', {}, ...columns.map((c) => el('th', { text: str(c) })));
-  head.querySelectorAll('th').forEach((th) => th.setAttribute('scope', 'col'));
-  const body = el('tbody');
-  for (const r of rows) {
-    body.append(el('tr', {}, ...arr(r).map((c) => el('td', { class: typeof c === 'number' ? 'num' : undefined, text: str(c) }))));
-  }
-  return el('table', { class: 'b-table' }, el('thead', {}, head), body);
-}
 
 function saveText(name: string, text: string, mime: string): void {
   const url = URL.createObjectURL(new Blob([text], { type: mime }));
@@ -323,14 +156,28 @@ function logLevel(line: string): string | undefined {
   return undefined;
 }
 
+// Each line is its own block-level span. A "\n" between them would be a second line break inside the
+// <pre> and show as an empty line after every row.
 const lines = (cls: string, rows: string[], level = false): HTMLElement => {
   const pre = el('pre', { class: cls });
-  rows.forEach((row, i) => {
-    pre.append(el('span', { class: 'line', 'data-level': level ? logLevel(row) : undefined, text: row }));
-    if (i < rows.length - 1) pre.append('\n');
-  });
+  for (const row of rows) pre.append(el('span', { class: 'line', 'data-level': level ? logLevel(row) : undefined, text: row }));
   return pre;
 };
+
+/** A header button that hands the selected text (an address, a byte) to the number converter. */
+function convertButton(ctx: BlockCtx): HTMLElement[] {
+  if (!ctx.convert) return [];
+  const open = ctx.convert;
+  const btn = el('button', { class: 'btn btn-ghost btn-small', type: 'button', text: 'Convert', title: 'Hex / decimal / binary converter. Select a number first to load it.' });
+  // mousedown would clear the selection before click runs, so read it there.
+  let seed = '';
+  btn.addEventListener('mousedown', () => (seed = window.getSelection()?.toString() ?? ''));
+  btn.addEventListener('click', () => {
+    open(seed || (window.getSelection()?.toString() ?? ''));
+    seed = '';
+  });
+  return [btn];
+}
 
 function renderBody(b: AnyBlock, ctx: BlockCtx): { body: HTMLElement; tools: HTMLElement[] } {
   const d = b.data ?? {};
@@ -345,21 +192,33 @@ function renderBody(b: AnyBlock, ctx: BlockCtx): { body: HTMLElement; tools: HTM
       const csv = el('button', { class: 'btn btn-ghost btn-small', type: 'button', text: 'CSV' });
       csv.title = 'Download as CSV';
       csv.addEventListener('click', () => saveText(`${str(b.title).replace(/[^A-Za-z0-9_-]+/g, '_') || 'table'}.csv`, toCsv(columns, rows), 'text/csv'));
-      return { body: tableEl(columns, rows), tools: [csv] };
+      const table = tableView(columns, rows, ctx.state);
+      const graph = tableGraph(columns, rows);
+      if (!graph) return { body: table, tools: [csv] };
+      const view = diagramView(graph, table, ctx.state);
+      return { body: view.body, tools: [...view.tools, csv] };
     }
-    case 'graph':
-      return renderGraph(d);
+    case 'graph': {
+      const g = graphOf(d);
+      const tables = el(
+        'div',
+        { class: 'b-graph-tables' },
+        tableView(['Node', 'Label'], g.nodes.map((n) => [n.id, n.label ?? '']), ctx.state, 'nodes.'),
+        tableView(['From', 'To', 'Label'], g.edges.map((e) => [e.from, e.to, e.label ?? '']), ctx.state, 'edges.'),
+      );
+      return diagramView(g, tables, ctx.state);
+    }
     case 'code': {
       const pre = lines('b-code', str(d.source).replace(/\r\n?/g, '\n').split('\n'));
       if (d.language) pre.dataset.language = str(d.language);
-      return { body: pre, tools: d.language ? [el('span', { class: 'block-kind', text: str(d.language) })] : [] };
+      return { body: pre, tools: [...(d.language ? [el('span', { class: 'block-kind', text: str(d.language) })] : []), ...convertButton(ctx)] };
     }
     case 'log':
       return { body: lines('b-log', arr(d.lines).map(str), true), tools: [] };
     case 'hexdump': {
       const pre = el('pre', { class: 'b-hex' });
       for (const r of hexRows(d)) pre.append(el('span', { class: 'hx-off', text: `${r.offset}  ` }), el('span', { class: 'hx-bytes', text: r.hex }), el('span', { class: 'hx-ascii', text: `  |${r.ascii}|` }), '\n');
-      return { body: pre, tools: [] };
+      return { body: pre, tools: convertButton(ctx) };
     }
     case 'panel':
       return { body: el('div', { class: 'b-panel' }, ...arr(d.controls).map(control)), tools: [] };

@@ -11,7 +11,10 @@ import type { PlayClient } from '../net/play';
 import { clear, confirmDialog, copyButton, el } from '../ui/dom';
 import { bitCountFromBlocks, candidateIds, parseAnswerFormat } from './answer';
 import { blockToText, renderBlock } from './blocks';
-import { briefingFor, ROLE_NAME, templateOf } from './guide';
+import { briefingFor, nameRoles, ROLE_NAME, stepsFor, templateOf } from './guide';
+import { ConsoleStore, consoleStoreKey } from './store';
+import { statusText, teamStatus } from './team';
+import { toolsPanel, type ToolsPanel } from './tools';
 import { showTutorial, tutorialDone } from './tutorial';
 import { answerWidget } from './widgets';
 
@@ -54,23 +57,29 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   overlay.body.className = 'console-body';
   const nav = el('nav', { class: 'console-nav', 'aria-label': 'Puzzles' });
   const main = el('div', { class: 'console-main' });
-  const side = el('aside', { class: 'console-side', 'aria-label': 'Hints and inventory' });
+  const side = el('aside', { class: 'console-side', 'aria-label': 'Team, hints, items and tools' });
   overlay.body.append(nav, main, side);
   const title = overlay.head.querySelector('.panel-title') as HTMLElement;
   const panel = overlay.root.querySelector('.panel') as HTMLElement;
 
   const head = el('div', { class: 'stack' });
   const briefBox = el('div', {});
+  const checkBox = el('div', {});
   const blocksBox = el('div', { class: 'console-info' });
   const stepsBox = el('div', {});
-  main.append(head, briefBox, blocksBox, stepsBox);
+  main.append(head, briefBox, checkBox, blocksBox, stepsBox);
+  const teamBox = el('section', {});
   const hintsBox = el('section', {});
   const invBox = el('section', {});
-  side.append(hintsBox, invBox);
+  const toolsBox = el('div', {});
+  side.append(teamBox, hintsBox, invBox, toolsBox);
 
   let view = client.view!;
   let selected: string | null = null;
   let consoleRole: Role | null = null;
+  /** Notes, ticks and marks of the console that is open. Replaced when the console changes. */
+  let store = new ConsoleStore(consoleStoreKey(view.team.key, 'none'), null);
+  let tools: ToolsPanel | null = null;
   const drafts = new Map<string, string>();
   const feedback = new Map<string, { text: string; kind: 'good' | 'bad' | 'warn' }>();
   /** Per puzzle: the block tab that is open, and whether the supplemental blocks are shown. */
@@ -80,7 +89,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   const seenKey = `scram.briefSeen.${view.team.key}`;
   const seen = loadSeen(seenKey);
   let tutorialOpen = false;
-  const sig = { nav: '', head: '', brief: '', steps: '', blocks: '', hints: '', inv: '' };
+  const sig = { nav: '', head: '', brief: '', check: '', steps: '', blocks: '', hints: '', inv: '', team: '' };
   /** Countdown labels refreshed by the timer: each returns its text for the current server time. */
   let tickers: { node: HTMLElement; text: (now: number) => string }[] = [];
   const ticker = (group: string, node: HTMLElement, text: (now: number) => string): HTMLElement => {
@@ -216,6 +225,71 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     details.open = open;
     details.addEventListener('toggle', () => briefOpen.set(key, details.open));
     briefBox.append(details);
+  }
+
+  // ---- centre: "Do this now" checklist. The ticks are this console's own; nobody else sees them.
+  function renderChecklist(v: PlayerView, p: Puzzle | undefined): void {
+    const con = v.you.console;
+    const entry = v.blocks.find((b) => b.puzzleId === selected);
+    const template = p && p.status === 'open' ? templateOf(p.title, (entry?.blocks ?? []).map((b) => String(b.id))) : null;
+    const s = JSON.stringify([selected, p?.status, template, con, v.members.map((m) => [m.role, m.username])]);
+    if (s === sig.check) return;
+    sig.check = s;
+    clear(checkBox);
+    if (!p || p.status !== 'open' || !con) return;
+    const who = (r: Role): string => `${ROLE_NAME[r]} (${v.members.find((x) => x.role === r)?.username ?? 'Aux console'})`;
+    const steps = stepsFor(template, con).map((text) => nameRoles(text, who));
+    let done = store.ticks(p.id);
+    const tally = el('span', { class: 'check-count' });
+    const list = el('ol', { class: 'check-list' });
+    const paint = (): void => {
+      const n = steps.filter((_, i) => done.has(i)).length;
+      tally.textContent = n === steps.length ? 'All done' : `${n} of ${steps.length} done`;
+      // The first step without a tick is the one to do now.
+      const next = steps.findIndex((_, i) => !done.has(i));
+      [...list.children].forEach((li, i) => ((li as HTMLElement).dataset.state = done.has(i) ? 'done' : i === next ? 'now' : 'later'));
+    };
+    steps.forEach((text, i) => {
+      const box = el('input', { type: 'checkbox', class: 'check-box' });
+      box.name = 'step';
+      box.checked = done.has(i);
+      box.addEventListener('change', () => {
+        done = store.setTick(p.id, i, box.checked);
+        paint();
+      });
+      list.append(el('li', {}, el('label', { class: 'check-step' }, box, el('span', { text }))));
+    });
+    const openKey = `steps-open:${p.id}`;
+    const details = el('details', { class: 'brief check' }, el('summary', { class: 'brief-sum' }, el('span', { class: 'brief-tag', text: 'Do this now' }), tally), el('div', { class: 'brief-body' }, list));
+    details.open = store.get<boolean>(openKey) ?? true;
+    details.addEventListener('toggle', () => store.set(openKey, details.open ? undefined : false));
+    paint();
+    checkBox.append(details);
+  }
+
+  // ---- right: who is on which console. Refreshed by the timer too, because presence changes between views.
+  function renderTeam(v: PlayerView): void {
+    const rows = teamStatus(v, client.presence.sample(now()));
+    const s = JSON.stringify(rows);
+    if (s === sig.team) return;
+    sig.team = s;
+    clear(teamBox);
+    teamBox.append(el('h4', { class: 'section-title', text: 'Your team' }));
+    const list = el('ul', { class: 'team-list' });
+    for (const r of rows) {
+      const name = r.username ?? r.aux ?? null;
+      const state = name === null ? 'none' : !r.online ? 'off' : r.atConsole ? 'console' : 'on';
+      list.append(
+        el(
+          'li',
+          { class: 'team-row', 'data-state': state },
+          el('span', { class: 'team-dot', 'aria-hidden': 'true' }),
+          el('span', { class: 'team-who' }, el('strong', { text: ROLE_NAME[r.role] }), name !== null && ` ${name}`),
+          el('span', { class: 'team-state', text: statusText(r) }),
+        ),
+      );
+    }
+    teamBox.append(list);
   }
 
   // ---- centre: answer steps
@@ -388,6 +462,8 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
           { class: 'block-panel', role: 'tabpanel', 'aria-label': current.title },
           renderBlock(current, {
             plain: true,
+            state: store.scope(`block:${current.id}`),
+            convert: (seed) => tools?.openConverter(seed),
             download: token
               ? (name) =>
                   downloadFile(token, entry.instanceId, name).catch((e: unknown) => {
@@ -484,6 +560,10 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
       showExtra.clear();
       for (const k of Object.keys(sig) as (keyof typeof sig)[]) sig[k] = '';
       title.textContent = con ? `${ROLE_LABEL[con]} console` : 'Console';
+      store = con ? new ConsoleStore(consoleStoreKey(v.team.key, con)) : new ConsoleStore(consoleStoreKey(v.team.key, 'none'), null);
+      tools = con ? toolsPanel(store) : null;
+      clear(toolsBox);
+      if (tools) toolsBox.append(tools.node);
     }
     overlay.setSub(con ? `${v.you.isAux ? 'Aux console  /  ' : ''}${ROLE_ROOM[con]}` : '');
     const cur = find(v, selected);
@@ -492,8 +572,10 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     renderNav(v);
     renderHead(v, p);
     renderBrief(v, p);
+    renderChecklist(v, p);
     renderBlocks(v, p);
     renderSteps(v, p);
+    renderTeam(v);
     renderHints(v, p);
     renderInventory(v);
     // The first puzzle ever opened in this tab gets the four-step tutorial on top.
@@ -522,6 +604,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
       const text = t.text(n);
       if (t.node.textContent !== text) t.node.textContent = text;
     }
+    renderTeam(view);
   }, 250);
 
   const baseClose = overlay.close.bind(overlay);

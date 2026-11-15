@@ -61,7 +61,7 @@ def test_pack_contracts(packs):
         assert len(used) == 12 and max(used.count(t) for t in used) <= 2
         for zone, slot in iter_slots(pack):
             assert len({json.dumps(slot["variants"][v]["fragment"], sort_keys=True) for v in VARIANTS}) == 1
-            assert 300 <= slot["parSeconds"] <= 1800 and slot["difficulty"] > 0
+            assert 180 <= slot["parSeconds"] <= 1800 and slot["difficulty"] > 0
             for v in VARIANTS:
                 inst = slot["variants"][v]
                 assert len(inst["requiredRoles"]) >= 2 and inst["sensitivityReport"] and all(s["changed"] for s in inst["sensitivityReport"])

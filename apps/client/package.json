@@ -12,6 +12,7 @@
     "gen:font": "tsx scripts/gen-font.mjs"
   },
   "dependencies": {
+    "lean-qr": "2.7.4",
     "socket.io-client": "4.8.1"
   },
   "devDependencies": {

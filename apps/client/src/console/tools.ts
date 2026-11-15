@@ -1,0 +1,149 @@
+// The console's own tools: a notes scratchpad, a calculator and a hex/decimal/binary converter.
+// All three are local to this browser tab. Nothing typed here is sent to the server.
+import { confirmDialog, el } from '../ui/dom';
+import { calc, convert, formatNumber, guessBase, type Base } from './calc';
+import type { ConsoleStore } from './store';
+
+const NOTES_MAX = 4000;
+const HISTORY = 4;
+
+function section(store: ConsoleStore, id: string, title: string, openByDefault: boolean, ...body: HTMLElement[]): HTMLDetailsElement {
+  const d = el('details', { class: 'tool', 'data-tool': id }, el('summary', { class: 'tool-sum', text: title }), el('div', { class: 'tool-body' }, ...body));
+  d.open = store.get<boolean>(`tool:${id}`) ?? openByDefault;
+  d.addEventListener('toggle', () => store.set(`tool:${id}`, d.open));
+  return d;
+}
+
+function notes(store: ConsoleStore): HTMLElement[] {
+  const area = el('textarea', { class: 'input tool-notes', 'aria-label': 'Notes for this console' });
+  area.name = 'notes';
+  area.maxLength = NOTES_MAX;
+  area.rows = 6;
+  area.spellcheck = false;
+  area.placeholder = 'Scratchpad. Only you see it; it stays when the page reloads.';
+  area.value = store.get<string>('notes') ?? '';
+  area.addEventListener('input', () => store.set('notes', area.value || undefined));
+  const clear = el('button', { class: 'btn btn-ghost btn-small', type: 'button', text: 'Clear notes' });
+  clear.addEventListener('click', () => {
+    if (!area.value) return;
+    void confirmDialog({ title: 'Clear the notes?', body: 'Everything in the scratchpad of this console is removed.', confirm: 'Clear', danger: true }).then((yes) => {
+      if (!yes) return;
+      area.value = '';
+      store.set('notes', undefined);
+    });
+  });
+  return [area, clear];
+}
+
+function calculator(): HTMLElement[] {
+  const input = el('input', { class: 'input', type: 'text', 'aria-label': 'Calculation' });
+  input.name = 'calc';
+  input.placeholder = '(35 + 60) * 2   0x4D xor 0xA9';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  const out = el('div', { class: 'tool-out', role: 'status' });
+  const alt = el('div', { class: 'tool-alt muted' });
+  const past = el('div', { class: 'tool-history' });
+  const history: { expr: string; value: number }[] = [];
+
+  const show = (): void => {
+    const r = calc(input.value);
+    out.dataset.kind = r.ok ? 'good' : 'bad';
+    out.textContent = r.ok ? `= ${formatNumber(r.value)}` : r.error;
+    // Whole, non-negative results are shown in hex and binary too: half the puzzles speak in those.
+    alt.textContent = r.ok && Number.isSafeInteger(r.value) && r.value >= 0 ? `hex ${r.value.toString(16).toUpperCase()}   bin ${r.value.toString(2)}` : '';
+  };
+  input.addEventListener('input', show);
+  const form = el('form', { class: 'tool-row' }, input, el('button', { class: 'btn btn-small', type: 'submit', text: 'Keep', title: 'Keep this result in the list below (Enter)' }));
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const r = calc(input.value);
+    if (!r.ok) return;
+    history.unshift({ expr: input.value.trim(), value: r.value });
+    history.length = Math.min(history.length, HISTORY);
+    past.replaceChildren(
+      ...history.map((h) => {
+        const b = el('button', { class: 'tool-past', type: 'button', title: 'Put this result into the calculation', text: `${h.expr} = ${formatNumber(h.value)}` });
+        b.addEventListener('click', () => {
+          input.value += formatNumber(h.value);
+          show();
+          input.focus();
+        });
+        return b;
+      }),
+    );
+  });
+  const help = el('p', { class: 'muted tool-help', text: '+ - * / ^ mod xor and or << >> and brackets. Numbers: 42, 0x2A, 0b101010.' });
+  return [form, out, alt, past, help];
+}
+
+interface Converter {
+  nodes: HTMLElement[];
+  load(seed: string): void;
+}
+
+function converter(): Converter {
+  const fields: { base: Base; key: 'hex' | 'dec' | 'bin'; input: HTMLInputElement }[] = (
+    [
+      [16, 'hex', 'Hex'],
+      [10, 'dec', 'Decimal'],
+      [2, 'bin', 'Binary'],
+    ] as const
+  ).map(([base, key, label]) => {
+    const input = el('input', { class: 'input', type: 'text', 'aria-label': label });
+    input.name = key;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    input.placeholder = label;
+    return { base, key, input };
+  });
+  const msg = el('div', { class: 'tool-out', role: 'status', 'data-kind': 'bad' });
+  const from = (f: (typeof fields)[number]): void => {
+    const r = f.input.value.trim() === '' ? null : convert(f.input.value, f.base);
+    msg.textContent = r || f.input.value.trim() === '' ? '' : `Not a ${f.key === 'dec' ? 'decimal' : f.key === 'hex' ? 'hex' : 'binary'} number.`;
+    for (const other of fields) if (other !== f) other.input.value = r ? r[other.key] : '';
+  };
+  for (const f of fields) f.input.addEventListener('input', () => from(f));
+  const rows = fields.map((f) => el('label', { class: 'tool-field' }, el('span', { text: f.input.getAttribute('aria-label')! }), f.input));
+  const help = el('p', { class: 'muted tool-help', text: 'Type in any field. Several values work too, separated by spaces: A9 D9 D6.' });
+  return {
+    nodes: [...rows, msg, help],
+    load(seed) {
+      // A selection drags brackets and punctuation along ("[0x97]"): keep digits, letters and gaps.
+      const text = seed.replace(/[^0-9a-zA-Z\s,;]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200);
+      const f = fields.find((x) => x.base === guessBase(text))!;
+      if (text) {
+        f.input.value = text;
+        from(f);
+      }
+      f.input.focus();
+    },
+  };
+}
+
+export interface ToolsPanel {
+  node: HTMLElement;
+  /** Opens the converter and loads `seed` (the text the player selected) into it. */
+  openConverter(seed: string): void;
+}
+
+export function toolsPanel(store: ConsoleStore): ToolsPanel {
+  const conv = converter();
+  const convBox = section(store, 'convert', 'Hex / dec / bin', false, ...conv.nodes);
+  const node = el(
+    'section',
+    { class: 'tools', 'aria-label': 'Tools' },
+    el('h4', { class: 'section-title', text: 'Tools' }),
+    section(store, 'notes', 'Notes', true, ...notes(store)),
+    section(store, 'calc', 'Calculator', false, ...calculator()),
+    convBox,
+  );
+  return {
+    node,
+    openConverter(seed) {
+      convBox.open = true;
+      convBox.scrollIntoView({ block: 'nearest' });
+      conv.load(seed);
+    },
+  };
+}

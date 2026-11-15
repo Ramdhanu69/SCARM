@@ -113,16 +113,23 @@ class PacketForensics(Template):
     concept = "CRC checksums with non-standard parameters, fixed-layout binary parsing and XOR decoding"
     titles = {"reactor": "Packet Forensics", "cs": "Checksums and Bit Operations"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_packets", "packets", 4, 4, 7, 4, 8),
+                ParamSpec("payload_bytes", "payload field bytes", 10, 10, 14, 10, 16),
+            )
         return (
             ParamSpec("n_packets", "packets", 5, 5, 10, 4, 12),
             ParamSpec("payload_bytes", "payload field bytes", 10, 10, 16, 10, 20),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.2 + 0.45 * params["n_packets"] + 0.15 * params["payload_bytes"]
         return 2.2 + 0.6 * params["n_packets"] + 0.3 * params["payload_bytes"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n, width = params["n_packets"], params["payload_bytes"]
         device_at, seq_at, len_at = shuffled(rng, (1, 2, 3))
         size = _HEADER + width + 1
@@ -181,13 +188,14 @@ class PacketForensics(Template):
                     "reverse the 8 bits of the register; finally XOR it with the Final XOR. A packet is intact when the result equals its "
                     "CRC byte. LEN is the number of message bytes at the start of PAYLOAD; the rest of the field is padding.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.keyvalue(
                     "legacy", "Retired serial link (removed at the bus upgrade)",
                     [("Checksum", "CRC-8"), ("Polynomial", "0x07"), ("Start value", "0x00"), ("Final XOR", "0x00")],
                     tier="supplemental",
                 ),
                 B.text("general", "Bus maintenance precautions", "Never hot-plug a bus tap. Report any device that stops answering polls.", tier="supplemental"),
-            ],
+            ]),
             "ENGINEER": [
                 B.table(
                     "devices", "Safety bus device register",
@@ -200,13 +208,14 @@ class PacketForensics(Template):
                     "The DEVICE byte of a packet is the id of the device that sent it. Each device sends one packet per poll cycle. "
                     "Only the message carrier's packet holds the shutdown code; every other payload is routine telemetry.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "firmware", "Device firmware audit",
                     ["Device", "Firmware", "Days since update"],
                     [[names[i], f"v{int(rng.integers(1, 6))}.{int(rng.integers(0, 10))}", int(rng.integers(5, 900))] for i in listed],
                     tier="supplemental",
                 ),
-            ],
+            ]),
             "OPERATOR": [
                 B.panel(
                     "keypanel", "Bus scrambler panel",
@@ -233,13 +242,14 @@ class PacketForensics(Template):
                     "One poll cycle, packets back to back with no gaps, in arrival order. Each dump line is an 8-digit hex offset "
                     "followed by up to 16 bytes in hex. Packets do not line up with the dump rows.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.log(
                     "tap", "Bus tap session log",
                     [f"{int(t):04d} {pick(rng, ('TAP ARMED', 'TRIGGER', 'BUFFER FLUSH', 'CLOCK SYNC'))}" for t in sorted(sample(rng, range(100, 2400), 4))],
                     tier="supplemental",
                 ),
                 B.keyvalue("tapinfo", "Bus tap status", [("Bit rate (kbit/s)", pick(rng, (125, 250, 500))), ("Dropped frames", 0)], tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step("s1", "Number of the packet whose checksum fails, counting the first packet of the capture as 1 (format: 4).", {"kind": "int"}, str(corrupted + 1)),

@@ -73,16 +73,23 @@ class SensorDrift(Template):
     concept = "Robust statistics on a time series (calibration, then a windowed median instead of a mean)"
     titles = {"reactor": "Sensor Drift", "cs": "Data Analysis"}
 
-    def param_specs(self):
+    def param_specs(self, profile="gentle"):
+        if profile == "gentle":
+            return (
+                ParamSpec("n_sensors", "sensors", 4, 4, 7, 4, 8),
+                ParamSpec("n_ticks", "ticks per sensor", 8, 8, 12, 6, 14),
+            )
         return (
             ParamSpec("n_sensors", "sensors", 6, 6, 12, 6, 14),
             ParamSpec("n_ticks", "ticks per sensor", 12, 12, 20, 12, 24),
         )
 
-    def cost(self, params):
+    def cost(self, params, profile="gentle"):
+        if profile == "gentle":
+            return 1.0 + 0.45 * params["n_sensors"] + 0.15 * params["n_ticks"]
         return 0.8 * params["n_sensors"] + 0.25 * params["n_ticks"]
 
-    def build(self, params, rng, variant_k, fragments=None):
+    def build(self, params, rng, variant_k, fragments=None, profile="gentle"):
         n, n_ticks = params["n_sensors"], params["n_ticks"]
         tol = 5 * int(rng.integers(6, 13))  # 30..60, in 0.1 degC
         window = pick(rng, (5, 7))
@@ -90,7 +97,11 @@ class SensorDrift(Template):
         loops = list(_LOOPS[: 2 if n < 9 else 3])
         refs = dict(zip(loops, (10 * int(v) for v in sample(rng, range(250, 560), len(loops)))))
         ids = [f"TE{v:02d}" for v in sample(rng, range(10, 100), n)]
-        kinds = shuffled(rng, ["late", "steady", "spike", "outlier", "healthy", "recovered"] + [pick(rng, _EXTRA_KINDS) for _ in range(n - 6)])
+        if n < 6:
+            non_drift = ["spike", "outlier", "healthy", "recovered"]
+            kinds = shuffled(rng, ["late", "steady"] + sample(rng, non_drift, n - 2))
+        else:
+            kinds = shuffled(rng, ["late", "steady", "spike", "outlier", "healthy", "recovered"] + [pick(rng, _EXTRA_KINDS) for _ in range(n - 6)])
         base = 100 * int(rng.integers(3, 60))
         sensors, rows = [], []
         for i, (sid, kind) in enumerate(zip(ids, kinds)):
@@ -138,13 +149,14 @@ class SensorDrift(Template):
                     "and a flag that is OK or MAINT. MAINT marks a tick logged while a technician was working on that sensor. "
                     "Raw counts are uncalibrated and cannot be compared between sensors.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.keyvalue("historian", "Historian status", [("Export job", int(rng.integers(1000, 9000))), ("Sample period s", 30), ("Compression", "off")], tier="supplemental"),
                 B.log(
                     "exportlog", "Historian export log",
                     [f"{400 + 11 * i:04d} EXPORT CHUNK {i + 1} OK" for i in range(3)] + ["0440 EXPORT COMPLETE"],
                     tier="supplemental",
                 ),
-            ],
+            ]),
             "ENGINEER": [
                 B.table(
                     "calibration", "Sensor calibration sheet",
@@ -156,13 +168,14 @@ class SensorDrift(Template):
                     "Calibrated reading = raw count x gain + offset, in units of 0.1 degC. "
                     "Every sensor measures the coolant loop named on its row and is judged against that loop only.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.table(
                     "calhistory", "Calibration history",
                     ["Sensor", "Last calibrated (days ago)", "Technician"],
                     [[s["id"], int(rng.integers(10, 700)), pick(rng, ("shift A", "shift B", "contractor"))] for s in by_id],
                     tier="supplemental",
                 ),
-            ],
+            ]),
             "OPERATOR": [
                 B.table("reference", "Loop reference temperatures (live)", ["Loop", "Reference (0.1 degC)"], [[loop, refs[loop]] for loop in loops]),
                 B.text(
@@ -190,8 +203,9 @@ class SensorDrift(Template):
                     "The sensor is DRIFTING when that median differs from its loop reference by more than the tolerance. "
                     "Never use the mean, and never use readings older than the window.",
                 ),
+            ] + ([] if profile == "gentle" else [
                 B.text("driftgeneral", "Instrument precautions", "Tag a drifting sensor out of the protection logic before recalibrating it.", tier="supplemental"),
-            ],
+            ]),
         }
         steps = [
             Step("s1", "How many sensors are drifting? A whole number (format: 4).", {"kind": "int"}, _answers(drifting)[0]),

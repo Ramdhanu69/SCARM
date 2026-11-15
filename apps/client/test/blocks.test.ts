@@ -174,6 +174,50 @@ describe('renderBlock', () => {
     await vi.waitFor(() => expect(btn.disabled).toBe(false));
   });
 
+  it('puts nothing between the lines of a log or a listing', () => {
+    // A newline between block-level lines used to render as an empty row after every line.
+    for (const kind of ['log', 'code']) {
+      const pre = renderBlock({ ...base, kind, data: SAMPLES[kind] }).querySelector('pre')!;
+      expect([...pre.childNodes].every((n) => n.nodeType === 1 && (n as HTMLElement).className === 'line'), kind).toBe(true);
+      expect(pre.children.length, kind).toBe(2);
+      expect(pre.textContent, kind).not.toContain('\n');
+    }
+    expect(blockToText({ kind: 'log', data: SAMPLES.log })).toBe('12:00 boot\n12:01 ERROR coolant low');
+  });
+
+  it('draws a state table as a diagram and keeps the table one toggle away', () => {
+    const data = { columns: ['State', '2', '7'], rows: [['Q1', 'Q2', 'Q1'], ['Q2', 'Q2', 'Q1']] };
+    const node = renderBlock({ ...base, kind: 'table', data });
+    expect(node.querySelectorAll('.g-node').length).toBe(2);
+    const table = node.querySelector<HTMLElement>('.b-graph-data')!;
+    expect(table.hidden).toBe(true);
+    const toggle = [...node.querySelectorAll<HTMLButtonElement>('.block-tools button')].find((b) => b.textContent === 'Table view')!;
+    toggle.click();
+    expect(table.hidden).toBe(false);
+    expect(table.querySelectorAll('tbody tr').length).toBe(2);
+    // An ordinary table gets no diagram.
+    expect(renderBlock({ ...base, kind: 'table', data: SAMPLES.table }).querySelector('svg')).toBeNull();
+  });
+
+  it('keeps row marks in the state it is given', () => {
+    const saved = new Map<string, unknown>();
+    const state = { get: <T,>(k: string) => saved.get(k) as T | undefined, set: (k: string, v: unknown) => void saved.set(k, v) };
+    renderBlock({ ...base, kind: 'table', data: SAMPLES.table }, { state }).querySelector<HTMLElement>('tbody tr')!.click();
+    expect(saved.get('marks')).toEqual({ 0: 1 });
+    expect(renderBlock({ ...base, kind: 'table', data: SAMPLES.table }, { state }).querySelector<HTMLElement>('tbody tr')!.dataset.mark).toBe('1');
+  });
+
+  it('offers the converter on code and hexdump blocks only when the console provides one', () => {
+    const convert = vi.fn();
+    const has = (kind: string, ctx = {}): HTMLButtonElement | undefined =>
+      [...renderBlock({ ...base, kind, data: SAMPLES[kind] }, ctx).querySelectorAll<HTMLButtonElement>('.block-tools button')].find((b) => b.textContent === 'Convert');
+    expect(has('code')).toBeUndefined();
+    expect(has('log', { convert })).toBeUndefined();
+    expect(has('hexdump', { convert })).toBeDefined();
+    has('code', { convert })!.click();
+    expect(convert).toHaveBeenCalledWith('');
+  });
+
   it('disables the download when no handler is available', () => {
     const node = renderBlock({ ...base, kind: 'file_link', data: SAMPLES.file_link });
     expect(node.querySelector<HTMLButtonElement>('.b-file button')!.disabled).toBe(true);
