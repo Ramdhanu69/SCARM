@@ -6,6 +6,8 @@ import { copyButton, el, svg } from '../ui/dom';
 export interface BlockCtx {
   /** Starts the authenticated download of a `file_link`. Rejects with an Error whose message is shown. */
   download?: (name: string) => Promise<void>;
+  /** Leave the block kind ("keyvalue", "file link") out of the header. */
+  plain?: boolean;
 }
 
 interface AnyBlock {
@@ -408,7 +410,7 @@ export function renderBlock(block: unknown, ctx: BlockCtx = {}): HTMLElement {
   return el(
     'section',
     { class: `block block-${kind}`, 'data-kind': kind, 'data-tier': b.tier === 'supplemental' ? 'supplemental' : 'essential', 'aria-label': str(b.title) || kind },
-    el('header', { class: 'block-head' }, el('h4', { class: 'block-title', text: str(b.title) || kind }), el('span', { class: 'block-kind', text: kind.replace('_', ' ') }), tools),
+    el('header', { class: 'block-head' }, el('h4', { class: 'block-title', text: str(b.title) || kind }), !ctx.plain && el('span', { class: 'block-kind', text: kind.replace('_', ' ') }), tools),
     el('div', { class: 'block-body' }, out.body),
   );
 }

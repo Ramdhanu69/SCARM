@@ -1,0 +1,502 @@
+// Briefing copy for the console: what each role does in each puzzle type, and who holds the rest.
+// `room:view` does not carry the pack's templateId, so the type is derived from the puzzle title
+// (the server sends "<reactor name> (<CS name>)", fixed per template) with block ids as a fallback.
+import type { Role } from '@scram/shared';
+
+export type TemplateId =
+  | 'control_rods'
+  | 'coolant_network'
+  | 'pump_standoff'
+  | 'power_budget'
+  | 'breaker_panel'
+  | 'incident_db'
+  | 'packet_forensics'
+  | 'door_lock'
+  | 'sensor_drift'
+  | 'legacy_controller'
+  | 'meta_taps'
+  | 'meta_cipher'
+  | 'meta_lookup';
+
+export const ROLE_NAME: Record<Role, string> = {
+  ENGINEER: 'Engineer',
+  OPERATOR: 'Operator',
+  SAFETY_OFFICER: 'Safety Officer',
+  HACKER: 'Hacker',
+};
+
+const TITLE_START: [string, TemplateId][] = [
+  ['control rods', 'control_rods'],
+  ['coolant network', 'coolant_network'],
+  ['pump standoff', 'pump_standoff'],
+  ['power budget', 'power_budget'],
+  ['breaker panel', 'breaker_panel'],
+  ['incident database', 'incident_db'],
+  ['packet forensics', 'packet_forensics'],
+  ['door lock', 'door_lock'],
+  ['sensor drift', 'sensor_drift'],
+  ['legacy controller', 'legacy_controller'],
+  ['zone key assembly', 'meta_taps'],
+  ['zone key cipher', 'meta_cipher'],
+  ['zone key ledger', 'meta_lookup'],
+];
+
+/** Block id suffixes (the part after "instanceId:") that only one template uses. */
+const BLOCK_SUFFIX: Record<string, TemplateId> = {
+  drawing: 'control_rods', rods: 'control_rods', interlock: 'control_rods', tiebreak: 'control_rods',
+  topology: 'coolant_network', valves: 'coolant_network', sensorfile: 'coolant_network', lockout: 'coolant_network',
+  ownership: 'pump_standoff', controllers: 'pump_standoff', lockmgr: 'pump_standoff', victimrule: 'pump_standoff',
+  loads: 'power_budget', criticality: 'power_budget', modfile: 'power_budget', limits: 'power_budget',
+  wiremap: 'breaker_panel', gates: 'breaker_panel', cnf: 'breaker_panel', lockouts: 'breaker_panel',
+  zonemap: 'incident_db', trip: 'incident_db', dump: 'incident_db', inquiry: 'incident_db',
+  devices: 'packet_forensics', keypanel: 'packet_forensics', capture: 'packet_forensics', crc: 'packet_forensics',
+  latches: 'door_lock', keypad: 'door_lock', keytap: 'door_lock', transitions: 'door_lock',
+  calibration: 'sensor_drift', reference: 'sensor_drift', trend: 'sensor_drift', driftrule: 'sensor_drift',
+  memmap: 'legacy_controller', registers: 'legacy_controller', listing: 'legacy_controller', manual: 'legacy_controller',
+  taps: 'meta_taps', house: 'meta_taps',
+  alphabet: 'meta_cipher', keyword: 'meta_cipher',
+  codes: 'meta_lookup', weights: 'meta_lookup',
+};
+
+export function templateOf(title: string | null | undefined, blockIds: string[] = []): TemplateId | null {
+  const t = (title ?? '').trim().toLowerCase();
+  if (t) for (const [start, id] of TITLE_START) if (t.startsWith(start)) return id;
+  for (const id of blockIds) {
+    const hit = BLOCK_SUFFIX[id.slice(id.lastIndexOf(':') + 1)];
+    if (hit) return hit;
+  }
+  return null;
+}
+
+type Lines = [string, string, string];
+
+interface RoleGuide {
+  /** What this console holds, phrased to follow "<Role> has ...". */
+  holds: string;
+  job: Lines;
+}
+
+interface Guide {
+  goal: string;
+  /** Null for zone metas: there the pieces go to different consoles in every pack. */
+  roles: Record<Role, RoleGuide> | null;
+}
+
+const META_JOB: Lines = [
+  'This puzzle uses the three fragments your team won in this zone. Fragments are in the item lists of the consoles (right side).',
+  'The recipe is split up: each console shows only some of its steps. Read yours out and say which step it is.',
+  'Do the steps in order, with the fragments in the listed order, then type the result.',
+];
+
+const META_TALK = 'The fragments and the recipe steps are spread over the consoles, and one console may have nothing for this puzzle. Ask everyone to read out their items and their steps.';
+
+const GUIDES: Record<TemplateId, Guide> = {
+  control_rods: {
+    goal: 'Work out the order in which to insert the rods that are still withdrawn.',
+    roles: {
+      ENGINEER: {
+        holds: 'the precedence drawing: which channel must go in before which',
+        job: [
+          'You have the precedence drawing. An arrow X -> Y means the rod in channel X goes in before the rod in channel Y.',
+          "Read the arrows to the team. The drawing uses channel names; the Operator's table says which rod sits in which channel.",
+          'Your drawing is out of date. Ask the Hacker which interlocks were added or revoked since.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the rod table: rod id, channel, bank, worth, and which rods are still withdrawn',
+        job: [
+          'You have the rod table: rod id, channel, bank, worth and state.',
+          'Only WITHDRAWN rods go in the answer. Tell the team which those are, with their channel, bank and worth.',
+          'The answer uses the rod ids from your table, so you are the best one to enter it.',
+        ],
+      },
+      HACKER: {
+        holds: 'the live interlock log: precedences added and revoked after the drawing',
+        job: [
+          'You have the live interlock log.',
+          'Read out every INTERLOCK ADD and INTERLOCK REVOKE in time order. Other lines are noise.',
+          "Your changes overrule the Engineer's drawing, including revoking arrows that are on it.",
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the tie-break rule: which rod goes first when several are free',
+        job: [
+          'You have the insertion procedure and the tie-break rule.',
+          'When several rods are free at once, your rule picks the next one: bank priority first, then worth.',
+          "Ask the Operator for each free rod's bank and worth, and call out which rod goes next.",
+        ],
+      },
+    },
+  },
+  coolant_network: {
+    goal: 'Find the largest coolant flow from the source to the sink, then the pipes that form the bottleneck.',
+    roles: {
+      ENGINEER: {
+        holds: 'the piping drawing: which pipe joins which junctions, plus the source and the sink',
+        job: [
+          'You have the piping drawing and the source and sink junctions.',
+          'Describe the routes from the source to the sink, pipe by pipe. Arrows are one-way.',
+          'Your drawing has no capacities. Get them from the Operator, corrected by the Hacker and the Safety Officer.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the valve table: the rated capacity of every pipe',
+        job: [
+          'You have the valve table: the rated capacity of every pipe in L/s.',
+          'Read out capacities as the Engineer names pipes.',
+          'Your numbers can be stale: the Hacker has measured values and the Safety Officer has closed pipes.',
+        ],
+      },
+      HACKER: {
+        holds: 'the flow sensor file: measured capacities that replace the rated ones',
+        job: [
+          'You have the flow sensor export (a CSV file to download).',
+          "For every pipe in the file, the measured value replaces the Operator's rated capacity. Tell the team those pipes and values.",
+          "Pipes that are not in your file keep the Operator's number.",
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the lockout list of closed pipes and the definition of the bottleneck',
+        job: [
+          'You have the active lockout list and the rule for the bottleneck.',
+          'A locked-out pipe carries no flow at all. Tell the team which pipes are locked out.',
+          'Explain the bottleneck (the minimum cut) for the second answer. A locked-out pipe is never part of it.',
+        ],
+      },
+    },
+  },
+  pump_standoff: {
+    goal: 'Find the pump controllers stuck waiting on each other in a circle, and list which to abort, in order.',
+    roles: {
+      ENGINEER: {
+        holds: 'the lock ownership table from shift start: which controller held which valve lock',
+        job: [
+          'You have the lock ownership table from the start of the shift.',
+          'Tell the team who held which lock at the start.',
+          "It is only a snapshot. The Hacker's log changes it: update it together, entry by entry.",
+        ],
+      },
+      OPERATOR: {
+        holds: 'the controller table: the priority number of every pump controller',
+        job: [
+          "You have the pump controller table with each controller's priority number.",
+          'When the team finds controllers waiting in a circle, read out their priorities.',
+          'The answer uses the controller ids from your table.',
+        ],
+      },
+      HACKER: {
+        holds: 'the lock manager log: every GRANT, RELEASE and WAIT since shift start',
+        job: [
+          'You have the lock manager log since shift start.',
+          'Read out the GRANT, RELEASE and WAIT entries in time order. Lines without an action are noise.',
+          'After the last entry, say who holds which lock and who is waiting for which lock.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the standoff procedure and the rule for which controller to abort first',
+        job: [
+          'You have the standoff procedure and the victim rule.',
+          'Explain what a circular wait is. A controller that waits behind the circle is not part of it.',
+          'While a circle remains, your rule names the one controller to abort next. Repeat until no circle is left.',
+        ],
+      },
+    },
+  },
+  power_budget: {
+    goal: 'Choose which subsystems stay powered so the total criticality is as high as the bus budget allows.',
+    roles: {
+      ENGINEER: {
+        holds: 'the load survey: how many kW each subsystem draws',
+        job: [
+          'You have the load survey: the draw of every subsystem in kW.',
+          'Read out each subsystem id and its draw.',
+          'A subsystem is fully on or fully off. The Safety Officer says how draws are rounded and what the budget is.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the criticality table: the score of every subsystem',
+        job: [
+          'You have the criticality table: the score for keeping each subsystem powered.',
+          'Read out each criticality. The total is the plain sum over the powered subsystems.',
+          'Ask the Hacker first: the diagnostics file changes some of your scores.',
+        ],
+      },
+      HACKER: {
+        holds: 'the diagnostics file: corrections to add to the criticality scores',
+        job: [
+          'You have the live diagnostics export (a CSV file to download).',
+          "Each row has a subsystem id and a delta. Tell the Operator to add that delta to the subsystem's criticality.",
+          'This has to happen before anyone compares selections.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the bus budget, the rounding step and the standing orders (must run, locked out)',
+        job: [
+          'You have the bus budget, the breaker step and the standing orders.',
+          'MUST RUN subsystems stay on and LOCKED OUT ones stay off. Tell the team which those are.',
+          'Each powered draw is rounded UP to the breaker step before adding. The rounded total must fit the budget.',
+        ],
+      },
+    },
+  },
+  breaker_panel: {
+    goal: 'Find the one line-up of breakers (each closed or open) that satisfies every rule.',
+    roles: {
+      ENGINEER: {
+        holds: 'the wiring schedule: breaker, sense wire, harness, solver variable and report position',
+        job: [
+          'You have the wiring schedule that links each breaker to its sense wire, harness, solver variable and report position.',
+          'You translate for everyone: the Operator talks in wires, the Hacker in variables, the Safety Officer in breakers.',
+          'The answer is one digit per breaker in your Report position order, so check it or enter it yourself.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the gate schedule and which lamps must be lit or dark',
+        job: [
+          'You have the interlock gates and the lamp states they must produce.',
+          'Work out which sense wire values (1 or 0) give every lamp its required state, and tell the team.',
+          'You only know wires. The Engineer maps wires to breakers; the Safety Officer knows which wires are inverted.',
+        ],
+      },
+      HACKER: {
+        holds: 'the solver clause file: rules over solver variables',
+        job: [
+          'You have the interlock solver export (a file to download).',
+          'Each line is a clause, and at least one entry in it must hold. k means variable k is TRUE, -k means FALSE.',
+          'Tell the team the clauses. The Engineer maps variable numbers to sense wires.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the lockout tags and the active-low wiring rule',
+        job: [
+          'You have the lockout tags and the sense wiring house rule.',
+          'Tags force breakers: MUST BE OPEN, MUST BE CLOSED or EXACTLY ONE CLOSED. Tell the team.',
+          'Wires on the active-low harness are inverted: logic 1 means the breaker is OPEN. Say which harness that is.',
+        ],
+      },
+    },
+  },
+  incident_db: {
+    goal: 'Count the incidents in one zone during the review window, then list the sensors that logged one.',
+    roles: {
+      ENGINEER: {
+        holds: 'the location schedule: which sensors are in which zone',
+        job: [
+          'You have the thermocouple location schedule: which sensor is in which zone.',
+          'Ask the Safety Officer which zone is under review, then give the Hacker the sensor ids in that zone.',
+          'The database has no zone column, so only you can say which sensors count.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the alarm setpoint and the start and end of the review window',
+        job: [
+          'You have the alarm setpoint and the review window.',
+          'Tell the Hacker the setpoint and the start and end times of the window.',
+          'Only readings strictly above the setpoint count. The Safety Officer knows whether the end minute is inside the window.',
+        ],
+      },
+      HACKER: {
+        holds: 'the historian database dump with every reading, and its schema',
+        job: [
+          'You have the historian database (an SQL dump to download) and its schema.',
+          'You do the counting: filter the readings by sensor, time, value and status as the team tells you.',
+          'You need the sensors of the zone (Engineer), the setpoint and window (Operator) and the definition of an incident (Safety Officer).',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: "the inspector's inquiry sheet and the exact definition of an incident",
+        job: [
+          "You have the inspector's inquiry sheet and the house definition of an incident.",
+          'Tell the team the zone under review, which statuses do not count, and whether the end minute is inside the window.',
+          'Read out exactly how qualifying readings group into incidents. The count depends on it.',
+        ],
+      },
+    },
+  },
+  packet_forensics: {
+    goal: 'Find the packet whose checksum fails, then decode the hidden message.',
+    roles: {
+      ENGINEER: {
+        holds: 'the device register and which device carries the message',
+        job: [
+          'You have the device register and the name of the device that carries the shutdown code.',
+          'Tell the Hacker the device id of the message carrier. Its packet holds the message.',
+          'Every other packet is routine telemetry.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the scrambler key',
+        job: [
+          'You have the bus scrambler key (hex bytes).',
+          'Tell the Hacker the key. Payload byte k is XORed with key byte k, and the key repeats.',
+          'Only the payload field is scrambled. The Safety Officer knows where the payload sits in a packet.',
+        ],
+      },
+      HACKER: {
+        holds: 'the bus capture: a hexdump of all the packets',
+        job: [
+          'You have the safety bus capture (a hexdump file to download).',
+          "Cut it into packets with the Safety Officer's layout, then check each packet's checksum with their parameters.",
+          "For the second answer, find the carrier's packet (Engineer) and XOR its payload with the key (Operator).",
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the packet layout and the checksum parameters and procedure',
+        job: [
+          'You have the packet layout and the checksum parameters and procedure.',
+          "Tell the Hacker each field's offset and length, so the capture can be cut into packets.",
+          'Read out the checksum parameters and the procedure exactly. Packets are numbered from 1.',
+        ],
+      },
+    },
+  },
+  door_lock: {
+    goal: 'Find the shortest key sequence that unlocks the door.',
+    roles: {
+      ENGINEER: {
+        holds: 'the latch survey: the entry state and which states are unlocked, locked or alarm',
+        job: [
+          'You have the latch survey: the ENTRY state and which controller states are UNLOCKED, LOCKED or ALARM.',
+          'Tell the team the entry state and the unlocked states. The code must end in an UNLOCKED state.',
+          'ALARM freezes the keypad, so the code must never pass through it.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the keypad condition: the dead keys and the worn key',
+        job: [
+          'You have the keypad condition report.',
+          'Dead keys cannot be in the code. Tell the team which they are.',
+          'The worn key is pressed at least once in the code. Tell the team which it is.',
+        ],
+      },
+      HACKER: {
+        holds: 'the keypad wire tap: the first keys of the valid code',
+        job: [
+          'You have a wire tap of the keypad.',
+          'Read out the TAP KEY lines in order: the valid code starts with exactly these keys.',
+          'The tap lost power part-way, so the code continues after them. Other lines are noise.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the state table (which key leads to which state), the keypad order and the code rule',
+        job: [
+          'You have the lock controller state table, the keypad order and the code rule.',
+          'Trace the code: the row is the current state, the column is the key pressed, the cell is the next state.',
+          'The valid code is the shortest one that fits everything. Ties are broken by your keypad order, not alphabetical order.',
+        ],
+      },
+    },
+  },
+  sensor_drift: {
+    goal: 'Count the drifting sensors, then list them.',
+    roles: {
+      ENGINEER: {
+        holds: 'the calibration sheet: gain, offset and loop of every sensor',
+        job: [
+          'You have the calibration sheet: gain, offset and coolant loop for every sensor.',
+          'Calibrated reading = raw count x gain + offset. Give the Hacker the gain and offset of each sensor.',
+          'Tell the team which loop each sensor is on. It is judged against that loop only.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the reference temperature of each coolant loop',
+        job: [
+          'You have the live reference temperature of each coolant loop.',
+          'Read out the reference for each loop.',
+          "A healthy sensor reads close to its loop's reference once calibrated. The Safety Officer has the tolerance.",
+        ],
+      },
+      HACKER: {
+        holds: 'the trend file: raw readings of every sensor over time',
+        job: [
+          'You have the historian trend export (a CSV file to download) with raw counts per sensor per tick.',
+          "Raw counts mean nothing until they are calibrated with the Engineer's gain and offset.",
+          'Ticks flagged MAINT are skipped. The Safety Officer says how many ticks to use, and how.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the drift rule: the window, the tolerance and the median procedure',
+        job: [
+          'You have the drift criterion and the assessment procedure.',
+          'Tell the Hacker the window size: take the last valid ticks, skip MAINT, and use the MEDIAN, never the mean.',
+          'A sensor is drifting when its median differs from the loop reference by more than your tolerance.',
+        ],
+      },
+    },
+  },
+  legacy_controller: {
+    goal: "Run the old controller's program by hand and report the value its output register ends with.",
+    roles: {
+      ENGINEER: {
+        holds: 'the memory map: the constants the program reads',
+        job: [
+          'You have the controller memory map: constant values at fixed addresses.',
+          'When the program reads a memory cell such as [0x41], read out its value.',
+          'Addresses are hexadecimal, values are decimal.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the register display: the starting value of every register',
+        job: [
+          'You have the register display: the value in each register before the program runs.',
+          'Read out the starting values of R0 to R3.',
+          'The display does not update. Keep track of the registers together as the team steps through the program.',
+        ],
+      },
+      HACKER: {
+        holds: 'the program listing',
+        job: [
+          'You have the recovered program listing, one instruction per line.',
+          'Read out the instructions in the order they run, starting at line 00.',
+          "Do not guess what a mnemonic does. The Safety Officer's manual defines each one.",
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the instruction manual, the word size and the name of the output register',
+        job: [
+          'You have the instruction manual, the word size and the name of the output register.',
+          'For each instruction the Hacker reads, say exactly what it does.',
+          "Every result wraps around the word size. The answer is the output register's value when the program stops.",
+        ],
+      },
+    },
+  },
+  meta_taps: { goal: "Join the zone's three fragments, rotate the result, then read out the tapped characters.", roles: null },
+  meta_cipher: { goal: "Take letters from the zone's three fragments and encrypt them with the key word.", roles: null },
+  meta_lookup: { goal: "Turn each of the zone's three fragments into one weighted total.", roles: null },
+};
+
+const ROLE_ORDER: Role[] = ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'];
+
+export interface Briefing {
+  goal: string;
+  job: Lines;
+  /** Who holds the other pieces. Empty when the pieces are not fixed per role; `talk` then says it all. */
+  team: { role: Role; holds: string }[];
+  talk: string;
+}
+
+/** The briefing for one console. `template` null (unknown puzzle type) gives general advice. */
+export function briefingFor(template: TemplateId | null, role: Role): Briefing {
+  const g = template ? GUIDES[template] : null;
+  if (!g) {
+    return {
+      goal: 'Combine what the four consoles show to work out the answer.',
+      job: [
+        'This console shows only your part of the puzzle.',
+        'Read out what you see and ask the other consoles what they see.',
+        'Put the parts together, then type the answer in the format shown.',
+      ],
+      team: [],
+      talk: 'Every other console holds a different part. Ask each one what it shows.',
+    };
+  }
+  if (!g.roles) return { goal: g.goal, job: META_JOB, team: [], talk: META_TALK };
+  const roles = g.roles;
+  return {
+    goal: g.goal,
+    job: roles[role].job,
+    team: ROLE_ORDER.filter((r) => r !== role).map((r) => ({ role: r, holds: roles[r].holds })),
+    talk: '',
+  };
+}

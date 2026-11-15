@@ -1,6 +1,6 @@
-// The role console: puzzle list, answer steps, the puzzle's blocks, MOTHER hints and the console's
-// inventory. Re-rendered in pieces keyed by signatures so a new `room:view` never steals focus,
-// typed text or scroll position.
+// The role console: puzzle list, a briefing, the puzzle's blocks (one at a time, behind tabs), the
+// answer steps, MOTHER hints and the console's inventory. Re-rendered in pieces keyed by signatures
+// so a new `room:view` never steals focus, typed text or scroll position.
 import type { PlayerView, Role } from '@scram/shared';
 import { sfx } from '../engine/audio';
 import { ROLE_LABEL, ROLE_ROOM } from '../game/world';
@@ -9,7 +9,11 @@ import { openOverlay, type Overlay } from '../hud/panels';
 import { ApiError, downloadFile, errorText } from '../net/api';
 import type { PlayClient } from '../net/play';
 import { clear, confirmDialog, copyButton, el } from '../ui/dom';
-import { renderBlock } from './blocks';
+import { bitCountFromBlocks, candidateIds, parseAnswerFormat } from './answer';
+import { blockToText, renderBlock } from './blocks';
+import { briefingFor, ROLE_NAME, templateOf } from './guide';
+import { showTutorial, tutorialDone } from './tutorial';
+import { answerWidget } from './widgets';
 
 type Puzzle = PlayerView['zones'][number]['meta'];
 
@@ -27,6 +31,24 @@ const FORMAT_HELP: Record<string, string> = {
 
 const secs = (ms: number): number => Math.max(0, Math.ceil(ms / 1000));
 
+/** Briefings already opened once in this tab (sessionStorage), so they start collapsed afterwards. */
+function loadSeen(key: string): Set<string> {
+  try {
+    const raw: unknown = JSON.parse(sessionStorage.getItem(key) ?? '[]');
+    return new Set(Array.isArray(raw) ? raw.map(String) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeen(key: string, seen: Set<string>): void {
+  try {
+    sessionStorage.setItem(key, JSON.stringify([...seen]));
+  } catch {
+    // not remembered; the briefing just opens again
+  }
+}
+
 export function openConsole(client: PlayClient, toast: (text: string, kind: ToastKind) => void): { overlay: Overlay; update(v: PlayerView): void } {
   const overlay = openOverlay({ title: 'Console', panelClass: 'console-panel' });
   overlay.body.className = 'console-body';
@@ -35,11 +57,13 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   const side = el('aside', { class: 'console-side', 'aria-label': 'Hints and inventory' });
   overlay.body.append(nav, main, side);
   const title = overlay.head.querySelector('.panel-title') as HTMLElement;
+  const panel = overlay.root.querySelector('.panel') as HTMLElement;
 
   const head = el('div', { class: 'stack' });
+  const briefBox = el('div', {});
+  const blocksBox = el('div', { class: 'console-info' });
   const stepsBox = el('div', {});
-  const blocksBox = el('div', { class: 'stack' });
-  main.append(head, stepsBox, blocksBox);
+  main.append(head, briefBox, blocksBox, stepsBox);
   const hintsBox = el('section', {});
   const invBox = el('section', {});
   side.append(hintsBox, invBox);
@@ -49,7 +73,14 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   let consoleRole: Role | null = null;
   const drafts = new Map<string, string>();
   const feedback = new Map<string, { text: string; kind: 'good' | 'bad' | 'warn' }>();
-  const sig = { nav: '', head: '', steps: '', blocks: '', hints: '', inv: '' };
+  /** Per puzzle: the block tab that is open, and whether the supplemental blocks are shown. */
+  const openTab = new Map<string, string>();
+  const showExtra = new Set<string>();
+  const briefOpen = new Map<string, boolean>();
+  const seenKey = `scram.briefSeen.${view.team.key}`;
+  const seen = loadSeen(seenKey);
+  let tutorialOpen = false;
+  const sig = { nav: '', head: '', brief: '', steps: '', blocks: '', hints: '', inv: '' };
   /** Countdown labels refreshed by the timer: each returns its text for the current server time. */
   let tickers: { node: HTMLElement; text: (now: number) => string }[] = [];
   const ticker = (group: string, node: HTMLElement, text: (now: number) => string): HTMLElement => {
@@ -75,6 +106,8 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   function select(id: string): void {
     if (selected === id) return;
     selected = id;
+    // A briefing is open the first time its puzzle is shown; coming back to it starts collapsed.
+    briefOpen.clear();
     sfx.play('ui');
     main.scrollTop = 0;
     render(view);
@@ -131,6 +164,60 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     if (flooded) head.append(el('div', { class: 'notice', 'data-kind': 'bad', role: 'alert', text: 'A burst pipe flooded this console. The readings return when the leak stops or the Engineer repairs it.' }));
   }
 
+  // ---- centre: briefing (what this console does in this puzzle, who holds the rest)
+  function renderBrief(v: PlayerView, p: Puzzle | undefined): void {
+    const con = v.you.console;
+    const entry = v.blocks.find((b) => b.puzzleId === selected);
+    const template = p && p.status === 'open' ? templateOf(p.title, (entry?.blocks ?? []).map((b) => String(b.id))) : null;
+    const s = JSON.stringify([selected, p?.status, template, con, v.you.username, v.members.map((m) => [m.role, m.username]), p?.steps.map((st) => [st.prompt, st.format])]);
+    if (s === sig.brief) return;
+    sig.brief = s;
+    clear(briefBox);
+    if (!p || p.status !== 'open' || !con) return;
+    const b = briefingFor(template, con);
+
+    const key = `${con}:${p.id}`;
+    let open = briefOpen.get(key);
+    if (open === undefined) {
+      // Open the first time this console shows this puzzle, collapsed from then on.
+      open = !seen.has(key);
+      briefOpen.set(key, open);
+      if (open) {
+        seen.add(key);
+        saveSeen(seenKey, seen);
+      }
+    }
+    const who = (r: Role): string => {
+      const m = v.members.find((x) => x.role === r);
+      return `${ROLE_NAME[r]} (${!m ? 'nobody: open it as an Aux console' : m.username === v.you.username ? 'you' : m.username})`;
+    };
+    const section = (heading: string, ...body: (HTMLElement | false)[]): HTMLElement => el('section', { class: 'brief-part' }, el('h5', { class: 'brief-h', text: heading }), ...body);
+    const formats = p.steps.map((st, i) => {
+      const spec = parseAnswerFormat(st.format, st.prompt);
+      const label = p.steps.length > 1 ? `Answer ${i + 1} looks like ` : 'The answer looks like ';
+      return spec.example ? el('p', {}, label, el('code', { class: 'example', text: spec.example })) : el('p', { text: `${p.steps.length > 1 ? `Answer ${i + 1}: ` : ''}${FORMAT_HELP[st.format] ?? `Format: ${st.format}`}` });
+    });
+    const details = el(
+      'details',
+      { class: 'brief' },
+      el('summary', { class: 'brief-sum' }, el('span', { class: 'brief-tag', text: 'Briefing' }), el('span', { class: 'brief-goal', text: b.goal })),
+      el(
+        'div',
+        { class: 'brief-body' },
+        section(`Your job (${ROLE_NAME[con]} console)`, el('ol', { class: 'brief-list' }, ...b.job.map((line) => el('li', { text: line })))),
+        section(
+          'Talk to your team',
+          b.team.length > 0 && el('ul', { class: 'brief-list' }, ...b.team.map((t) => el('li', {}, el('strong', { text: who(t.role) }), ` has ${t.holds}.`))),
+          b.talk !== '' && el('p', { text: b.talk }),
+        ),
+        section('Answer format', ...formats),
+      ),
+    );
+    details.open = open;
+    details.addEventListener('toggle', () => briefOpen.set(key, details.open));
+    briefBox.append(details);
+  }
+
   // ---- centre: answer steps
   async function submit(p: Puzzle, stepId: string, input: HTMLInputElement, btn: HTMLButtonElement): Promise<void> {
     const answer = input.value.trim();
@@ -159,19 +246,26 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
 
   function renderSteps(v: PlayerView, p: Puzzle | undefined): void {
     const blocked = v.consoleLocked || v.alerts.paused || v.phase !== 'PLAYING';
-    const s = JSON.stringify([selected, p?.status, p?.steps, p?.lockedUntil, blocked]);
+    const next = p ? p.steps.findIndex((st) => !st.solved) : -1;
+    const active = p && p.status === 'open' ? p.steps[next] : undefined;
+    const activeSpec = active ? parseAnswerFormat(active.format, active.prompt) : null;
+    // The click targets come from this console's own readings, so they reveal nothing new.
+    const mine = v.blocks.find((b) => b.puzzleId === selected)?.blocks ?? [];
+    const candidates = activeSpec?.idPrefix ? candidateIds(mine.map(blockToText), activeSpec.idPrefix) : [];
+    const bitCount = activeSpec?.kind === 'bits' ? (bitCountFromBlocks(mine) ?? (activeSpec.bitCount || 8)) : 0;
+    const s = JSON.stringify([selected, p?.status, p?.steps, p?.lockedUntil, blocked, candidates, bitCount]);
     if (s === sig.steps) return;
     sig.steps = s;
     dropTickers('steps');
     const focused = (document.activeElement as HTMLElement | null)?.dataset?.step;
     clear(stepsBox);
     if (!p || p.status === 'locked') return;
-    const box = el('div', { class: 'steps' }, el('h4', { class: 'section-title', text: p.steps.length > 1 ? `Answer (${p.steps.length} steps)` : 'Answer' }));
-    const next = p.steps.findIndex((st) => !st.solved);
+    const box = el('div', { class: 'steps' }, el('h4', { class: 'section-title', text: p.steps.length > 1 ? `Your answer (${p.steps.length} steps)` : 'Your answer' }));
     p.steps.forEach((st, i) => {
-      const row = el('div', { class: 'step', 'data-solved': String(st.solved) }, el('div', { class: 'step-prompt', text: `${p.steps.length > 1 ? `${i + 1}. ` : ''}${st.prompt}` }));
+      const spec = st === active && activeSpec ? activeSpec : parseAnswerFormat(st.format, st.prompt);
+      const row = el('div', { class: 'step', 'data-solved': String(st.solved) }, el('div', { class: 'step-prompt', text: `${p.steps.length > 1 ? `${i + 1}. ` : ''}${spec.question || st.prompt}` }));
       if (st.solved) row.append(el('div', { class: 'step-format', text: 'Solved.' }));
-      else if (i !== next || p.status !== 'open') row.append(el('div', { class: 'step-format', text: 'Solve the step above first.' }));
+      else if (st !== active) row.append(el('div', { class: 'step-format', text: 'Solve the step above first.' }));
       else {
         const key = `${p.id}:${st.id}`;
         const id = `answer-${key}`;
@@ -179,8 +273,23 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
         input.maxLength = 512;
         input.autocomplete = 'off';
         input.spellcheck = false;
+        if (spec.kind === 'number') input.inputMode = 'decimal';
         input.value = drafts.get(key) ?? '';
-        input.addEventListener('input', () => drafts.set(key, input.value));
+        // The text field is the answer. The widget only reads it and writes it.
+        const widget = answerWidget(spec, {
+          candidates,
+          bitCount,
+          set: (value) => {
+            input.value = value;
+            drafts.set(key, value);
+            widget?.sync(value);
+          },
+        });
+        input.addEventListener('input', () => {
+          drafts.set(key, input.value);
+          widget?.sync(input.value);
+        });
+        widget?.sync(input.value);
         const btn = el('button', { class: 'btn btn-primary', type: 'submit', text: 'Submit' });
         const form = el('form', { class: 'step-row' }, input, btn);
         const lockMsg = el('div', { class: 'feedback', 'data-kind': 'bad' });
@@ -189,6 +298,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
           const off = blocked || wait > 0;
           input.disabled = off;
           btn.disabled = off;
+          if (widget) widget.node.disabled = off;
           return wait > 0 ? `Locked out after too many wrong answers: ${secs(wait)}s.` : '';
         };
         ticker('steps', lockMsg, sync);
@@ -196,7 +306,9 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
           e.preventDefault();
           void submit(p, st.id, input, btn);
         });
-        row.append(el('div', { class: 'step-format', text: FORMAT_HELP[st.format] ?? `Format: ${st.format}` }), form, lockMsg);
+        const help = spec.example ? el('div', { class: 'step-format' }, 'Example: ', el('code', { class: 'example', text: spec.example })) : el('div', { class: 'step-format', text: FORMAT_HELP[st.format] ?? `Format: ${st.format}` });
+        if (widget) row.append(widget.node, el('label', { class: 'step-format', for: id, text: 'Answer as text. It follows your clicks, and you can type here instead.' }));
+        row.append(form, help, lockMsg);
       }
       box.append(row);
     });
@@ -206,32 +318,87 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     if (focused) stepsBox.querySelector<HTMLElement>(`[data-step="${CSS.escape(focused)}"]`)?.focus();
   }
 
-  // ---- centre: blocks
+  // ---- centre: blocks, one at a time behind a tab strip; supplemental ones only on request
   function renderBlocks(v: PlayerView, p: Puzzle | undefined): void {
     const entry = v.blocks.find((b) => b.puzzleId === selected);
-    const s = JSON.stringify([selected, p?.status, v.consoleLocked, entry]);
+    const id = selected ?? '';
+    const s = JSON.stringify([selected, p?.status, v.consoleLocked, entry, openTab.get(id), showExtra.has(id)]);
     if (s === sig.blocks) return;
     const keepScroll = sig.blocks !== '' && JSON.parse(sig.blocks)[0] === selected ? main.scrollTop : 0;
     sig.blocks = s;
+    const focusTab = (document.activeElement as HTMLElement | null)?.dataset?.tab;
     clear(blocksBox);
     if (!p || p.status === 'locked' || v.consoleLocked) return;
-    if (p.status === 'solved') return void blocksBox.append(el('div', { class: 'notice', 'data-kind': 'good', text: 'Solved. Its fragment or key is in the inventory of the console it was delivered to.' }));
+    if (p.status === 'solved') return void blocksBox.append(el('div', { class: 'notice', 'data-kind': 'good', text: 'Solved. Its fragment or key is in the item list of the console it was delivered to.' }));
     if (!entry || entry.blocks.length === 0) {
-      return void blocksBox.append(el('div', { class: 'notice', text: 'This console has no readings for this puzzle. Ask the other rooms what they see.' }));
+      return void blocksBox.append(el('div', { class: 'notice', text: 'This console has no information for this puzzle. Ask the other consoles what they see.' }));
     }
-    const token = client.token;
-    for (const b of entry.blocks) {
+    const extras = entry.blocks.filter((b) => b.tier === 'supplemental');
+    const shown = showExtra.has(id) ? entry.blocks : entry.blocks.filter((b) => b.tier !== 'supplemental');
+    const current = shown.find((b) => b.id === openTab.get(id)) ?? shown[0];
+    const again = (): void => {
+      sfx.play('ui');
+      renderBlocks(view, find(view, selected));
+    };
+
+    const tabs = el('div', { class: 'block-tabs', role: 'tablist', 'aria-label': 'Information on this console' });
+    for (const b of shown) {
+      const on = b === current;
+      const tab = el(
+        'button',
+        { class: 'block-tab', type: 'button', role: 'tab', 'data-tab': b.id, 'data-tier': b.tier === 'supplemental' ? 'supplemental' : undefined, 'aria-selected': String(on), tabindex: on ? 0 : -1, title: b.title },
+        el('span', { text: b.title }),
+        b.tier === 'supplemental' && el('small', { text: 'extra' }),
+      );
+      tab.addEventListener('click', () => {
+        openTab.set(id, b.id);
+        again();
+      });
+      tabs.append(tab);
+    }
+    tabs.addEventListener('keydown', (e) => {
+      const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      const at = shown.findIndex((b) => b.id === (e.target as HTMLElement).dataset.tab);
+      if (!step || at < 0) return;
+      e.preventDefault();
+      openTab.set(id, shown[(at + step + shown.length) % shown.length]!.id);
+      again();
+      blocksBox.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    });
+    const head = el('div', { class: 'console-info-head' }, el('h4', { class: 'section-title', text: 'Information on this console' }));
+    if (extras.length > 0) {
+      const on = showExtra.has(id);
+      const toggle = el('button', { class: 'btn btn-ghost btn-small', type: 'button', 'data-tab': 'extra-toggle', 'aria-pressed': String(on), text: on ? 'Hide extra info' : `Show extra info (${extras.length})` });
+      toggle.addEventListener('click', () => {
+        if (on) showExtra.delete(id);
+        else showExtra.add(id);
+        again();
+      });
+      head.append(toggle);
+    }
+    blocksBox.append(head);
+    if (!current) {
+      blocksBox.append(el('div', { class: 'notice', text: 'This console has only extra information for this puzzle.' }));
+    } else {
+      const token = client.token;
       blocksBox.append(
-        renderBlock(b, {
-          download: token
-            ? (name) =>
-                downloadFile(token, entry.instanceId, name).catch((e: unknown) => {
-                  throw new Error(errorText(e instanceof ApiError ? e.code : 'network'));
-                })
-            : undefined,
-        }),
+        tabs,
+        el(
+          'div',
+          { class: 'block-panel', role: 'tabpanel', 'aria-label': current.title },
+          renderBlock(current, {
+            plain: true,
+            download: token
+              ? (name) =>
+                  downloadFile(token, entry.instanceId, name).catch((e: unknown) => {
+                    throw new Error(errorText(e instanceof ApiError ? e.code : 'network'));
+                  })
+              : undefined,
+          }),
+        ),
       );
     }
+    if (focusTab) blocksBox.querySelector<HTMLElement>(`[data-tab="${CSS.escape(focusTab)}"]`)?.focus();
     main.scrollTop = keepScroll;
   }
 
@@ -244,7 +411,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     sig.hints = s;
     dropTickers('hints');
     clear(hintsBox);
-    hintsBox.append(el('h4', { class: 'section-title', text: 'MOTHER hints' }));
+    hintsBox.append(el('h4', { class: 'section-title', text: 'Hints from MOTHER' }));
     if (!p || p.status === 'locked') return void hintsBox.append(el('p', { class: 'muted', text: 'Select an open puzzle.' }));
     for (const h of mine.sort((a, b) => a.tier - b.tier)) {
       hintsBox.append(
@@ -289,7 +456,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     if (s === sig.inv) return;
     sig.inv = s;
     clear(invBox);
-    invBox.append(el('h4', { class: 'section-title', text: 'Inventory of this console' }));
+    invBox.append(el('h4', { class: 'section-title', text: 'Items on this console' }));
     if (v.inventory.length === 0) return void invBox.append(el('p', { class: 'muted', text: 'Nothing yet. Solved puzzles deliver fragments here; a solved zone meta delivers a SCRAM key.' }));
     const zoneNo = (id: string): number => v.zones.findIndex((z) => z.id === id) + 1;
     for (const item of v.inventory) {
@@ -313,6 +480,8 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
       selected = null;
       drafts.clear();
       feedback.clear();
+      openTab.clear();
+      showExtra.clear();
       for (const k of Object.keys(sig) as (keyof typeof sig)[]) sig[k] = '';
       title.textContent = con ? `${ROLE_LABEL[con]} console` : 'Console';
     }
@@ -322,10 +491,16 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     const p = find(v, selected);
     renderNav(v);
     renderHead(v, p);
-    renderSteps(v, p);
+    renderBrief(v, p);
     renderBlocks(v, p);
+    renderSteps(v, p);
     renderHints(v, p);
     renderInventory(v);
+    // The first puzzle ever opened in this tab gets the four-step tutorial on top.
+    if (!tutorialOpen && p?.status === 'open' && !tutorialDone()) {
+      tutorialOpen = true;
+      showTutorial(panel, () => nav.querySelector<HTMLElement>('[aria-current="true"]')?.focus());
+    }
   }
 
   const offResult = client.on('puzzle:result', (r) => {
@@ -357,6 +532,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   };
 
   render(view);
-  (stepsBox.querySelector<HTMLElement>('input:not([disabled])') ?? nav.querySelector<HTMLElement>('[aria-current="true"]'))?.focus();
+  // The answer field sits below the information now; focusing it would scroll past everything.
+  if (!tutorialOpen) nav.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
   return { overlay, update: render };
 }

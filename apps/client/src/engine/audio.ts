@@ -25,7 +25,8 @@ export type SfxName =
   | 'tick'
   | 'go'
   | 'telegraph'
-  | 'murphy'
+  | 'laugh'
+  | 'laughLong'
   | 'key'
   | 'turn'
   | 'ability'
@@ -128,6 +129,14 @@ class Sfx {
     notes.forEach((n, i) => this.tone(NOTE(n), step * 0.95, { ...o, at: (o.at ?? 0) + i * step }));
   }
 
+  /** A pixel "ha-ha-ha": short square blips that each dip in pitch, one per frequency. */
+  private laugh(freqs: number[], at: number, drawnOut = false): void {
+    freqs.forEach((f, i) => {
+      const last = drawnOut && i === freqs.length - 1;
+      this.tone(f, last ? 0.24 : 0.07, { to: f * (last ? 0.7 : 0.84), vol: 0.13, at: at + i * 0.11 });
+    });
+  }
+
   play(name: SfxName): void {
     switch (name) {
       case 'ui':
@@ -156,8 +165,12 @@ class Sfx {
         return this.tone(1500, 0.3, { vol: 0.16 });
       case 'telegraph':
         return this.seq([12, 9, 6], 0.13, { vol: 0.16, type: 'triangle' });
-      case 'murphy':
-        return this.tone(180 + Math.random() * 60, 0.03, { vol: 0.07 });
+      case 'laugh':
+        return this.laugh([659, 587, 523, 440], 0);
+      case 'laughLong':
+        // Starts a beat late so it is heard after the crisis's own sound.
+        this.laugh([784, 698, 622, 554], 0.3);
+        return this.laugh([659, 587, 523, 466, 392], 0.82, true);
       case 'key':
         this.tone(1300, 0.02, { vol: 0.12 });
         return this.tone(320, 0.07, { vol: 0.14, at: 0.03 });

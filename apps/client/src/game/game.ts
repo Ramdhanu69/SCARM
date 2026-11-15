@@ -31,6 +31,9 @@ const GONE_TEXT: Record<string, string> = {
   removed: 'You were removed from the team.',
 };
 
+/** Director events MURPHY laughs at. A fake alarm arrives as `aftershock`, so it laughs too. */
+const CRISES: ReadonlySet<string> = new Set(['aftershock', 'pipe_burst', 'panic_mode', 'locked_console']);
+
 export class Game {
   private readonly el: HTMLDivElement;
   private readonly stage: Stage;
@@ -114,10 +117,7 @@ export class Game {
       this.syncBanner();
     });
     on('gone', (reason) => this.onExit(GONE_TEXT[reason] ?? `Disconnected: ${reason.replace(/_/g, ' ')}.`));
-    on('murphy:say', (line) => {
-      this.hud.murphySay(line);
-      for (let i = 0; i < 5; i++) window.setTimeout(() => sfx.play('murphy'), i * 70);
-    });
+    on('murphy:say', (line) => this.hud.murphySay(line));
     on('director:telegraph', (p) => {
       this.hud.showTelegraph(p.type, p.inMs);
       this.beaconWarnUntil = performance.now() + Math.max(0, p.inMs) + 300;
@@ -209,6 +209,7 @@ export class Game {
       return;
     }
     this.hud.clearTelegraph();
+    if (CRISES.has(e.type)) sfx.play('laughLong');
     switch (e.type) {
       case 'aftershock':
         this.fx.shake(1.5, 3);

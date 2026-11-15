@@ -1,5 +1,6 @@
 // In-game HUD: DOM layered over the canvas, so every number is real text and every control is a button.
 import { ABILITY_IDS, type AbilityId, type AvatarState, type DirectorEventType, type MurphyLine, type PlayerView } from '@scram/shared';
+import { sfx } from '../engine/audio';
 import { ctx2d } from '../engine/canvas';
 import { gaugeColor } from '../gfx/palette';
 import { iconSprite, skullSprite, spriteCanvas } from '../gfx/sprites';
@@ -54,6 +55,23 @@ const set = (node: HTMLElement, text: string): void => {
   if (node.textContent !== text) node.textContent = text;
 };
 
+// MURPHY popup timing, in ms.
+const POP_IN_MS = 260;
+const POP_OUT_MS = 200;
+/** How long a finished line stays up when another one is already waiting. */
+const QUEUED_HOLD_MS = 1800;
+const MAX_QUEUED = 6;
+
+interface Saying {
+  line: MurphyLine;
+  shown: number;
+  at: number;
+  typeMs: number;
+  holdMs: number;
+  /** When the pop-out started; 0 while the line is still up. */
+  outAt: number;
+}
+
 export class Hud {
   readonly root: HTMLElement;
   private readonly teamName = el('span', { class: 'team-name' });
@@ -69,7 +87,12 @@ export class Hud {
   private readonly effects = el('div', { class: 'hud-effects' });
   private readonly toasts = el('div', { class: 'hud-toasts', role: 'log', 'aria-live': 'polite' });
   private readonly murphyFace: HTMLCanvasElement;
-  private readonly murphyText = el('div', { class: 'murphy-text', 'data-empty': 'true', 'aria-live': 'polite' });
+  private readonly murphyTyped = el('span');
+  /** The part not typed yet: invisible but laid out, so the box has its final size from the start. */
+  private readonly murphyRest = el('span', { class: 'murphy-rest' });
+  /** Lives on <body>, above any open overlay; hidden until MURPHY speaks. */
+  private readonly murphyPop = el('div', { class: 'murphy-pop', hidden: true, 'aria-hidden': 'true' });
+  private readonly murphyLog = el('div', { class: 'sr-only', role: 'log', 'aria-live': 'polite' });
   private readonly hotbar = el('div', { class: 'hud-hotbar', role: 'toolbar', 'aria-label': 'Abilities' });
   private readonly debug = el('pre', { class: 'hud-debug', hidden: true });
   private readonly core = el('div', { class: 'hud-core' });
@@ -81,7 +104,9 @@ export class Hud {
   private auxReadyAt = 0;
   private telegraph: { label: string; at: number } | null = null;
   private banner: { text: string; kind: ToastKind } | null = null;
-  private say: { line: MurphyLine; shown: number; startedAt: number; doneAt: number } | null = null;
+  private say: Saying | null = null;
+  private sayQueue: MurphyLine[] = [];
+  private nextSayAt = 0;
   private faceKey = '';
   /** MURPHY's face state for the in-world monitors. */
   murphy: { state: AvatarState; talking: boolean } = { state: 'idle', talking: false };
@@ -115,11 +140,13 @@ export class Hud {
       this.bannerEl,
       this.effects,
       this.toasts,
-      el('div', { class: 'hud-murphy' }, this.murphyFace, this.murphyText),
+      this.murphyLog,
       this.hotbar,
       this.debug,
     );
     parent.append(this.root);
+    this.murphyPop.append(this.murphyFace, el('div', { class: 'murphy-bubble' }, this.murphyTyped, this.murphyRest));
+    document.body.append(this.murphyPop);
   }
 
   setMuted(muted: boolean): void {
@@ -267,33 +294,64 @@ export class Hud {
     window.setTimeout(() => node.remove(), ms);
   }
 
+  /** Queues a line. Lines show one at a time; each pops in, types out, stays readable, pops out. */
   murphySay(line: MurphyLine): void {
-    if (!line || typeof line.text !== 'string') return;
+    if (!line || typeof line.text !== 'string' || line.text.length === 0) return;
+    this.sayQueue.push(line);
+    if (this.sayQueue.length > MAX_QUEUED) this.sayQueue.shift();
+  }
+
+  private startSay(line: MurphyLine, now: number): void {
     const cps = Math.min(120, Math.max(8, Number(line.typeSpeedHint) || 30));
-    const now = performance.now();
-    this.say = { line, shown: -1, startedAt: now, doneAt: now + (line.text.length / cps) * 1000 };
+    const len = line.text.length;
+    this.say = { line, shown: -1, at: now, typeMs: (len / cps) * 1000, holdMs: Math.min(9000, Math.max(2600, 1500 + len * 50)), outAt: 0 };
+    const pop = this.murphyPop;
+    // Just under the HUD's top bar, wherever the stage sits in the window.
+    pop.style.top = `${Math.round(this.core.parentElement!.getBoundingClientRect().bottom + 8)}px`;
+    pop.hidden = false;
+    pop.classList.remove('is-out');
+    pop.classList.add('is-in');
+    this.murphyLog.textContent = `MURPHY: ${line.text}`;
+    sfx.play('laugh');
+  }
+
+  private endSay(now: number): void {
+    this.say = null;
+    this.nextSayAt = now + 160;
+    this.murphyPop.hidden = true;
+    this.murphyPop.classList.remove('is-in', 'is-out');
+    this.bannerEl.style.top = '';
   }
 
   private tickMurphy(now: number): void {
+    if (!this.say && this.sayQueue.length > 0 && now >= this.nextSayAt) this.startSay(this.sayQueue.shift()!, now);
     const say = this.say;
     let state: AvatarState = 'idle';
     let talking = false;
     if (say) {
-      const total = say.line.text.length;
-      const k = Math.min(1, (now - say.startedAt) / Math.max(1, say.doneAt - say.startedAt));
-      const shown = Math.floor(total * k);
-      talking = shown < total;
+      const text = say.line.text;
+      const typed = now - say.at - POP_IN_MS;
+      const shown = typed <= 0 ? 0 : Math.min(text.length, Math.floor((typed / Math.max(1, say.typeMs)) * text.length));
+      talking = shown < text.length;
       state = say.line.avatarState ?? 'talk';
       if (shown !== say.shown) {
+        // The server's text goes out exactly as sent.
+        this.murphyTyped.textContent = text.slice(0, shown);
+        this.murphyRest.textContent = text.slice(shown);
+        if (say.shown < 0) {
+          // The box already has its final size: keep the HUD banner clear of it. Layout offsets, not
+          // the bounding rect, because the pop-in animation is still scaling the box.
+          const bottom = this.murphyPop.offsetTop + this.murphyPop.offsetHeight - this.root.getBoundingClientRect().top;
+          this.bannerEl.style.top = `${Math.round(bottom + 6)}px`;
+        }
         say.shown = shown;
-        clear(this.murphyText);
-        this.murphyText.append(el('b', { text: 'MURPHY ' }), say.line.text.slice(0, shown));
-        this.murphyText.dataset.empty = 'false';
       }
-      if (now > say.doneAt + 9000) {
-        this.say = null;
-        this.murphyText.dataset.empty = 'true';
-      } else if (!talking && now > say.doneAt + 1500 && state === 'talk') state = 'idle';
+      const hold = this.sayQueue.length > 0 ? Math.min(say.holdMs, QUEUED_HOLD_MS) : say.holdMs;
+      if (!say.outAt && now >= say.at + POP_IN_MS + say.typeMs + hold) {
+        say.outAt = now;
+        this.murphyPop.classList.replace('is-in', 'is-out');
+      }
+      if (say.outAt && now >= say.outAt + POP_OUT_MS) this.endSay(now);
     }
     this.murphy = { state, talking };
     const open = talking && Math.floor(now / 110) % 2 === 0;
@@ -314,5 +372,6 @@ export class Hud {
 
   dispose(): void {
     this.root.remove();
+    this.murphyPop.remove();
   }
 }
