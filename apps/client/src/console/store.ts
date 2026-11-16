@@ -1,5 +1,5 @@
 // What a player leaves on a console: notes, checklist ticks, row marks, view modes. One JSON object
-// per team and console in sessionStorage, so it survives a reload and ends with the tab, like the login.
+// per team and console in sessionStorage, so it survives a reload and ends with the tab. The login token is not kept there.
 // Nothing here is ever sent to the server or shown to teammates.
 import type { BlockState } from './table';
 

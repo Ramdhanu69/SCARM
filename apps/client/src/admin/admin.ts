@@ -10,25 +10,8 @@ import { clear, confirmDialog, el, trapFocus } from '../ui/dom';
 type Team = AdminState['teams'][number];
 type Kind = 'good' | 'bad' | 'info';
 
-const TOKEN_KEY = 'scram.admin';
 /** Settings with their own routes and controls; the generic editor leaves them alone. */
 const DEDICATED: readonly string[] = ['lobbyOpen', 'globalPaused', 'directorEnabled', 'directorIntensity'];
-
-const readToken = (): string | null => {
-  try {
-    return sessionStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-};
-const storeToken = (t: string | null): void => {
-  try {
-    if (t) sessionStorage.setItem(TOKEN_KEY, t);
-    else sessionStorage.removeItem(TOKEN_KEY);
-  } catch {
-    // storage blocked: the token stays in memory for this page
-  }
-};
 
 const time = (ms: number): string => new Date(ms).toLocaleTimeString([], { hour12: false });
 const bytes = (n: number): string => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.round(n / 1024)} kB`);
@@ -36,9 +19,8 @@ const label = (key: string): string => key.replace(/([A-Z])/g, ' $1').replace(/_
 
 export function startAdmin(app: HTMLElement): void {
   document.title = 'SCRAM admin';
-  const stored = readToken();
-  if (stored) dashboard(app, stored);
-  else gate(app, null);
+  // The admin token is kept in memory only (never in browser storage), so a reload asks for it again.
+  gate(app, null);
 }
 
 function gate(app: HTMLElement, notice: string | null): void {
@@ -55,10 +37,7 @@ function gate(app: HTMLElement, notice: string | null): void {
     if (!token) return;
     btn.disabled = true;
     api<AdminState>('GET', '/api/admin/state', { token }).then(
-      () => {
-        storeToken(token);
-        dashboard(app, token);
-      },
+      () => dashboard(app, token),
       (err: unknown) => {
         btn.disabled = false;
         error.textContent = err instanceof ApiError && err.status === 401 ? 'That token was not accepted.' : errorText(err instanceof ApiError ? err.code : 'network');
@@ -112,7 +91,6 @@ function dashboard(app: HTMLElement, token: string): void {
     for (const t of timers) window.clearInterval(t);
     socket?.removeAllListeners();
     socket?.disconnect();
-    storeToken(null);
     gate(app, notice);
   };
   logout.addEventListener('click', () => leave(null));

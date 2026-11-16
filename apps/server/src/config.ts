@@ -16,6 +16,8 @@ export interface Config {
   adminToken: string;
   screenKey: string | null;
   corsOrigin: string | null;
+  /** Public https origin behind the reverse proxy (Tailscale Funnel), without a path. */
+  publicUrl: string | null;
   timeScale: number;
   allowDevPack: boolean;
   bcryptRounds: number;
@@ -38,8 +40,28 @@ export function loadDotEnv(): void {
 
 const num = (v: string | undefined, d: number): number => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : d);
 
+function publicOrigin(v: string | undefined): string | null {
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    if (u.protocol === 'https:' || u.protocol === 'http:') return u.origin;
+  } catch {
+    // reported below
+  }
+  throw new Error(`PUBLIC_URL "${v}" is not a valid http(s) URL (example: https://scram-host.tail1234.ts.net)`);
+}
+
+/** One line per bad production secret; the .env.example placeholder counts as unset. */
+function secretProblem(name: string, value: string, devDefault: string): string | null {
+  if (!value || value === devDefault) return `${name} is missing (the built-in development default is not allowed)`;
+  if (/^replace_with/i.test(value)) return `${name} still has the example value from .env.example`;
+  if (value.length < 16) return `${name} is shorter than 16 characters`;
+  return null;
+}
+
 export function loadConfig(over: Partial<Config> = {}, env: NodeJS.ProcessEnv = process.env): Config {
   const dataDir = over.dataDir ?? env.DATA_DIR ?? path.join(process.cwd(), 'data');
+  const publicUrl = publicOrigin(env.PUBLIC_URL);
   const cfg: Config = {
     env: env.NODE_ENV ?? 'development',
     port: num(env.PORT, 3000),
@@ -52,6 +74,7 @@ export function loadConfig(over: Partial<Config> = {}, env: NodeJS.ProcessEnv = 
     adminToken: env.ADMIN_TOKEN ?? DEV_ADMIN_TOKEN,
     screenKey: env.SCREEN_KEY || null,
     corsOrigin: env.CORS_ORIGIN || null,
+    publicUrl,
     timeScale: num(env.TIME_SCALE, 1),
     allowDevPack: env.ALLOW_DEV_PACK === '1',
     bcryptRounds: num(env.BCRYPT_ROUNDS, 10),
@@ -62,15 +85,19 @@ export function loadConfig(over: Partial<Config> = {}, env: NodeJS.ProcessEnv = 
     adminRatePerMin: num(env.ADMIN_RATE_PER_MIN, 300),
     backupEveryMin: num(env.BACKUP_EVERY_MIN, (env.NODE_ENV ?? 'development') === 'production' ? 10 : 0),
     backupKeep: num(env.BACKUP_KEEP, 24),
-    trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
+    // A public URL means a reverse proxy sits in front, so trust it unless TRUST_PROXY says otherwise.
+    trustProxy: env.TRUST_PROXY ? env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true' : publicUrl !== null,
     socketPingIntervalMs: num(env.SOCKET_PING_INTERVAL_MS, 25000),
     socketPingTimeoutMs: num(env.SOCKET_PING_TIMEOUT_MS, 20000),
     ...over,
   };
   if (cfg.env === 'production') {
-    const weak = (s: string, dev: string) => s === dev || s.length < 16;
-    if (weak(cfg.jwtSecret, DEV_JWT_SECRET) || weak(cfg.adminToken, DEV_ADMIN_TOKEN)) {
-      throw new Error('Refusing to start in production: set JWT_SECRET and ADMIN_TOKEN (16+ chars, not the dev defaults)');
+    const problems = [secretProblem('JWT_SECRET', cfg.jwtSecret, DEV_JWT_SECRET), secretProblem('ADMIN_TOKEN', cfg.adminToken, DEV_ADMIN_TOKEN)].filter(Boolean);
+    if (problems.length) {
+      throw new Error(
+        `Refusing to start in production. Fix .env:\n${problems.map((p) => `  - ${p}`).join('\n')}\n` +
+          `Generate a secret with: node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`,
+      );
     }
     if (cfg.timeScale !== 1) throw new Error('Refusing to start in production with TIME_SCALE != 1');
   }

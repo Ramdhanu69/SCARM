@@ -157,12 +157,15 @@ export function createApp(o: AppOptions = {}) {
   });
   const app = buildHttp(mgr, cfg, () => port, o.tap, getSockets);
   const server = http.createServer(app);
+  const origins = [cfg.publicUrl, cfg.corsOrigin].filter((o): o is string => o !== null);
   const io = new Server(server, {
     serveClient: false,
     maxHttpBufferSize: GAME.socket.maxPayloadBytes,
     pingInterval: cfg.socketPingIntervalMs,
     pingTimeout: cfg.socketPingTimeoutMs,
-    ...(cfg.corsOrigin ? { cors: { origin: cfg.corsOrigin } } : {}),
+    // Polling stays on as the fallback when a proxy or network refuses the WebSocket upgrade.
+    transports: ['polling', 'websocket'],
+    ...(origins.length ? { cors: { origin: origins } } : {}),
   });
   ioInstance = io;
   attachSockets(io, mgr, cfg, o.tap);

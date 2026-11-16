@@ -18,6 +18,13 @@ async function main(): Promise<void> {
   const port = await app.listen();
   console.log(`SCRAM server listening on 0.0.0.0:${port} (${app.cfg.env}, ${app.mgr.rooms.size} teams)`);
   for (const url of [`http://localhost:${port}`, ...lanUrls(port)]) console.log(`  ${url}`);
+  const pub = app.cfg.publicUrl;
+  if (pub) {
+    console.log(`Public URL:  ${pub}`);
+    console.log(`Big screen:  ${pub}/screen${app.cfg.screenKey ? `?key=${app.cfg.screenKey}` : ''}`);
+    console.log(`Admin:       ${pub}/admin`);
+    if (!app.cfg.screenKey) console.warn('WARNING: SCREEN_KEY is empty, so anyone with the public link can watch /screen. Set SCREEN_KEY in .env.');
+  }
 
   let closing = false;
   const emergencyCrash = (type: string, err: unknown): void => {

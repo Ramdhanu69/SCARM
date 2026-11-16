@@ -8,7 +8,9 @@
   "scripts": {
     "dev": "cross-env NODE_ENV=development tsx watch apps/server/src/main.ts",
     "build": "tsc -p packages/shared/tsconfig.json && tsc -p apps/server/tsconfig.build.json",
+    "build:client": "npm run build -w @scram/client",
     "start": "cross-env NODE_ENV=production node apps/server/dist/main.js",
+    "start:prod": "npm run build && npm run build:client && npm start",
     "test": "npm run test:ts && npm run test:py",
     "test:ts": "cross-env LOG_LEVEL=warn vitest run --reporter=dot",
     "test:py": "node scripts/py.mjs -m pytest -q tools/generator/tests",

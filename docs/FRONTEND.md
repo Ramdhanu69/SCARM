@@ -65,8 +65,8 @@ game is playable with Tab and Enter apart from walking.
 ### Flow
 
 1. **Login.** Email and username are remembered in `localStorage`; the password is not. The
-   session token lives in memory and `sessionStorage`, so a reload resumes and closing the tab logs
-   out. Next to the form a QR code and the address in large type show where teammates join (see
+   session token lives in memory only (never in browser storage), so a reload or closing the tab
+   logs out. Next to the form a QR code and the address in large type show where teammates join (see
    [Join address and QR code](#join-address-and-qr-code)).
 2. **Assembly Hall.** Walk to a role door and press E to claim it. The wardrobe changes suit and
    hat. Stand on the ready pad; when everyone with a role is ready the countdown starts.
@@ -182,7 +182,7 @@ Notes, checklist ticks, row marks, table sort and search, the picked diagram nod
 diagram view and which tool sections are open are kept in `sessionStorage` under
 `scram.console.<teamKey>.<ROLE>`, one flat JSON object per console (`console/store.ts`). So they
 survive a reload, belong to this tab only, are never sent to the server, and end when the tab
-closes, like the session token. An Aux console has its own entry, so notes written on the
+closes. An Aux console has its own entry, so notes written on the
 Operator console do not show on the Safety Officer console. Calculator history is not saved.
 
 | Key in the object          | Holds                                             |
@@ -229,7 +229,7 @@ away.
 
 ## Operator dashboard (`/admin`)
 
-The token is kept in `sessionStorage` for the tab. The team table follows the `/admin` socket
+The admin token is kept in memory only, so a reload asks for it again. The team table follows the `/admin` socket
 (`admin:state`, once a second); metrics are polled every 5 s and the audit log every 10 s.
 
 - **Event:** open/close the lobby gate, pause/resume all, freeze the leaderboard, Director on/off

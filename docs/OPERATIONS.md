@@ -186,3 +186,42 @@ npm run admin -- export-all
 # Emergency force-start a team stuck in lobby
 npm run admin -- force-start team-08
 ```
+
+---
+
+## 6. Public Deployment (Tailscale Funnel)
+
+Serves remote players straight from the host laptop, with no router changes. Tailscale Funnel is an HTTPS reverse proxy from `https://<laptop>.<tailnet>.ts.net` to `localhost:3000`. One Node process serves the built client, the REST API and Socket.IO (`/play`, `/screen`, `/admin`).
+
+### Tailscale setup (once)
+1. Install Tailscale on the host laptop and sign in.
+2. In the Tailscale admin console, open the DNS page and turn on **MagicDNS** and **HTTPS Certificates**.
+3. Allow Funnel for the laptop: the first `tailscale funnel --bg 3000` prints a link that enables it (it adds the `funnel` attribute to your access policy).
+4. Create `.env` with `npm run init-event`, and keep `SCREEN_KEY` set. With an empty `SCREEN_KEY` anyone with the link can watch `/screen`. Do not set `PUBLIC_URL` by hand: the start script takes it from Tailscale.
+
+### Start and stop
+```powershell
+powershell -File scripts\start-public.ps1   # checks Tailscale and port 3000, starts the server, opens Funnel, prints the links
+powershell -File scripts\stop-public.ps1    # funnel reset, then stops the server
+```
+- The server runs in its own "SCRAM server" window. Press `Ctrl+C` there for a clean shutdown (final snapshot) before running the stop script. The stop script force-stops what is left; state is snapshotted every 5 s.
+- Without the scripts: `npm run start:prod` (builds shared, server and client, then starts), then `tailscale funnel --bg 3000`.
+- Startup prints the public, `/screen` and `/admin` links. It refuses to start in production if `ADMIN_TOKEN` or `JWT_SECRET` is missing or still an example value.
+- `GET /healthz` is an unauthenticated liveness probe (`{ "ok": true }`).
+
+### Host laptop
+- Wired Ethernet, not Wi-Fi, and plugged into power.
+- Windows power settings: Sleep **Never** on battery and plugged in, lid close action "Do nothing". Pause Windows Update for the event.
+- No inbound firewall rule is needed: Funnel reaches the server over loopback.
+- Everything is served with `no-store` headers and the login token lives in memory only, so a reload sends a player (and the admin page) back to the login. Email and username are remembered, the password is not.
+
+### Rehearsal checklist
+- [ ] `npm run preflight -- --expect 50` passes and a fresh backup exists (`npm run backup`).
+- [ ] `scripts\start-public.ps1` ends with three links and "The public link answers".
+- [ ] From a phone on mobile data (not the venue Wi-Fi): open the player link, log in with a test team, claim a role.
+- [ ] Open `/screen?key=<SCREEN_KEY>` on the projector machine and `/admin` on the operator machine; the admin token is asked for and accepted.
+- [ ] Log in 10+ players at once, some behind the same Wi-Fi: nobody sees "Too fast".
+- [ ] Submit an answer and download a puzzle file over mobile data.
+- [ ] Reload a player tab (back to login, same team state), then switch a phone's Wi-Fi off and on (it reconnects on its own).
+- [ ] Leave the laptop idle for 30 minutes: it stays awake and the link still answers.
+- [ ] `scripts\stop-public.ps1`: the public link stops answering and port 3000 is free.

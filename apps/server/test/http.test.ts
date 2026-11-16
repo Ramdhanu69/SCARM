@@ -188,6 +188,7 @@ describe('sockets, files and the Black Box over the wire', () => {
     expect(ok.status).toBe(200);
     expect(ok.text).toBe('t,value\n0,team-1\n');
     expect(ok.headers.get('content-disposition')).toContain('data.csv');
+    expect(ok.headers.get('cache-control')).toBe('no-store, no-cache, must-revalidate');
     const denied = [
       call('GET', '/api/files/z3p1normal/data.csv'),
       call('GET', '/api/files/z3p1normal/data.csv', { token: engineer }),

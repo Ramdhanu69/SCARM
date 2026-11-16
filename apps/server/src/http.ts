@@ -37,10 +37,15 @@ export function buildHttp(
 ): express.Express {
   const app = express();
   if (cfg.trustProxy) {
-    app.set('trust proxy', true);
+    // Only a proxy on this machine (Tailscale Funnel, Caddy) may set X-Forwarded-For. `true` would let any LAN client
+    // spoof its IP and walk around the per-IP rate limits.
+    app.set('trust proxy', 'loopback');
   }
   app.disable('x-powered-by');
   app.use((req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
@@ -120,7 +125,6 @@ export function buildHttp(
     if (!f || !fs.existsSync(f.file)) return void res.status(404).json({ error: 'not_found' });
     res.setHeader('Content-Type', f.mime);
     res.setHeader('Content-Disposition', `attachment; filename="${f.name}"`);
-    res.setHeader('Cache-Control', 'private, no-store');
     fs.createReadStream(f.file).pipe(res);
   });
 
@@ -225,23 +229,14 @@ export function buildHttp(
   const missing = REST.filter((r) => !registered.has(r));
   if (missing.length) throw new Error(`REST catalog routes without a handler: ${missing.map((r) => r.path).join(', ')}`);
 
+  // Liveness probe for the proxy and the start script: no auth, nothing but the flag.
+  app.get('/healthz', (_req, res) => void res.json({ ok: true }));
+
   app.use('/api', (_req, res) => void res.status(404).json({ error: 'not_found' }));
   if (fs.existsSync(cfg.clientDist)) {
-    app.use(
-      express.static(cfg.clientDist, {
-        setHeaders: (res, filePath) => {
-          if (filePath.includes('/assets/') || filePath.includes('\\assets\\')) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-          } else if (filePath.endsWith('index.html')) {
-            res.setHeader('Cache-Control', 'no-cache');
-          }
-        },
-      }),
-    );
-    app.get('*', (_req, res) => {
-      res.setHeader('Cache-Control', 'no-cache');
-      res.sendFile(path.join(cfg.clientDist, 'index.html'));
-    });
+    // Only the built client is served. Every other path (.env, data/, the database) falls through to index.html.
+    app.use(express.static(cfg.clientDist));
+    app.get('*', (_req, res) => void res.sendFile(path.join(cfg.clientDist, 'index.html')));
   }
   app.use((e: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const status = (e as { status?: number }).status;

@@ -1,5 +1,5 @@
 // REST helpers. Same-origin only; errors carry the server's `{ error: "<code>" }` code.
-const TOKEN_KEY = 'scram.token';
+// The session token lives in memory only, never in browser storage, so a reload logs in again.
 
 export class ApiError extends Error {
   constructor(
@@ -42,23 +42,6 @@ export interface LoginResult {
 
 export const login = (email: string, password: string, username: string): Promise<LoginResult> =>
   api<LoginResult>('POST', '/api/login', { body: { email, password, username } });
-
-export function loadToken(): string | null {
-  try {
-    return sessionStorage.getItem(TOKEN_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function saveToken(token: string | null): void {
-  try {
-    if (token) sessionStorage.setItem(TOKEN_KEY, token);
-    else sessionStorage.removeItem(TOKEN_KEY);
-  } catch {
-    // storage blocked: the token still lives in memory for this page
-  }
-}
 
 /** Downloads a puzzle data file through the authenticated route and hands it to the browser as a save. */
 export async function downloadFile(token: string, instanceId: string, name: string): Promise<void> {

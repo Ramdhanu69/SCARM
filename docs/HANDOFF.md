@@ -94,7 +94,7 @@ Teammates can walk around the facility and see each other's custom pixel avatars
 ### Screen 1: Login Screen (`/`)
 - Fields: Team Leader Email, Team Password, Player Username (`^[A-Za-z0-9_-]{2,20}$`).
 - Submit calls `POST /api/login`.
-- On success: store `token` in `sessionStorage`.
+- On success: keep `token` in memory only (no `localStorage`, `sessionStorage` or service worker). A reload logs in again.
 - Connect WebSocket to `/play`: `io('/play', { auth: { token } })`.
 - Wait for `session:ready`, then server pushes initial `room:view`.
 
