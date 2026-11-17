@@ -26,6 +26,7 @@
     "sim:director": "tsx scripts/sim-director.ts",
     "sim:full": "cross-env LOG_LEVEL=warn tsx scripts/sim-full.ts",
     "loadtest": "tsx scripts/loadtest.ts",
+    "loadtest:all": "cross-env LOG_LEVEL=warn tsx scripts/loadtest.ts --scenario all",
     "cli": "tsx scripts/cli.ts",
     "demo": "tsx scripts/demo.ts",
     "demo:reset": "tsx scripts/demo.ts --reset",

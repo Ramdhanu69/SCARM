@@ -22,6 +22,10 @@ Options:
   --teams <n>          Number of teams (default: 50)
   --time-scale <n>     Game time acceleration factor (default: 60)
   --timeout <s>        Maximum run duration in seconds (default: 60)
+  --packs <dir>        Dev packs with answers.dev.json, team-01.. (default: data/packs)
+  --pace <f>           Spread each team's solving over this fraction of the game clock, e.g. 0.8 = finish at about
+                       80% of the 4 h (default: 0 = solve as fast as the bots can)
+  --json <file>        Also write the result as JSON (used by npm run loadtest)
 `;
 
 interface BotSession {
@@ -39,17 +43,29 @@ export async function runFullSimulation(opts: {
   teams?: number;
   timeScale?: number;
   timeoutSec?: number;
+  packsDir?: string;
+  pace?: number;
+  jsonFile?: string;
 }): Promise<boolean> {
   const numTeams = opts.teams ?? 50;
   const timeScale = opts.timeScale ?? 60;
   const timeoutSec = opts.timeoutSec ?? 60;
+  const pace = opts.pace ?? 0;
 
   process.env.TIME_SCALE = String(timeScale);
   process.env.ALLOW_DEV_PACK = '1';
   process.env.BCRYPT_ROUNDS = '4';
   process.env.JWT_SECRET = 'sim-full-fixed-jwt-secret-key-12345';
 
-  const packsDir = path.join(process.cwd(), 'data', 'packs');
+  // The server logs errors through console.error as JSON lines: count them, a room that threw is a room that hit an error.
+  let serverErrors = 0;
+  const logError = console.error.bind(console);
+  console.error = (...a: unknown[]): void => {
+    if (typeof a[0] === 'string' && a[0].includes('"level":"error"')) serverErrors++;
+    logError(...a);
+  };
+
+  const packsDir = opts.packsDir ?? path.join(process.cwd(), 'data', 'packs');
   if (!fs.existsSync(packsDir)) {
     fail(`packs directory missing at ${packsDir}: run npm run gen:dev first`);
   }
@@ -243,6 +259,7 @@ export async function runFullSimulation(opts: {
   await sleep(1500);
 
   // Background solver: submit answers concurrently across teams
+  let roomErrors = 0;
   let solvingActive = true;
   const runSolverLoop = async () => {
     while (solvingActive) {
@@ -256,6 +273,14 @@ export async function runFullSimulation(opts: {
 
         const dev = devAnswersByTeam.get(t.key);
         if (!dev) continue;
+
+        if (pace > 0) {
+          // Even spread: a team may be at most one puzzle ahead of solving everything by `pace` x the game clock.
+          const slots = view.zones.flatMap((z) => [...z.puzzles, z.meta]);
+          const done = slots.filter((s) => s.status === 'solved').length;
+          const room = app.mgr.byKey.get(t.key);
+          if (room && done >= Math.floor((room.gt() / (pace * app.mgr.settings.timerMinutes * 60000)) * slots.length) + 1) continue;
+        }
 
         const activeZone = view.zones.find((z) => z.status === 'open');
         if (!activeZone) continue;
@@ -274,8 +299,9 @@ export async function runFullSimulation(opts: {
           const answer = instId ? dev.answers[instId]?.[step.id] : undefined;
           if (answer !== undefined) {
             const t0 = performance.now();
-            leaderBot.socket.emit('puzzle:submit', { puzzleId: puzzle.id, stepId: step.id, answer }, () => {
+            leaderBot.socket.emit('puzzle:submit', { puzzleId: puzzle.id, stepId: step.id, answer }, (ack: { error?: string }) => {
               submitLatencies.push(performance.now() - t0);
+              if (ack?.error === 'internal') roomErrors++;
             });
             submitted = true;
             break;
@@ -293,8 +319,9 @@ export async function runFullSimulation(opts: {
               const answer = instId ? dev.answers[instId]?.[step.id] : undefined;
               if (answer !== undefined) {
                 const t0 = performance.now();
-                leaderBot.socket.emit('puzzle:submit', { puzzleId: meta.id, stepId: step.id, answer }, () => {
+                leaderBot.socket.emit('puzzle:submit', { puzzleId: meta.id, stepId: step.id, answer }, (ack: { error?: string }) => {
                   submitLatencies.push(performance.now() - t0);
+                  if (ack?.error === 'internal') roomErrors++;
                 });
               }
             }
@@ -347,7 +374,8 @@ export async function runFullSimulation(opts: {
   console.log(`[sim:full] server restored and restarted on ${base}`);
 
   // Reconnect all 200 bot sockets to restored server
-  await Promise.all(bots.map(connectBot));
+  // In groups, like the first connect: 400 sockets at once against a server that shares this process got ECONNREFUSED.
+  for (let i = 0; i < bots.length; i += 20) await Promise.all(bots.slice(i, i + 20).map(connectBot));
   const restoredConnected = bots.filter((b) => b.socket?.connected).length;
   if (restoredConnected < numTeams * 4) {
     fail(`[sim:full] failed to reconnect all bot sockets after restore: only ${restoredConnected}/${numTeams * 4} connected`);
@@ -374,6 +402,9 @@ export async function runFullSimulation(opts: {
 
   solvingActive = false;
   await solverPromise;
+  // Read before app.close(): the board reads each room's closed flag from the database.
+  const leaderboard = app.mgr.leaderboard();
+  const finalRows = leaderboard.rows;
 
   // Disconnect sockets and close app
   for (const b of bots) {
@@ -391,7 +422,6 @@ export async function runFullSimulation(opts: {
   const rssGrowthMb = Math.round(((rssEnd - rss0) / (1024 * 1024)) * 10) / 10;
   const p95Submit = Math.round(percentile(submitLatencies, 95) * 10) / 10;
   const tickSummary = app.mgr.tickSummary();
-  const leaderboard = app.mgr.leaderboard();
 
   // 7. Perform All Assertions
   const failures: string[] = [];
@@ -444,28 +474,65 @@ export async function runFullSimulation(opts: {
     failures.push(`Tick p95: ${tickSummary.p95Ms} ms > budget ${app.mgr.game.tickBudgetMs} ms`);
   }
 
+  // G. No stuck rooms: every team's game has ended by the deadline
+  const stuck = finalRows.filter((r) => r.phase !== 'ENDED');
+  if (stuck.length > 0) {
+    failures.push(`${stuck.length} room(s) stuck, not ENDED at the deadline: ${stuck.slice(0, 5).map((r) => `${r.teamName} (${r.phase}, ${r.solved}/${r.total})`).join(', ')}`);
+  }
+
+  // H. No room errors: no server-side error log line and no `internal` ack
+  if (serverErrors + roomErrors > 0) {
+    failures.push(`Room errors: ${serverErrors} server error log line(s), ${roomErrors} internal ack(s)`);
+  }
+
+  const wins = finalRows.filter((r) => r.ending === 'WIN').length;
+  const meltdowns = finalRows.filter((r) => r.ending?.startsWith('MELTDOWN')).length;
+  const solvedAll = finalRows.map((r) => r.solved).sort((a, b) => a - b);
+  const total = finalRows[0]?.total ?? 0;
+
+  console.log('\n[sim:full] === PER-TEAM COMPLETION ===');
+  console.log(
+    table([
+      ['Team', 'Phase', 'Ending', 'Solved', 'Instability', 'Time left (min)'],
+      ...[...finalRows]
+        .sort((a, b) => a.teamName.localeCompare(b.teamName))
+        .map((r) => [r.teamName, r.phase, r.ending ?? '-', `${r.solved}/${r.total}`, String(Math.round(r.instability * 10) / 10), String(Math.round(r.timeRemainingMs / 600) / 100)]),
+    ]),
+  );
+
   console.log('\n[sim:full] === SIMULATION RESULTS ===');
   console.log(
     table([
       ['Metric', 'Value', 'Contract'],
-      ['Teams Simulated', String(numTeams), '50'],
-      ['Bot Sockets', String(bots.length), '200'],
+      ['Teams Simulated', String(numTeams), String(numTeams)],
+      ['Bot Sockets', String(bots.length), String(numTeams * 4)],
+      ['Teams Won / Meltdown / Stuck', `${wins} / ${meltdowns} / ${stuck.length}`, `stuck = 0`],
+      ['Solved (min / median / max)', `${solvedAll[0]} / ${solvedAll[Math.floor(solvedAll.length / 2)]} / ${solvedAll[solvedAll.length - 1]} of ${total}`, '-'],
+      ['Room Errors', `${serverErrors + roomErrors}`, '0'],
       ['Payloads Checked', String(checker.checked), '> 500'],
       ['Leak Violations', String(checker.violations.length), '0'],
-      ['Leaderboard Rows', String(leaderboard.rows.length), '50'],
-      ['Submit Latency p95', `${p95Submit} ms`, '< 100 ms'],
+      ['Leaderboard Rows', String(leaderboard.rows.length), String(numTeams)],
+      ['Submit Latency p95', `${p95Submit} ms (${submitLatencies.length} submits)`, '< 100 ms'],
       ['RSS Growth', `${rssGrowthMb} MB`, '< 400 MB'],
       ['Tick p95', `${tickSummary.p95Ms} ms`, `< ${app.mgr.game.tickBudgetMs} ms`],
       ['Tick Max', `${tickSummary.maxMs} ms`, '-'],
     ]),
   );
 
+  if (opts.jsonFile) {
+    const key =
+      `${numTeams} teams x 4 bots at ${timeScale}x${pace > 0 ? ` (solving paced to ${pace * 100}% of the clock)` : ''} | ended ${finalRows.length - stuck.length}/${numTeams}: ${wins} won, ${meltdowns} meltdown, ${stuck.length} stuck | ` +
+      `solved min/median/max ${solvedAll[0]}/${solvedAll[Math.floor(solvedAll.length / 2)]}/${solvedAll[solvedAll.length - 1]} of ${total} | submit p95 ${p95Submit} ms over ${submitLatencies.length} submits | ` +
+      `room errors ${serverErrors + roomErrors} | leaks ${checker.violations.length} | tick p95/max ${tickSummary.p95Ms}/${tickSummary.maxMs} ms | RSS +${rssGrowthMb} MB`;
+    fs.writeFileSync(opts.jsonFile, JSON.stringify({ ok: failures.length === 0, key, failures }));
+  }
+
   if (failures.length > 0) {
     for (const f of failures) console.error(`FAIL: ${f}`);
     return false;
   }
 
-  console.log('\n[sim:full] ALL CONTRACTS PASSED (0 leaks, fairness, ranking, latency, flat RSS, tick budget)');
+  console.log('\n[sim:full] ALL CONTRACTS PASSED (0 leaks, fairness, ranking, latency, flat RSS, tick budget, no stuck rooms, no room errors)');
   return true;
 }
 
@@ -476,6 +543,9 @@ async function main(): Promise<void> {
     teams: typeof args.flags.teams === 'string' ? num(args.flags.teams, 50) : 50,
     timeScale: typeof (args.flags['time-scale'] ?? args.flags.timeScale) === 'string' ? num(args.flags['time-scale'] ?? args.flags.timeScale, 60) : 60,
     timeoutSec: typeof args.flags.timeout === 'string' ? num(args.flags.timeout, 60) : 60,
+    packsDir: typeof args.flags.packs === 'string' ? args.flags.packs : undefined,
+    pace: typeof args.flags.pace === 'string' ? num(args.flags.pace, 0) : 0,
+    jsonFile: typeof args.flags.json === 'string' ? args.flags.json : undefined,
   });
   if (!ok) fail('[sim:full] FAILED');
   process.exit(0);
