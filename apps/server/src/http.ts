@@ -175,6 +175,15 @@ export function buildHttp(
       ),
     );
   });
+  route('POST', '/api/admin/teams/:teamKey/closed', ({ req, res, body }) => {
+    mgr.logAdminAudit('closed', req.params.teamKey, body, req.ip, 'rest');
+    return ack(res, mgr.teamOp(req.params.teamKey, (r) => r.setClosed(body.closed)));
+  });
+  route('POST', '/api/admin/teams/:teamKey/hints', ({ req, res, body }) => {
+    mgr.logAdminAudit('hints', req.params.teamKey, body, req.ip, 'rest');
+    const r = mgr.addHints(req.params.teamKey, body.add);
+    return r.ok ? r : ack(res, r);
+  });
   route('POST', '/api/admin/director', ({ req, body }) => {
     mgr.patchSettings({
       ...(body.enabled !== undefined ? { directorEnabled: body.enabled } : {}),

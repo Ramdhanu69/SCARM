@@ -3,6 +3,7 @@ import path from 'node:path';
 import { monitorEventLoopDelay, type IntervalHistogram } from 'node:perf_hooks';
 import {
   DEFAULT_SETTINGS,
+  LeaderboardSchema,
   rankTeams,
   SettingsSchema,
   type Ack,
@@ -79,6 +80,11 @@ export class RoomManager {
       log.error('dialogue file is invalid; MURPHY will use the fallback line', { error: String(e) });
     }
     this.syncTeams();
+    // A board frozen by an older build lacks fields the wall display now needs: take it again from the rooms.
+    if (this.frozenBoard && !LeaderboardSchema.safeParse(this.frozenBoard).success) {
+      this.frozenBoard = this.settings.leaderboardFrozen ? this.liveBoard() : null;
+      this.setMeta('frozenBoard', this.frozenBoard);
+    }
   }
 
   /** Create rooms for new teams (restoring snapshots) and (re)load packs. */
@@ -90,6 +96,7 @@ export class RoomManager {
         this.packs.set(row.team_key, null);
         log.error('pack rejected', { team: row.team_key, error: String(e) });
       }
+      this.db.run('INSERT OR IGNORE INTO team_state (team_id) VALUES (?)', row.id);
       const existing = this.rooms.get(row.id);
       if (existing) {
         existing.team.name = row.name;
@@ -108,6 +115,15 @@ export class RoomManager {
         record: (kind: string, payload: Record<string, unknown>) => void this.events.push([Math.round(this.clock.now()), team.id, kind, JSON.stringify(payload)]),
         screen: (type: string) => this.onScreen(team.name, type),
         kick: (key: string, reason: string) => this.transport.kick(team.id, key, reason),
+        hints: {
+          state: () => this.hintState(team.id),
+          take: () => this.takeHint(team.id),
+          reset: () => this.db.run('UPDATE team_state SET hints_used = 0 WHERE team_id = ?', team.id),
+        },
+        closed: {
+          is: () => this.db.get<{ closed_at: number | null }>('SELECT closed_at FROM team_state WHERE team_id = ?', team.id)?.closed_at != null,
+          set: (closed: boolean) => this.db.run('UPDATE team_state SET closed_at = ? WHERE team_id = ?', closed ? Math.round(this.clock.now()) : null, team.id),
+        },
       };
       const snap = this.db.get<{ ts: number; state_json: string }>('SELECT ts, state_json FROM snapshots WHERE team_id = ?', row.id);
       let room: Room | null = null;
@@ -123,6 +139,36 @@ export class RoomManager {
       this.rooms.set(team.id, room);
       this.byKey.set(team.key, room);
     }
+  }
+
+  // ---------------------------------------------------------------- hint budget
+
+  /** Hints a team has used and may use in total (HINTS_PER_TEAM plus what the admin added). Read from the database. */
+  hintState(teamId: number): { used: number; limit: number } {
+    const row = this.db.get<{ hints_used: number; hints_bonus: number }>('SELECT hints_used, hints_bonus FROM team_state WHERE team_id = ?', teamId);
+    return { used: row?.hints_used ?? 0, limit: this.cfg.hintsPerTeam + (row?.hints_bonus ?? 0) };
+  }
+
+  /**
+   * Spend one of a team's hints. A single conditional UPDATE: it either takes a hint that is still
+   * there or changes nothing, so two requests at the same moment can never both get the last one.
+   */
+  takeHint(teamId: number): boolean {
+    const row = this.db.get<{ hints_used: number }>(
+      'UPDATE team_state SET hints_used = hints_used + 1 WHERE team_id = ? AND hints_used < ? + hints_bonus RETURNING hints_used',
+      teamId, this.cfg.hintsPerTeam,
+    );
+    return row !== undefined;
+  }
+
+  /** Admin: give a team `add` more hints on top of its budget. */
+  addHints(teamKey: string, add: number): { ok: true; hintsUsed: number; hintsLimit: number } | { ok: false; error: string } {
+    const room = this.byKey.get(teamKey);
+    if (!room) return { ok: false, error: 'unknown_team' };
+    this.db.run('UPDATE team_state SET hints_bonus = hints_bonus + ? WHERE team_id = ?', add, room.team.id);
+    room.hintsGranted(add);
+    const h = this.hintState(room.team.id);
+    return { ok: true, hintsUsed: h.used, hintsLimit: h.limit };
   }
 
   missingPacks(): string[] {
@@ -346,16 +392,21 @@ export class RoomManager {
 
   private liveBoard(): Leaderboard {
     const now = this.clock.now();
+    const totals = new Map<string, number>();
     const ranked = rankTeams(
       [...this.rooms.values()].map((room) => {
         const s = room.summary(now);
+        totals.set(room.team.key, s.total);
         return { teamKey: room.team.key, teamName: room.team.name, ending: s.ending, timeRemainingMs: s.timeRemainingMs, solved: s.solved, instability: s.instability, lastSolveMs: s.lastSolveMs };
       }),
     );
     return {
       frozen: this.settings.leaderboardFrozen,
       updatedAt: Math.round(now),
-      rows: ranked.map((r) => ({ rank: r.rank, teamName: r.teamName, ending: r.ending, solved: r.solved, instability: r.instability, timeRemainingMs: r.timeRemainingMs })),
+      rows: ranked.map((r) => ({
+        rank: r.rank, teamName: r.teamName, phase: this.byKey.get(r.teamKey)!.s.phase, ending: r.ending, solved: r.solved,
+        total: totals.get(r.teamKey) ?? 0, lastSolveMs: r.lastSolveMs, instability: r.instability, timeRemainingMs: r.timeRemainingMs,
+      })),
     };
   }
 
@@ -372,9 +423,11 @@ export class RoomManager {
       lastBackupAt: this.lastBackupAt,
       teams: [...this.rooms.values()].map((room) => {
         const s = room.summary(now);
+        const hints = this.hintState(room.team.id);
         return {
           teamKey: room.team.key, teamName: room.team.name, hasPack: !!this.packs.get(room.team.key), phase: s.phase, ending: s.ending,
-          paused: s.paused, instability: s.instability, timeRemainingMs: s.timeRemainingMs, zoneIndex: s.zoneIndex, solved: s.solved, members: s.members,
+          paused: s.paused, instability: s.instability, timeRemainingMs: s.timeRemainingMs, zoneIndex: s.zoneIndex, solved: s.solved,
+          hintsUsed: hints.used, hintsLimit: hints.limit, closed: s.closed, members: s.members,
         };
       }),
     };

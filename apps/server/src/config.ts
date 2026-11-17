@@ -3,6 +3,8 @@ import path from 'node:path';
 
 export const DEV_JWT_SECRET = 'dev-jwt-secret-change-me';
 export const DEV_ADMIN_TOKEN = 'dev-admin-token';
+/** Hints a team gets for a whole game, over all its puzzles and players. Override with the HINTS_PER_TEAM env value. */
+export const HINTS_PER_TEAM = 10;
 
 export interface Config {
   env: string;
@@ -23,6 +25,7 @@ export interface Config {
   bcryptRounds: number;
   minTeamSize: number;
   maxTeamSize: number;
+  hintsPerTeam: number;
   loginRateIpPerMin: number;
   loginRateEmailPerMin: number;
   adminRatePerMin: number;
@@ -80,6 +83,7 @@ export function loadConfig(over: Partial<Config> = {}, env: NodeJS.ProcessEnv = 
     bcryptRounds: num(env.BCRYPT_ROUNDS, 10),
     minTeamSize: num(env.MIN_TEAM_SIZE, 2),
     maxTeamSize: num(env.MAX_TEAM_SIZE, 4),
+    hintsPerTeam: Math.max(0, Math.floor(num(env.HINTS_PER_TEAM, HINTS_PER_TEAM))),
     loginRateIpPerMin: num(env.LOGIN_RATE_IP_PER_MIN, 600),
     loginRateEmailPerMin: num(env.LOGIN_RATE_EMAIL_PER_MIN, 20),
     adminRatePerMin: num(env.ADMIN_RATE_PER_MIN, 300),

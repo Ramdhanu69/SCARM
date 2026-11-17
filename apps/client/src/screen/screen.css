@@ -3,7 +3,7 @@
   position: absolute;
   inset: 0;
   display: grid;
-  grid-template-rows: 18vh 1fr 6vh;
+  grid-template-rows: 11vh minmax(0, 1fr) 5vh;
   gap: 1.2vh;
   padding: 1.6vh 1.4vw;
   background: radial-gradient(120% 90% at 50% 0%, var(--ink2) 0%, var(--ink0) 60%, var(--void) 100%);
@@ -13,17 +13,25 @@
 
 .wall-head {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 1fr 1fr;
   align-items: center;
   gap: 2vw;
   border-bottom: 0.3vh solid var(--azure);
   padding-bottom: 1vh;
 }
 
+.wall-brand {
+  display: flex;
+  align-items: baseline;
+  gap: 1.6vw;
+  min-width: 0;
+}
+
 .wall-brand h1 {
   font-family: var(--pixel);
-  font-size: 8vh;
-  line-height: 8vh;
+  /* The pixel face draws 9 rows on an 8 row em, so the line box must exceed the font size to hold the ink. */
+  font-size: 6.4vh;
+  line-height: 7.6vh;
   letter-spacing: 0.6vw;
   color: var(--white);
   text-shadow: 0 0 2.4vh rgba(79, 195, 255, 0.55);
@@ -34,69 +42,29 @@
   color: var(--ice);
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  white-space: nowrap;
+  line-height: 1.25;
 }
 
-.wall-time {
-  text-align: center;
-}
-
-.wall-clock-label {
-  font-family: var(--pixel);
-  font-size: 2.4vh;
-  line-height: 2.6vh;
-  margin-bottom: 0.6vh;
-  color: var(--ice);
-  text-transform: uppercase;
-  letter-spacing: 0.2em;
-}
-
-.wall-clock {
-  font-family: var(--pixel);
-  /* The pixel face draws 9 rows on an 8 row em, so the line box must exceed the font size to hold the ink. */
-  font-size: 9vh;
-  line-height: 10.6vh;
-  color: var(--white);
-  font-variant-numeric: tabular-nums;
-  text-shadow: 0 0 3vh rgba(244, 250, 255, 0.35);
-}
-
-.wall-clock[data-low='true'] {
-  color: var(--red);
-  text-shadow: 0 0 3vh rgba(255, 77, 94, 0.6);
-}
-
-/* Address and connection state on the left, the QR code beside them over the full height of the header. */
+/* The join address above the connection state, both right-aligned. */
 .wall-meta {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-rows: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
   justify-items: end;
-  column-gap: 1.2vw;
-  row-gap: 0.8vh;
+  row-gap: 0.4vh;
   min-width: 0;
   container-type: inline-size;
 }
 
-/* The QR code and the text are placed straight into the header grid. */
 .wall-join {
   display: contents;
 }
 
-.wall-join .qr {
-  grid-column: 2;
-  grid-row: 1 / span 2;
-  align-self: center;
-  width: 15.6vh;
-  height: 15.6vh;
-}
-
+/* Label and address share one line. */
 .wall-join .join-text {
-  grid-column: 1;
-  grid-row: 1;
-  align-self: end;
-  justify-items: end;
-  gap: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 1vw;
 }
 
 .wall-join .join-label {
@@ -105,18 +73,15 @@
   line-height: 1.4;
   color: var(--ice);
   letter-spacing: 0.1em;
+  white-space: nowrap;
 }
 
-/* Sized from the room left of the QR code so an address of up to 21 characters stays on one line. */
+/* Sized from the width left beside the label and the length of the address, so it never wraps. */
 .wall-join .join-url {
-  font-size: min(4vh, calc((100cqw - 15.6vh - 1.2vw) / 13));
-  text-align: right;
+  font-size: min(4.6vh, calc((100cqw - 16vh) / (var(--chars, 21) * 0.62)));
 }
 
 .wall-conn {
-  grid-column: 1;
-  grid-row: 2;
-  align-self: start;
   font-size: 1.8vh;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -136,33 +101,36 @@
   color: var(--cyan);
 }
 
+/* The leaderboard takes the centre; the team tiles are split over the two sides. */
 .wall-main {
   display: grid;
-  grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr);
-  gap: 1.4vw;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2.7fr) minmax(0, 1fr);
+  gap: 1.2vw;
   min-height: 0;
 }
 
-/* ---- team grid */
-.wall-grid {
+/* ---- team tiles */
+.wall-tiles {
   display: grid;
-  grid-template-columns: repeat(var(--cols, 10), minmax(0, 1fr));
-  grid-template-rows: repeat(var(--rows, 5), minmax(0, 1fr));
-  gap: 0.9vh;
+  grid-template-columns: repeat(var(--cols, 1), minmax(0, 1fr));
+  grid-template-rows: repeat(var(--rows, 6), minmax(0, 1fr));
+  gap: 0.5vh;
+  min-width: 0;
   min-height: 0;
   container-type: size;
 }
 
 .tile {
-  --fs: min(calc(100cqw / var(--cols, 10) / 9), calc(100cqh / var(--rows, 5) / 5.2));
+  --fs: min(calc(100cqw / var(--cols, 1) / 10.5), calc(100cqh / var(--rows, 6) / 5));
   display: grid;
-  grid-template-rows: auto auto 1fr auto;
+  grid-template-rows: auto auto auto;
+  align-content: center;
   gap: calc(var(--fs) * 0.18);
-  padding: calc(var(--fs) * 0.4);
+  padding: calc(var(--fs) * 0.3) calc(var(--fs) * 0.45);
   min-width: 0;
   min-height: 0;
   background: var(--ink1);
-  border: 0.25vh solid var(--steel);
+  border: 0.2vh solid var(--steel);
   overflow: hidden;
 }
 
@@ -176,27 +144,54 @@
   text-overflow: ellipsis;
 }
 
+.tile-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: calc(var(--fs) * 0.4);
+  min-width: 0;
+  line-height: 1.1;
+}
+
 .tile-status {
   font-family: var(--pixel);
   font-size: calc(var(--fs) * 0.85);
-  line-height: 1.1;
   text-transform: uppercase;
   color: var(--ice);
 }
 
-.tile-gauge {
-  position: relative;
-  align-self: center;
-  height: calc(var(--fs) * 1.25);
-  background: var(--ink0);
-  border: 0.15vh solid var(--blue);
+/* The team's own time left, or "Waiting" before it starts. */
+.tile-time {
+  font-size: calc(var(--fs) * 0.8);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--white);
 }
 
+.tile[data-status='lobby'] .tile-time,
+.tile[data-status='countdown'] .tile-time {
+  font-weight: 400;
+  color: var(--ice);
+}
+
+/* Instability. */
+.tile-gauge {
+  position: relative;
+  height: calc(var(--fs) * 1.1);
+  background: var(--ink0);
+  border: 0.15vh solid var(--blue);
+  overflow: hidden;
+}
+
+/* A full-width strip scaled from the left edge, so the gauge moves without any layout. */
 .tile-fill {
+  width: 100%;
   height: 100%;
-  width: 0;
   background: var(--cyan);
-  transition: width 900ms linear, background 300ms;
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 900ms linear, background 300ms;
 }
 
 .tile-num {
@@ -204,18 +199,11 @@
   inset: 0;
   display: grid;
   place-items: center;
-  font-size: calc(var(--fs) * 0.8);
+  font-size: calc(var(--fs) * 0.74);
+  line-height: 1;
   font-weight: 700;
   color: var(--white);
   text-shadow: 0 0 0.4vh var(--void), 0 0 0.4vh var(--void);
-}
-
-.tile-info {
-  font-size: calc(var(--fs) * 0.62);
-  color: var(--ice);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .tile[data-status='lobby'],
@@ -273,38 +261,50 @@
 
 .wall-empty {
   grid-column: 1 / -1;
+  grid-row: 1 / -1;
   align-self: center;
   text-align: center;
   font-family: var(--pixel);
-  font-size: 4vh;
+  font-size: 3vh;
+  line-height: 3.6vh;
   color: var(--ice);
   text-transform: uppercase;
 }
 
 /* ---- leaderboard */
-.wall-side {
+.lb {
   display: grid;
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
   gap: 1vh;
+  min-width: 0;
   min-height: 0;
-  padding: 1.2vh 1vw;
+  padding: 1.2vh 1.2vw 1.4vh;
   background: var(--ink1);
   border: 0.25vh solid var(--azure);
+  box-shadow: 0 0 3vh rgba(59, 123, 214, 0.25);
 }
 
-.wall-side-head {
+.lb-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1vw;
+  align-items: center;
+  gap: 1.2vw;
 }
 
-.wall-side-head h2 {
+.lb-head h2 {
+  margin-right: auto;
   font-family: var(--pixel);
-  font-size: 3.6vh;
-  line-height: 3.8vh;
+  font-size: 4vh;
+  line-height: 4.8vh;
   text-transform: uppercase;
   color: var(--white);
+}
+
+.lb-page {
+  font-size: 1.8vh;
+  color: var(--ice);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
 .wall-frozen {
@@ -314,117 +314,216 @@
   color: var(--amber);
   text-transform: uppercase;
   letter-spacing: 0.08em;
+  white-space: nowrap;
 }
 
-.wall-frozen[hidden] {
+.wall-frozen[hidden],
+.lb-empty[hidden] {
   display: none;
 }
 
-.wall-spot {
-  display: grid;
-  gap: 0.9vh;
+/*
+ * Every row is the same absolutely placed box. Where it is drawn comes only from a transform built
+ * from the custom properties leaderboard.ts sets (--slot for the ten large places; --col and --row
+ * for the smaller list under them), so a change of rank is a change of transform and nothing is
+ * laid out again. A row in the smaller list is the same box at half size, two to a line.
+ */
+.lb-rows {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  container-type: size;
 }
 
-.spot {
+.lb-row {
+  /* Height of one large place: all ten share the box, or fewer rows grow up to a limit. */
+  --pitch: min(11.5cqh, calc(100cqh / var(--top-n, 10)));
+  --h: calc(var(--pitch) * 0.88);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: var(--h);
   display: grid;
-  grid-template-columns: auto 1fr;
+  grid-template-columns: calc(var(--h) * 1.5) calc(var(--h) * 0.36) minmax(0, 1fr) 34% calc(var(--h) * 2.3);
   align-items: center;
-  gap: 1vw;
-  padding: 1vh 1vw;
+  column-gap: calc(var(--h) * 0.28);
+  padding: 0 calc(var(--h) * 0.32) 0 0;
   background: var(--navy);
-  border: 0.25vh solid var(--azure);
+  border: 0.2vh solid var(--steel);
+  transform-origin: 0 0;
+  transform: translate3d(0, calc(var(--slot, 0) * var(--pitch)), 0) scale(1);
+  transition: transform 750ms ease-in-out, opacity 300ms ease-in-out;
+  will-change: transform;
+  animation: lb-in 400ms ease-out;
 }
 
-.spot[data-rank='1'] {
-  border-color: var(--white);
-  box-shadow: 0 0 2vh rgba(244, 250, 255, 0.3);
+/* With more than ten teams the large places leave the lower fifth to the paged list. */
+.lb-rows[data-rest='true'] .lb-row {
+  --pitch: 7.75cqh;
 }
 
-.spot-rank {
-  font-family: var(--pixel);
-  font-size: 7vh;
-  line-height: 6.6vh;
-  min-width: 2.6vw;
-  text-align: center;
-  color: var(--cyan);
+.lb-row[data-tier='rest'] {
+  transform: translate3d(calc(var(--col, 0) * 51cqw), calc(78.6cqh + var(--row, 0) * var(--pitch) * 0.5), 0) scale(0.49);
 }
 
-.spot[data-rank='1'] .spot-rank {
-  color: var(--white);
-}
-
-.spot-body {
-  min-width: 0;
-}
-
-.spot-name {
-  font-size: 3.6vh;
-  line-height: 1.15;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.spot-stats {
-  font-size: 2.1vh;
-  color: var(--ice);
-  white-space: nowrap;
-}
-
-.spot[data-ending='MELTDOWN'] .spot-stats,
-.spot[data-ending='TIMEOUT'] .spot-stats {
-  color: var(--red);
-}
-
-.wall-list {
-  display: grid;
-  grid-auto-rows: minmax(0, 1fr);
-  min-height: 0;
-  overflow: hidden;
-}
-
-.row-lb {
-  display: grid;
-  grid-template-columns: 2.4vw 1fr auto minmax(5.5vw, auto);
-  align-items: center;
-  gap: 0.8vw;
-  font-size: 2.4vh;
-  border-top: 0.15vh solid var(--steel);
-  min-height: 0;
+/* A place on another page of the smaller list. */
+.lb-row[data-off='true'] {
+  opacity: 0;
 }
 
 .lb-rank {
   font-family: var(--pixel);
-  color: var(--cyan);
+  font-size: calc(var(--h) * 0.56);
+  line-height: 1.25;
   text-align: right;
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Up or down marker beside the rank, shown for a few seconds after an overtake. */
+.lb-move {
+  width: calc(var(--h) * 0.36);
+  height: calc(var(--h) * 0.3);
+  opacity: 0;
+  transition: opacity 300ms ease-in-out;
+}
+
+.lb-row[data-move='up'] .lb-move {
+  opacity: 1;
+  background: var(--white);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
+.lb-row[data-move='down'] .lb-move {
+  opacity: 0.5;
+  background: var(--azure);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
 }
 
 .lb-name {
+  font-size: calc(var(--h) * 0.46);
+  line-height: 1.2;
+  font-weight: 700;
+  color: var(--white);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.lb-solved::after {
-  content: ' solved';
-  color: var(--ice);
-  font-size: 0.75em;
+.lb-bar {
+  height: calc(var(--h) * 0.36);
+  background: var(--ink0);
+  border: 0.15vh solid var(--blue);
+  overflow: hidden;
 }
 
-.lb-state {
-  white-space: nowrap;
+/* A full-width strip scaled from the left edge: the bar grows without any layout. */
+.lb-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(90deg, var(--azure), var(--cyan));
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 800ms ease-in-out;
+}
+
+.lb-pct {
+  font-size: calc(var(--h) * 0.52);
+  line-height: 1.2;
+  font-weight: 700;
   text-align: right;
-  color: var(--ice);
+  color: var(--white);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.row-lb[data-ending='WIN'] .lb-state {
+.lb-row[data-rank='1'] {
+  border-color: var(--white);
+  background: linear-gradient(90deg, #1d3a73, var(--navy));
+}
+
+.lb-row[data-rank='1'] .lb-rank {
   color: var(--white);
 }
 
-.row-lb[data-ending='MELTDOWN'] .lb-state,
-.row-lb[data-ending='TIMEOUT'] .lb-state {
-  color: var(--red);
+.lb-row[data-rank='2'],
+.lb-row[data-rank='3'] {
+  border-color: var(--azure);
+}
+
+.lb-row[data-ending='WIN'] .lb-fill {
+  background: var(--white);
+}
+
+.lb-row[data-ending='WIN'] .lb-bar {
+  border-color: var(--white);
+  box-shadow: 0 0 1.2vh rgba(244, 250, 255, 0.45);
+}
+
+.lb-row[data-ending^='MELTDOWN'] .lb-name,
+.lb-row[data-ending='ADMIN_ABORT'] .lb-name {
+  color: var(--ice);
+}
+
+.lb-row[data-ending^='MELTDOWN'] .lb-fill {
+  background: var(--red-dark);
+}
+
+.lb-row[data-ending='ADMIN_ABORT'] .lb-fill {
+  background: var(--steel);
+}
+
+/* The glow of an overtake: a frame over the row that fades out. Only its opacity animates. */
+.lb-row::after {
+  content: '';
+  position: absolute;
+  inset: -0.2vh;
+  border: 0.4vh solid var(--white);
+  box-shadow: 0 0 2.4vh rgba(244, 250, 255, 0.8), inset 0 0 2.4vh rgba(79, 195, 255, 0.5);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Two names for one animation: leaderboard.ts flips between them to restart the glow. */
+.lb-row[data-glow='a']::after {
+  animation: lb-glow-a 1600ms ease-out;
+}
+
+.lb-row[data-glow='b']::after {
+  animation: lb-glow-b 1600ms ease-out;
+}
+
+@keyframes lb-glow-a {
+  15% {
+    opacity: 1;
+  }
+}
+
+@keyframes lb-glow-b {
+  15% {
+    opacity: 1;
+  }
+}
+
+@keyframes lb-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.lb-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--pixel);
+  font-size: 4vh;
+  line-height: 4.8vh;
+  color: var(--ice);
+  text-transform: uppercase;
+  text-align: center;
 }
 
 /* ---- footer ticker */
@@ -538,21 +637,37 @@
   color: var(--amber);
 }
 
+/* Reduced motion: rows jump straight to their new places, numbers and bars change at once. */
 @media (prefers-reduced-motion: reduce) {
   .tile[data-status='critical'],
-  .wall-banner.is-in {
+  .wall-banner.is-in,
+  .lb-row,
+  .lb-row[data-glow]::after {
     animation: none;
   }
 
-  .tile-fill {
+  .tile-fill,
+  .lb-row,
+  .lb-fill,
+  .lb-move {
     transition: none;
   }
 }
 
-/* Narrow or portrait displays: stack the board under the grid. */
+/* Narrow or portrait displays: the board on top, the two tile panels side by side under it. */
 @media (max-aspect-ratio: 1/1) {
   .wall-main {
-    grid-template-columns: 1fr;
-    grid-template-rows: 1.2fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 2.2fr) minmax(0, 1fr);
+    gap: 1.2vh 1.2vw;
+  }
+
+  .lb {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .wall-tiles {
+    grid-row: 2;
   }
 }

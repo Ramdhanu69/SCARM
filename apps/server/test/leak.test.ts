@@ -20,6 +20,17 @@ describe('information silos (leak test)', () => {
     const checker = new LeakChecker();
     h.fixtures.forEach((fx, i) => checker.addTeam(h.room(i).team.id, h.mgr.packs.get(`team-${i + 1}`)!, devAnswers(`team-${i + 1}`, fx)));
 
+    // The teams' Director seeds are random, so a console lock can land on any action. An action the lock
+    // refuses is repeated once the lock is gone, which keeps the run deterministic with the Director on.
+    const insist = (key: string, event: 'puzzle:submit' | 'scram:insertKey', data: unknown, i: number): void => {
+      do h.run(2250);
+      while (h.act(key, event, data, i).error === 'console_locked');
+    };
+    const solveZone = (key: string, n: number, i: number): void => {
+      const z = ZONE_ORDER[n].toLowerCase();
+      for (const puzzleId of [`${z}p1`, `${z}p2`, `${z}m`]) for (const answer of h.fixtures[i].answers[puzzleId]) insist(key, 'puzzle:submit', { puzzleId, answer }, i);
+    };
+
     // Team 1: four players, mistakes, hints, abilities, a full win.
     const a = await h.startGame([...ROLES], 0);
     // Team 2: two players living on Aux Consoles.
@@ -36,22 +47,22 @@ describe('information silos (leak test)', () => {
       h.act(a.SAFETY_OFFICER, 'ability:use', { ability: 'forecast' }, 0);
       h.act(a.ENGINEER, 'ability:use', { ability: 'field_repair' }, 0);
       h.act(a.HACKER, 'ability:use', { ability: 'override' }, 0);
-      h.solveZone(a.ENGINEER, n, 0);
+      solveZone(a.ENGINEER, n, 0);
 
       const auxRole: Role = n % 2 ? 'OPERATOR' : 'SAFETY_OFFICER';
       h.act(b.ENGINEER, 'aux:open', { role: auxRole }, 1);
       h.act(b.ENGINEER, 'ability:use', { ability: auxRole === 'OPERATOR' ? 'hold_the_line' : 'forecast' }, 1);
-      h.solveZone(b.HACKER, n, 1);
+      solveZone(b.HACKER, n, 1);
       h.run(20000, 1000); // past the console switch cooldown
       h.act(b.ENGINEER, 'aux:open', { role: null }, 1);
       h.run(8 * 60000, 1000); // let the Director act between zones
 
       h.act(c.ENGINEER, 'puzzle:submit', { puzzleId: 'z3p1', answer: `bad ${n}` }, 2);
     }
-    for (const role of ROLES) {
-      h.run(2250);
-      h.act(a[role], 'scram:insertKey', { key: h.view(a[role], 0).inventory.find((i) => i.kind === 'key')!.text }, 0);
-    }
+    for (const role of ROLES) insist(a[role], 'scram:insertKey', { key: h.view(a[role], 0).inventory.find((i) => i.kind === 'key')!.text }, 0);
+    // The four turns share one short window: no new crisis may start inside it, and a running lock ends first.
+    h.mgr.patchSettings({ directorEnabled: false });
+    while (h.room(0).s.director!.active?.type === 'locked_console') h.run(1000);
     for (const role of ROLES) h.act(a[role], 'scram:turn', {}, 0);
     expect(h.room(0).s.ending).toBe('WIN');
     h.room(2).s.instability = 99.9;

@@ -51,8 +51,13 @@ describe('command-line scripts', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scram-scripts-'));
     const busy = net.createServer();
     await new Promise<void>((r) => busy.listen(0, '0.0.0.0', r));
-    const env = { DATA_DIR: dir, PORT: String((busy.address() as net.AddressInfo).port), BCRYPT_ROUNDS: '4' };
     const dbFile = path.join(dir, 'scram.db');
+    // Every path is pinned to the temp directory: the scripts load the repository's .env, and a DB_FILE there
+    // would otherwise point this test (which imports, backs up and restores) at the real database.
+    const env = {
+      DATA_DIR: dir, DB_FILE: dbFile, PACKS_DIR: path.join(dir, 'packs'), NODE_ENV: 'development',
+      PORT: String((busy.address() as net.AddressInfo).port), BCRYPT_ROUNDS: '4',
+    };
     try {
       const csv = path.join(dir, 'teams.csv');
       fs.writeFileSync(csv, 'team_name,leader_email,password\nRed Pandas,red@example.test,\nBlue Jays,blue@example.test,hunter2-blue\n');

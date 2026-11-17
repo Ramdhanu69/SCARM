@@ -24,6 +24,10 @@ function launchServer(dir: string, timeScale = 10): Promise<RunningServer> {
     const env: NodeJS.ProcessEnv = {
       ...process.env,
       DATA_DIR: dir,
+      // Pinned so the repository's .env cannot point the drill at the real database or swap the admin token.
+      DB_FILE: path.join(dir, 'scram.db'),
+      PACKS_DIR: path.join(dir, 'packs'),
+      ADMIN_TOKEN: DEV_ADMIN_TOKEN,
       PORT: '0',
       NODE_ENV: 'development',
       TIME_SCALE: String(timeScale),

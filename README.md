@@ -96,6 +96,7 @@ npm start
 | `TIME_SCALE` | `1` | Time multiplier (must be 1 in production) |
 | `ALLOW_DEV_PACK` | `0` | Allow dev packs (`_dev`) and debug endpoints |
 | `BCRYPT_ROUNDS` | `10` | Password hashing work factor (use 4 in tests) |
+| `HINTS_PER_TEAM` | `10` | Hints a team may take in a whole game, shared by all its puzzles and players |
 
 ---
 

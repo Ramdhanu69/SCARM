@@ -43,7 +43,7 @@ npm run lint                       # root lint covers the client
 Test files in `apps/client/test`: `sync` (state sync), `blocks` (block renderers), `answer` (answer
 formats), `guide` (briefings and checklists), `table` (sort, search, marks), `diagram` (table to
 graph, connections, arrow routing, the view), `calc` (calculator and base converter), `store`
-(per-console storage and teammate status), `qr` (join address and QR drawing).
+(per-console storage and teammate status), `join` (join address and the Copy link button).
 
 ## Player controls
 
@@ -66,8 +66,8 @@ game is playable with Tab and Enter apart from walking.
 
 1. **Login.** Email and username are remembered in `localStorage`; the password is not. The
    session token lives in memory only (never in browser storage), so a reload or closing the tab
-   logs out. Next to the form a QR code and the address in large type show where teammates join (see
-   [Join address and QR code](#join-address-and-qr-code)).
+   logs out. Next to the form the address teammates join at is shown in large type with a
+   `Copy link` button (see [Join address](#join-address)).
 2. **Assembly Hall.** Walk to a role door and press E to claim it. The wardrobe changes suit and
    hat. Stand on the ready pad; when everyone with a role is ready the countdown starts.
 3. **Facility.** Each role has a console in its own room. E opens it: puzzle list on the left; in
@@ -195,15 +195,16 @@ Operator console do not show on the Safety Officer console. Calculator history i
 | `block:<blockId>:sel`, `:view` | Picked diagram node, `table` when the table view is on |
 | `tool:<name>`              | Whether a tool section is open                    |
 
-### Join address and QR code
+### Join address
 
-The login screen and the wall display show the address players type and the same address as a QR
-code (`ui/qr.ts`). The address is the page's own origin, unless that is `localhost` or a loopback
-address, which is useless to a phone: then it is the first LAN URL from `/api/join-info`. The
-text leaves out `http://`; the QR code holds the full URL. The code is computed in the browser by
-`lean-qr` (error correction M or better) and drawn as one SVG path, black on a white square with
-a quiet zone, so nothing is fetched and the CSP stays strict. The library loads as its own lazy
-chunk.
+The login screen and the wall display show the address players open as plain text (`ui/join.ts`).
+There is no QR code: the link is posted in the participants' group. The address is the page's own
+origin, unless that is `localhost` or a loopback address, which is useless to another device: then
+it is the first LAN URL from `/api/join-info`. The text leaves out `http://` and can be selected.
+It always stays on one line: `ui/join.ts` sets the character count as `--chars` on the element and
+each screen's stylesheet sizes the font from that and the width available. On the login screen a
+`Copy link` button copies the full URL, scheme included; the wall display takes no input, so it
+has no button.
 
 ### MURPHY
 
@@ -219,13 +220,32 @@ through the same synth as every other sound, so the mute toggle silences them.
 
 ## Wall display (`/screen`)
 
-Read-only, no input, sized in viewport units for a projector. Shows a tile per team (status,
-instability bar, zone and solved count), the leaderboard with the top three enlarged, the event
-clock (the longest time any running team has left), the address players should join at with its
-QR code in the top right corner (see [Join address and QR code](#join-address-and-qr-code)), a
-ticker of recent events and a full-width banner for wins, meltdowns, zone
-clears, the first solve and near-meltdowns. It reconnects on its own and shows `RECONNECTING` while the server is
-away.
+Read-only, no input, sized in viewport units for a projector. The live leaderboard is centred;
+the team tiles sit on either side of it, half the teams on each side. It also shows the address
+players should join at in the top right corner (see [Join address](#join-address)), a ticker of
+recent events and a full-width banner for wins, meltdowns, zone clears, the first solve and
+near-meltdowns. It reconnects on its own and shows `RECONNECTING` while the server is away; what
+is on screen stays there and the first snapshot after a reconnect is applied to it.
+
+- **Tiles:** team name, status, that team's own time left and its instability bar. There is no
+  event-wide clock: every team starts on its own, so each tile counts down by itself. A team in
+  the lobby or the countdown shows `Waiting`; a paused or finished team keeps the time the server
+  gave it.
+- **Leaderboard:** only teams whose game has started (`PLAYING` or `ENDED`). Sorted by completion,
+  puzzles and metas solved out of the pack's total (`total` in the `leaderboard` event), highest
+  first. Ties go to the team whose latest solve came earlier (`lastSolveMs`), then the lower
+  instability, then the name. This is the order of the display only; the official ranking is
+  `rankTeams` on the server. Each row has the rank, the name, a progress bar and the percentage.
+  The first ten places are large rows; the rest share a smaller two-column list that turns a
+  page every 8 s. `Standings frozen` is shown while the operators have frozen the board.
+- **Updates:** the board arrives every second and updates inside a 300 ms window are drawn as one
+  reorder. No refresh is needed. Rows are never moved in the DOM: each one has a slot (`--slot`,
+  or `--col` and `--row` further down) that the stylesheet turns into a transform, so a rank
+  change is a 750 ms transform transition and an update that lands mid-glide retargets it. The
+  percentage counts to its new value and the bar scales with it. A team that overtakes gets an up
+  marker and a short glow, the team it passed a down marker, for 4 s; the first board after a
+  connect moves rows without markers. With `prefers-reduced-motion` nothing animates and the
+  numbers jump.
 
 ## Operator dashboard (`/admin`)
 
@@ -235,7 +255,15 @@ The admin token is kept in memory only, so a reload asks for it again. The team 
 - **Event:** open/close the lobby gate, pause/resume all, freeze the leaderboard, Director on/off
   and intensity, announcement to every room, backup now, report CSV, reload MURPHY lines.
 - **Per team:** force start, pause/resume, add or remove minutes, force end, reset, kick a player,
-  open the Black Box. Filter by text or phase, sort by key, instability, time left or solved.
+  open the Black Box. Filter by text or phase, sort by key, instability, time left or solved. The
+  `Hints` column shows the hints the team has used out of its budget.
+- **Room closure:** a team's room closes by itself when its game ends, so a finished team cannot
+  get ready or start again; its result stays on the wall leaderboard and in the Black Box. The
+  phase cell shows `CLOSED`, and the players see "Room closed" until an operator presses
+  `Reopen`. `Close` does the same by hand for a team in the lobby (it cancels a running
+  countdown). A reset does not reopen a room, and a running game is never interrupted, so the
+  button is not offered while a team is playing. The flag is saved in the database and survives a
+  server restart.
 - **Settings:** every field of the server settings object, generated from the live values and
   saved with one `PUT`. Only changed fields are sent.
 - **Import teams:** paste the same CSV as `npm run import-teams`, optionally resetting first.
@@ -286,7 +314,7 @@ src/
   screen/            wall display
   admin/             operator dashboard
   ui/dom.ts          safe DOM builders, font loading
-  ui/qr.ts           join address and QR code
+  ui/join.ts         join address as text, Copy link
 ```
 
 ### Principles
@@ -347,15 +375,13 @@ under other text needs a line height above the font size.
 
 ## Dependencies
 
-Runtime: `socket.io-client` and `lean-qr` (pinned to 2.7.4; computes the QR code, see
-`docs/PROGRESS.md` for why this one).
+Runtime: `socket.io-client` only.
 
 Build and test only: `vite` (bundler and dev server), `happy-dom` (DOM for the unit tests),
 `opentype.js` (used by `scripts/gen-font.mjs`; not in the bundle).
 
 Built size: about 171 kB for the game chunk, 124 kB for the shared chunk (socket client, schemas,
-font), 19 kB admin, 7 kB wall display, 8 kB for the QR chunk, before gzip (59, 35, 7, 3 and 4 kB
-gzipped).
+font), 19 kB admin and 10 kB wall display, before gzip (59, 35, 7 and 4 kB gzipped).
 
 ## Known limits
 
@@ -379,10 +405,6 @@ gzipped).
 - The `Convert` button on code blocks, the gate schedule diagram and the `grid` and `hexdump`
   renderers are covered by unit tests only; no puzzle open in the demo game used them when this
   was checked in a browser.
-- The QR code was decoded from screenshots by a software decoder, not scanned with a phone. Its
-  side is 15.6% of the wall display's height; scan distance in a real hall was not measured. The
-  typed address on the wall is sized to fit beside the code (about 2.7% of the screen height at
-  16:10), which is smaller than the timer.
 - The puzzle type is derived from the title (see [The role console](#the-role-console)). If a
   title changes on the server, add it to `TITLE_START` in `guide.ts` or the briefing falls back to
   general advice.

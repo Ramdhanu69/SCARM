@@ -482,12 +482,16 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   function renderHints(v: PlayerView, p: Puzzle | undefined): void {
     const mine = v.hints.delivered.filter((h) => h.puzzleId === selected);
     const pending = v.hints.pending.find((h) => h.puzzleId === selected);
-    const s = JSON.stringify([selected, p?.status, p?.hintsTaken, mine, pending, v.hints.cooldownUntil, v.consoleLocked, v.alerts.paused]);
+    const { teamLeft, teamLimit } = v.hints;
+    const s = JSON.stringify([selected, p?.status, p?.hintsTaken, mine, pending, v.hints.cooldownUntil, teamLeft, teamLimit, v.consoleLocked, v.alerts.paused]);
     if (s === sig.hints) return;
     sig.hints = s;
     dropTickers('hints');
     clear(hintsBox);
-    hintsBox.append(el('h4', { class: 'section-title', text: 'Hints from MOTHER' }));
+    hintsBox.append(
+      el('h4', { class: 'section-title', text: 'Hints from MOTHER' }),
+      el('p', { class: 'muted hint-budget', text: `Team hints left: ${teamLeft} of ${teamLimit}, shared by every puzzle.` }),
+    );
     if (!p || p.status === 'locked') return void hintsBox.append(el('p', { class: 'muted', text: 'Select an open puzzle.' }));
     for (const h of mine.sort((a, b) => a.tier - b.tier)) {
       hintsBox.append(
@@ -503,6 +507,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     const taken = p.hintsTaken + (pending ? 1 : 0);
     if (pending) hintsBox.append(ticker('hints', el('p', { class: 'notice', role: 'status' }), (n) => `MOTHER is thinking: ${secs(pending.readyAt - n)}s`));
     if (taken >= 3) return void hintsBox.append(el('p', { class: 'muted', text: 'All three hints were taken.' }));
+    if (teamLeft <= 0) return void hintsBox.append(el('p', { class: 'muted', text: 'Your team has no hints left.' }));
     const cost = HINT_COSTS[taken] ?? HINT_COSTS[HINT_COSTS.length - 1]!;
     const btn = el('button', { class: 'btn', type: 'button' });
     const off = !!pending || v.consoleLocked || v.alerts.paused;
@@ -514,7 +519,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     btn.addEventListener('click', () => {
       void confirmDialog({
         title: `Request hint ${taken + 1}?`,
-        body: `It costs the whole team +${cost} instability and arrives after a short delay. Later hints cost more.`,
+        body: `It uses one of your team's ${teamLeft} remaining hints, costs the whole team +${cost} instability and arrives after a short delay. Later hints cost more.`,
         confirm: `Take hint (+${cost})`,
       }).then(async (yes) => {
         if (!yes) return;

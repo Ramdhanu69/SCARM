@@ -175,6 +175,8 @@ export const PlayerViewSchema = z.object({
   ),
   lobby: z.object({
     open: z.boolean(),
+    /** The team's room is closed: it cannot get ready or start until an operator reopens it. Set when its game ends. */
+    closed: z.boolean(),
     countdownEndsAt: Ms.nullable(),
     minTeamSize: z.number().int(),
     maxTeamSize: z.number().int(),
@@ -219,6 +221,9 @@ export const PlayerViewSchema = z.object({
     delivered: z.array(
       z.object({ puzzleId: z.string(), tier: z.number().int(), text: z.string(), revealedBad: z.boolean() }),
     ),
+    /** Hints the whole team may still request, over all puzzles and players, and the team's total budget. */
+    teamLeft: z.number().int(),
+    teamLimit: z.number().int(),
   }),
   scram: z.object({
     ready: z.boolean(),
@@ -275,7 +280,7 @@ export const PLAY_C2S = {
   ),
   'hint:request': def(
     z.object({ puzzleId: z.string().max(32) }),
-    'Ask MOTHER for the next hint tier. Costs instability; the text appears in `room:view.hints` after the delay.',
+    'Ask MOTHER for the next hint tier. Uses one hint of the team-wide budget (`room:view.hints.teamLeft`) and costs instability; the text appears in `room:view.hints` after the delay.',
     { puzzleId: 'z1p2' },
   ),
   'ability:use': def(
@@ -326,7 +331,7 @@ export const PLAY_S2C = {
       team: { key: 'team-01', name: 'Team 01' },
       you: { username: 'Asha', role: 'ENGINEER', console: 'ENGINEER', isAux: false, auxSwitchReadyAt: 0 },
       members: [{ username: 'Asha', role: 'ENGINEER', console: 'ENGINEER', online: true, ready: true, appearance: { skin: 0, hat: 0 } }],
-      lobby: { open: true, countdownEndsAt: null, minTeamSize: 2, maxTeamSize: 4 },
+      lobby: { open: true, closed: false, countdownEndsAt: null, minTeamSize: 2, maxTeamSize: 4 },
       clock: {
         serverNow: 1731500000000,
         endsAt: 1731514400000,
@@ -375,7 +380,7 @@ export const PLAY_S2C = {
       inventory: [{ kind: 'fragment', zoneId: 'Z2', puzzleId: 'z1p3', text: 'part 2 of 3: QXLT' }],
       abilities: [{ id: 'field_repair', role: 'ENGINEER', usesLeft: 3, cooldownUntil: 0, usable: true }],
       effects: [],
-      hints: { cooldownUntil: 0, pending: [], delivered: [] },
+      hints: { cooldownUntil: 0, pending: [], delivered: [], teamLeft: 10, teamLimit: 10 },
       scram: { ready: false, requiredKeys: ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'], keysInserted: [], turned: [], windowEndsAt: null },
       murphy: [],
       alerts: { nearMeltdown: false, panic: false, flicker: false, paused: false },
@@ -478,7 +483,7 @@ export const PLAY_S2C = {
   ),
   'system:notice': def(
     z.object({ code: z.string(), level: z.enum(['info', 'warn']), message: z.string() }),
-    'Operator announcements and team notices (`announcement`, `ability_used`, `hint_ready`, `paused`, `resumed`, `time_adjusted`, `scram_missed`, `reset`).',
+    'Operator announcements and team notices (`announcement`, `ability_used`, `hint_ready`, `hints_granted`, `paused`, `resumed`, `time_adjusted`, `scram_missed`, `reset`).',
     { code: 'announcement', level: 'info', message: 'Lunch is served in the lobby.' },
   ),
   kicked: def(
@@ -517,8 +522,14 @@ export const LeaderboardSchema = z.object({
     z.object({
       rank: z.number().int(),
       teamName: z.string(),
+      /** LOBBY and COUNTDOWN teams have not started; the wall display leaves them out of its board. */
+      phase: PhaseSchema,
       ending: EndingSchema.nullable(),
+      /** Puzzles and metas solved, out of `total` in the team's pack (0 while it has no pack). */
       solved: z.number().int(),
+      total: z.number().int(),
+      /** Game time of the latest solve, null before the first one. The wall display breaks ties with it. */
+      lastSolveMs: z.number().nullable(),
       instability: z.number(),
       timeRemainingMs: z.number(),
     }),
@@ -547,7 +558,7 @@ export const SCREEN_S2C = {
   leaderboard: def(LeaderboardSchema, 'Every 1 s. Stops changing while the leaderboard is frozen.', {
     frozen: false,
     updatedAt: 1731500000000,
-    rows: [{ rank: 1, teamName: 'Team 07', ending: null, solved: 5, instability: 31.0, timeRemainingMs: 9000000 }],
+    rows: [{ rank: 1, teamName: 'Team 07', phase: 'PLAYING', ending: null, solved: 5, total: 16, lastSolveMs: 4380000, instability: 31.0, timeRemainingMs: 9000000 }],
   }),
 } as const;
 
@@ -570,6 +581,11 @@ export const AdminStateSchema = z.object({
       timeRemainingMs: z.number(),
       zoneIndex: z.number().int(),
       solved: z.number().int(),
+      /** Team-wide hint budget: hints used, and the limit (HINTS_PER_TEAM plus hints added by the admin). */
+      hintsUsed: z.number().int(),
+      hintsLimit: z.number().int(),
+      /** The room is closed (its game ended, or an operator closed it) and stays so until an operator reopens it. */
+      closed: z.boolean(),
       members: z.array(
         z.object({ username: z.string(), role: RoleSchema.nullable(), online: z.boolean(), ready: z.boolean() }),
       ),
@@ -673,7 +689,7 @@ export const REST: RestDef[] = [
     method: 'GET',
     path: '/api/join-info',
     auth: 'none',
-    doc: 'LAN URLs for the QR code.',
+    doc: 'LAN URLs for the join address shown on the login screen and the wall display.',
     response: z.object({ port: z.number().int(), urls: z.array(z.string()) }),
   },
   {
@@ -702,8 +718,17 @@ export const REST: RestDef[] = [
     response: Ok,
   },
   { method: 'POST', path: '/api/admin/teams/:teamKey/force-start', auth: 'admin', doc: 'Start a team now, skipping the ready check.', response: Ok },
-  { method: 'POST', path: '/api/admin/teams/:teamKey/reset', auth: 'admin', doc: 'Reset a team to LOBBY (members stay, progress is wiped).', response: Ok },
+  { method: 'POST', path: '/api/admin/teams/:teamKey/reset', auth: 'admin', doc: 'Reset a team to LOBBY (members stay, progress is wiped, the hint budget is restored).', response: Ok },
   { method: 'POST', path: '/api/admin/teams/:teamKey/force-end', auth: 'admin', doc: 'End a running game as ADMIN_ABORT.', response: Ok },
+  {
+    method: 'POST',
+    path: '/api/admin/teams/:teamKey/closed',
+    auth: 'admin',
+    doc: 'Close or reopen a team room. A closed room cannot get ready or start (`room_closed`); a running game is not interrupted. A room closes by itself when its game ends and stays closed, also across a server restart, until this route reopens it. A reset does not reopen it.',
+    body: z.object({ closed: z.boolean() }),
+    response: Ok,
+    example: { closed: false },
+  },
   {
     method: 'POST',
     path: '/api/admin/teams/:teamKey/kick',
@@ -711,6 +736,15 @@ export const REST: RestDef[] = [
     doc: 'Remove a player from a team.',
     body: z.object({ username: z.string() }),
     response: Ok,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/teams/:teamKey/hints',
+    auth: 'admin',
+    doc: 'Give one team more hints on top of its budget (`HINTS_PER_TEAM`, default 10). Returns the hints used and the new limit.',
+    body: z.object({ add: z.number().int().min(1).max(50) }),
+    response: z.object({ ok: z.literal(true), hintsUsed: z.number().int(), hintsLimit: z.number().int() }),
+    example: { add: 2 },
   },
   {
     method: 'POST',

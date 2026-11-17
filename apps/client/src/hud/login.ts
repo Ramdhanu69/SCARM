@@ -6,7 +6,7 @@ import { PAL } from '../gfx/palette';
 import { drawCharacter, skullSprite } from '../gfx/sprites';
 import { ApiError, errorText, login, type LoginResult } from '../net/api';
 import { el } from '../ui/dom';
-import { showJoin } from '../ui/qr';
+import { showJoin } from '../ui/join';
 
 const REMEMBER_KEY = 'scram.login';
 
@@ -113,9 +113,9 @@ export function showLogin(parent: HTMLElement, notice: string | null, onDone: (r
       });
   });
 
-  // The address and its QR code, so a teammate can join from their own device by pointing a phone here.
+  // The address teammates open on their own devices, with a button that copies the full link.
   const join = el('div', { class: 'login-join' });
-  showJoin(join, 'Teammates join at');
+  showJoin(join, 'Teammates join at', true);
 
   const root = el(
     'main',

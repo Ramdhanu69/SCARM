@@ -288,12 +288,14 @@ textarea {
   }
 }
 
-/* ---- join address with its QR code (login screen; the wall display resizes it) */
+/* ---- join address (login screen; the wall display resizes it) */
 
+/* Label and "Copy link" on the first row, the address alone on the second over the full width. */
 .login-join {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 14px;
+  gap: 8px 12px;
   padding-top: 14px;
   border-top: 1px solid var(--steel);
   container-type: inline-size;
@@ -303,15 +305,14 @@ textarea {
   display: none;
 }
 
-.login-join .qr {
-  flex: none;
-  width: 120px;
-  height: 120px;
+.login-join .join-text {
+  display: contents;
 }
 
-/* As large as fits beside the code: an address like 192.168.137.120:3000 must stay on one line. */
 .login-join .join-url {
-  font-size: clamp(15px, 5cqw, 24px);
+  grid-column: 1 / -1;
+  grid-row: 2;
+  font-size: min(24px, calc(100cqw / (var(--chars, 21) * 0.62)));
 }
 
 .join-text {
@@ -334,7 +335,8 @@ textarea {
   font-weight: 700;
   line-height: 1.2;
   color: var(--white);
-  overflow-wrap: anywhere;
+  /* One line, always: each screen sizes the text from --chars (set in ui/join.ts) and its own width. */
+  white-space: nowrap;
   user-select: text;
 }
 

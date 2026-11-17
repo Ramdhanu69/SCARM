@@ -398,7 +398,7 @@ describe('MOTHER hints', () => {
     expect(h.view(p.ENGINEER).hints.delivered[0]).toMatchObject({ text: 'misleading hint', revealedBad: false });
     expect(h.room().s.director!.badHintArmed).toBe(false);
     h.run(160000, 1000);
-    expect(h.last('murphy:say')).toMatchObject({ reveal: 'bad_advice', id: 'reveal_bad_advice_1' });
+    expect(h.last('murphy:say')).toMatchObject({ reveal: 'bad_advice', id: expect.stringMatching(/^reveal_bad_advice_\d+$/) });
     expect(h.view(p.ENGINEER).hints.delivered[0].revealedBad).toBe(true);
     h.mgr.teamOp('team-1', (r) => r.forceEnd());
     expect(h.mgr.blackbox(h.room()).hints).toEqual([expect.objectContaining({ puzzleId: 'z3p1', tier: 0, badAdvice: true })]);

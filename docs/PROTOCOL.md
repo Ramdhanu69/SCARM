@@ -229,8 +229,11 @@ Response 200:
   rows: Array<{
     rank: int
     teamName: string
+    phase: "LOBBY" | "COUNTDOWN" | "PLAYING" | "ENDED"
     ending: "WIN" | "MELTDOWN_TIMER" | "MELTDOWN_GAUGE" | "ADMIN_ABORT" | null
     solved: int
+    total: int
+    lastSolveMs: number | null
     instability: number
     timeRemainingMs: number
   }>
@@ -243,7 +246,7 @@ Auth: player or admin token. Black Box report of an ENDED game (the team itself 
 
 ### `GET /api/join-info`
 
-Auth: none. LAN URLs for the QR code.
+Auth: none. LAN URLs for the join address shown on the login screen and the wall display.
 
 Response 200:
 
@@ -335,6 +338,9 @@ Response 200:
     timeRemainingMs: number
     zoneIndex: int
     solved: int
+    hintsUsed: int
+    hintsLimit: int
+    closed: boolean
     members: Array<{
       username: string
       role: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
@@ -420,7 +426,7 @@ Response 200:
 
 ### `POST /api/admin/teams/:teamKey/reset`
 
-Auth: admin token. Reset a team to LOBBY (members stay, progress is wiped).
+Auth: admin token. Reset a team to LOBBY (members stay, progress is wiped, the hint budget is restored).
 
 Response 200:
 
@@ -442,6 +448,34 @@ Response 200:
 }
 ```
 
+### `POST /api/admin/teams/:teamKey/closed`
+
+Auth: admin token. Close or reopen a team room. A closed room cannot get ready or start (`room_closed`); a running game is not interrupted. A room closes by itself when its game ends and stays closed, also across a server restart, until this route reopens it. A reset does not reopen it.
+
+Body:
+
+```ts
+{
+  closed: boolean
+}
+```
+
+Response 200:
+
+```ts
+{
+  ok: true
+}
+```
+
+Example body:
+
+```json
+{
+  "closed": false
+}
+```
+
 ### `POST /api/admin/teams/:teamKey/kick`
 
 Auth: admin token. Remove a player from a team.
@@ -459,6 +493,36 @@ Response 200:
 ```ts
 {
   ok: true
+}
+```
+
+### `POST /api/admin/teams/:teamKey/hints`
+
+Auth: admin token. Give one team more hints on top of its budget (`HINTS_PER_TEAM`, default 10). Returns the hints used and the new limit.
+
+Body:
+
+```ts
+{
+  add: int (1..50)
+}
+```
+
+Response 200:
+
+```ts
+{
+  ok: true
+  hintsUsed: int
+  hintsLimit: int
+}
+```
+
+Example body:
+
+```json
+{
+  "add": 2
 }
 ```
 
@@ -836,7 +900,7 @@ Example:
 
 ### `hint:request` (client -> server)
 
-Ask MOTHER for the next hint tier. Costs instability; the text appears in `room:view.hints` after the delay.
+Ask MOTHER for the next hint tier. Uses one hint of the team-wide budget (`room:view.hints.teamLeft`) and costs instability; the text appears in `room:view.hints` after the delay.
 
 ```ts
 {
@@ -1029,6 +1093,7 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
   }>
   lobby: {
     open: boolean
+    closed: boolean
     countdownEndsAt: number | null
     minTeamSize: int
     maxTeamSize: int
@@ -1114,6 +1179,8 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
       text: string
       revealedBad: boolean
     }>
+    teamLeft: int
+    teamLimit: int
   }
   scram: {
     ready: boolean
@@ -1173,6 +1240,7 @@ Example:
   ],
   "lobby": {
     "open": true,
+    "closed": false,
     "countdownEndsAt": null,
     "minTeamSize": 2,
     "maxTeamSize": 4
@@ -1274,7 +1342,9 @@ Example:
   "hints": {
     "cooldownUntil": 0,
     "pending": [],
-    "delivered": []
+    "delivered": [],
+    "teamLeft": 10,
+    "teamLimit": 10
   },
   "scram": {
     "ready": false,
@@ -1601,7 +1671,7 @@ Example:
 
 ### `system:notice` (server -> client)
 
-Operator announcements and team notices (`announcement`, `ability_used`, `hint_ready`, `paused`, `resumed`, `time_adjusted`, `scram_missed`, `reset`).
+Operator announcements and team notices (`announcement`, `ability_used`, `hint_ready`, `hints_granted`, `paused`, `resumed`, `time_adjusted`, `scram_missed`, `reset`).
 
 ```ts
 {
@@ -1752,8 +1822,11 @@ Every 1 s. Stops changing while the leaderboard is frozen.
   rows: Array<{
     rank: int
     teamName: string
+    phase: "LOBBY" | "COUNTDOWN" | "PLAYING" | "ENDED"
     ending: "WIN" | "MELTDOWN_TIMER" | "MELTDOWN_GAUGE" | "ADMIN_ABORT" | null
     solved: int
+    total: int
+    lastSolveMs: number | null
     instability: number
     timeRemainingMs: number
   }>
@@ -1770,8 +1843,11 @@ Example:
     {
       "rank": 1,
       "teamName": "Team 07",
+      "phase": "PLAYING",
       "ending": null,
       "solved": 5,
+      "total": 16,
+      "lastSolveMs": 4380000,
       "instability": 31,
       "timeRemainingMs": 9000000
     }
@@ -1841,6 +1917,9 @@ Every 1 s: settings, tick timings and every team with members.
     timeRemainingMs: number
     zoneIndex: int
     solved: int
+    hintsUsed: int
+    hintsLimit: int
+    closed: boolean
     members: Array<{
       username: string
       role: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
@@ -2009,6 +2088,7 @@ Defaults:
 | `invalid_dialogue` | murphy.json failed validation; the old lines stay active. |
 | `not_a_member` | You were removed from the team. |
 | `not_in_lobby` | Only allowed in LOBBY/COUNTDOWN. |
+| `room_closed` | The team room is closed (its game ended, or an operator closed it): it cannot get ready or start until an operator reopens it. |
 | `role_required` | Claim a role before setting ready. |
 | `role_taken` | Another member holds that role. |
 | `role_fixed_in_game` | Roles cannot be changed while PLAYING. |
@@ -2024,7 +2104,8 @@ Defaults:
 | `locked_out` | Too many wrong answers; see `lockedUntil`. |
 | `wrong_step` | `stepId` is not the next unsolved step. |
 | `hint_pending` | A hint for this puzzle is already on its way. |
-| `no_hints_left` | All three hint tiers were taken. |
+| `no_hints_left` | All three hint tiers of this puzzle were taken. |
+| `no_team_hints` | The team has used every hint of its budget (`HINTS_PER_TEAM`, default 10). |
 | `wrong_console` | This ability belongs to another console role. |
 | `no_uses` | The ability has no uses left. |
 | `nothing_locked` | Override found nothing to cancel (no use spent). |

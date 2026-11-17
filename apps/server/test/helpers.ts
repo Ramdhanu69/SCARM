@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { normalizeAnswer, ROLES, type Block, type Instance, type Pack, type PlayC2SEvent, type PlayerView, type Role, type Slot, type Variant } from '@scram/shared';
 import { FakeClock, openDb } from '../src/base';
-import { loadConfig, type Config } from '../src/config';
+import { GAME, loadConfig, type Config, type GameConfig } from '../src/config';
 import { RoomManager } from '../src/manager';
 import { hashAnswer, hashKey } from '../src/packs';
 import { importTeams } from '../src/teams';
@@ -120,8 +120,8 @@ export const testConfig = (dir: string, over: Partial<Config> = {}): Config =>
 export const teamsCsv = (n: number): string =>
   'team_name,leader_email,password\n' + Array.from({ length: n }, (_, i) => `Team ${i + 1},lead${i + 1}@x.io,pw-${i + 1}`).join('\n');
 
-/** In-process manager on a fake clock with a captured transport. The Director is off unless a test turns it on. */
-export function harness(nTeams = 1, over: Partial<Config> = {}) {
+/** In-process manager on a fake clock with a captured transport. The Director is off unless a test turns it on. `game` replaces the fixed game rules (GAME). */
+export function harness(nTeams = 1, over: Partial<Config> = {}, game: GameConfig = GAME) {
   const dir = tmpDir();
   const cfg = testConfig(dir, over);
   const db = openDb(':memory:');
@@ -131,7 +131,7 @@ export function harness(nTeams = 1, over: Partial<Config> = {}) {
   const sent: Sent[] = [];
   const kicked: { key: string; reason: string }[] = [];
   const screen: { event: string; payload: any }[] = [];
-  const mgr = new RoomManager(db, clock, cfg);
+  const mgr = new RoomManager(db, clock, cfg, game);
   mgr.transport = {
     send: (teamId, to, event, payload) => void sent.push({ teamId, to, event, payload }),
     presence: (teamId, payload) => void sent.push({ teamId, to: null, event: 'presence:state', payload }),

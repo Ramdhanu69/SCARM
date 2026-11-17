@@ -1,21 +1,19 @@
-// The venue wall display: team grid, leaderboard with a top-three spotlight, the event clock and
-// full-width banners for wins and meltdowns. Read-only, no input, reconnects on its own.
+// The venue wall display. The live leaderboard is the centre of the screen; a tile per team with
+// that team's own clock sits on either side, and full-width banners mark wins and meltdowns.
+// Read-only, no input. It reconnects on its own and keeps what it shows while it does.
 import './screen.css';
-import { ROLES, type Leaderboard } from '@scram/shared';
 import { io } from 'socket.io-client';
 import { gaugeColor } from '../gfx/palette';
-import { formatClock } from '../net/sync';
 import { clear, el } from '../ui/dom';
-import { showJoin } from '../ui/qr';
+import { showJoin } from '../ui/join';
+import { batch, boardRows, standings, tileLayout, tileTime, type BoardRow, type TeamStatus as Status } from './board';
+import { createLeaderboard } from './leaderboard';
 
-type Status = 'lobby' | 'countdown' | 'playing' | 'critical' | 'paused' | 'won' | 'meltdown' | 'aborted';
 interface GridTeam {
   teamName: string;
   status: Status;
   instability: number;
   timeRemaining: number;
-  zoneIndex: number;
-  solvedCount: number;
 }
 type EventType = 'meltdown' | 'zone_clear' | 'win' | 'first_blood' | 'near_meltdown';
 interface WallEvent {
@@ -40,21 +38,19 @@ const EVENT_TEXT: Record<EventType, { title: string; kind: 'good' | 'bad' | 'war
   zone_clear: { title: 'Zone cleared', kind: 'info', ms: 4000 },
   first_blood: { title: 'First solve of the night', kind: 'info', ms: 5000 },
 };
-const RUNNING: readonly Status[] = ['playing', 'critical'];
-const LIST_ROWS = 9;
+/** Board updates that arrive within this window are drawn as one reorder. */
+const BATCH_MS = 300;
+/** How long each page of the places below the top ten stays up. */
+const PAGE_MS = 8000;
 
 const str = (v: unknown, max = 60): string => (typeof v === 'string' ? v.slice(0, max) : '');
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 export function startScreen(app: HTMLElement): void {
   document.title = 'SCRAM wall display';
-  const clock = el('div', { class: 'wall-clock', role: 'timer', 'aria-label': 'Time left' });
-  const clockLabel = el('div', { class: 'wall-clock-label' });
   const counts = el('div', { class: 'wall-counts' });
-  const grid = el('section', { class: 'wall-grid', 'aria-label': 'Teams' });
-  const spotlight = el('div', { class: 'wall-spot' });
-  const list = el('div', { class: 'wall-list' });
-  const frozen = el('span', { class: 'wall-frozen', text: 'Standings frozen', hidden: true });
+  const sides = [el('section', { class: 'wall-tiles', 'aria-label': 'Teams' }), el('section', { class: 'wall-tiles', 'aria-label': 'More teams' })];
+  const board = createLeaderboard();
   const ticker = el('div', { class: 'wall-ticker', 'aria-live': 'off' });
   const join = el('div', { class: 'wall-join' });
   const conn = el('div', { class: 'wall-conn', role: 'status' });
@@ -66,8 +62,8 @@ export function startScreen(app: HTMLElement): void {
     el(
       'div',
       { class: 'wall' },
-      el('header', { class: 'wall-head' }, el('div', { class: 'wall-brand' }, el('h1', { text: 'SCRAM' }), counts), el('div', { class: 'wall-time' }, clockLabel, clock), el('div', { class: 'wall-meta' }, join, conn)),
-      el('main', { class: 'wall-main' }, grid, el('aside', { class: 'wall-side', 'aria-label': 'Leaderboard' }, el('div', { class: 'wall-side-head' }, el('h2', { text: 'Leaderboard' }), frozen), spotlight, list)),
+      el('header', { class: 'wall-head' }, el('div', { class: 'wall-brand' }, el('h1', { text: 'SCRAM' }), counts), el('div', { class: 'wall-meta' }, join, conn)),
+      el('main', { class: 'wall-main' }, sides[0], board.root, sides[1]),
       el('footer', { class: 'wall-foot' }, ticker),
       banner,
       notice,
@@ -76,51 +72,51 @@ export function startScreen(app: HTMLElement): void {
 
   let teams: GridTeam[] = [];
   let receivedAt = performance.now();
-  let gridSig = '';
-  let boardSig = '';
-  const tiles = new Map<string, { root: HTMLElement; status: HTMLElement; fill: HTMLElement; num: HTMLElement; info: HTMLElement }>();
+  let gridSig: string | null = null;
+  const tiles = new Map<string, { root: HTMLElement; status: HTMLElement; time: HTMLElement; fill: HTMLElement; num: HTMLElement }>();
   const queue: WallEvent[] = [];
   const recent: string[] = [];
   let bannerUntil = 0;
 
-  // ---- grid
-  function layout(n: number): void {
-    const cols = Math.min(10, Math.max(2, Math.ceil(Math.sqrt(n * 2))));
-    grid.style.setProperty('--cols', String(cols));
-    grid.style.setProperty('--rows', String(Math.max(1, Math.ceil(n / cols))));
-  }
-
-  function renderGrid(): void {
+  // ---- team tiles: half on each side of the board. Rebuilt only when the list of teams itself changes.
+  function renderTiles(): void {
     const sig = teams.map((t) => t.teamName).join('\n');
     if (sig !== gridSig) {
       gridSig = sig;
       tiles.clear();
-      clear(grid);
-      layout(teams.length);
-      for (const t of teams) {
-        const status = el('span', { class: 'tile-status' });
-        const fill = el('div', { class: 'tile-fill' });
-        const n = el('span', { class: 'tile-num' });
-        const info = el('div', { class: 'tile-info' });
-        const root = el('div', { class: 'tile' }, el('div', { class: 'tile-name', text: t.teamName }), status, el('div', { class: 'tile-gauge' }, fill, n), info);
-        tiles.set(t.teamName, { root, status, fill, num: n, info });
-        grid.append(root);
-      }
-      if (teams.length === 0) grid.append(el('div', { class: 'wall-empty', text: 'No teams loaded yet' }));
+      const half = Math.ceil(teams.length / 2);
+      sides.forEach((side, i) => {
+        clear(side);
+        const mine = i === 0 ? teams.slice(0, half) : teams.slice(half);
+        const { cols, rows } = tileLayout(mine.length);
+        side.style.setProperty('--cols', String(cols));
+        side.style.setProperty('--rows', String(rows));
+        for (const t of mine) {
+          const status = el('span', { class: 'tile-status' });
+          const time = el('span', { class: 'tile-time' });
+          const fill = el('div', { class: 'tile-fill' });
+          const n = el('span', { class: 'tile-num' });
+          const root = el('div', { class: 'tile' }, el('div', { class: 'tile-name', text: t.teamName }), el('div', { class: 'tile-line' }, status, time), el('div', { class: 'tile-gauge', title: 'Instability' }, fill, n));
+          tiles.set(t.teamName, { root, status, time, fill, num: n });
+          side.append(root);
+        }
+      });
+      if (teams.length === 0) sides[0].append(el('div', { class: 'wall-empty', text: 'No teams loaded yet' }));
     }
     const tally: Record<string, number> = {};
     for (const t of teams) {
       tally[t.status] = (tally[t.status] ?? 0) + 1;
       const tile = tiles.get(t.teamName);
       if (!tile) continue;
+      const waiting = t.status === 'lobby' || t.status === 'countdown';
       const pct = Math.min(100, Math.max(0, t.instability));
       tile.root.dataset.status = t.status;
       tile.status.textContent = STATUS_TEXT[t.status];
-      tile.fill.style.width = `${pct.toFixed(1)}%`;
+      tile.fill.style.transform = `scaleX(${(pct / 100).toFixed(4)})`;
       tile.fill.style.background = gaugeColor(pct);
-      tile.num.textContent = t.status === 'lobby' || t.status === 'countdown' ? '' : `${Math.round(pct)}%`;
-      tile.info.textContent = t.status === 'lobby' || t.status === 'countdown' ? 'Waiting' : `${t.zoneIndex >= ROLES.length ? 'Final' : `Zone ${t.zoneIndex + 1}`}  /  ${t.solvedCount} solved`;
+      tile.num.textContent = waiting ? '' : `${Math.round(pct)}%`;
     }
+    renderTimes();
     const running = (tally.playing ?? 0) + (tally.critical ?? 0);
     const parts = [`${teams.length} teams`, `${running} running`];
     if (tally.critical) parts.push(`${tally.critical} critical`);
@@ -129,60 +125,22 @@ export function startScreen(app: HTMLElement): void {
     counts.textContent = parts.join('  /  ');
   }
 
-  // ---- clock: the longest time any running team still has, counted down locally between snapshots
-  function renderClock(): void {
-    const running = teams.filter((t) => RUNNING.includes(t.status));
-    if (running.length > 0) {
-      const left = Math.max(...running.map((t) => t.timeRemaining)) - (performance.now() - receivedAt);
-      clock.textContent = formatClock(left);
-      clockLabel.textContent = 'Time left';
-      clock.dataset.low = String(left < 10 * 60000);
-      return;
-    }
-    clock.dataset.low = 'false';
-    const any = (s: Status): boolean => teams.some((t) => t.status === s);
-    if (any('paused')) {
-      clock.textContent = formatClock(Math.max(...teams.filter((t) => t.status === 'paused').map((t) => t.timeRemaining)));
-      clockLabel.textContent = 'Paused';
-    } else if (any('countdown')) {
-      clock.textContent = 'GO';
-      clockLabel.textContent = 'Teams are starting';
-    } else if (teams.length > 0 && teams.every((t) => t.status === 'won' || t.status === 'meltdown' || t.status === 'aborted')) {
-      clock.textContent = 'FINAL';
-      clockLabel.textContent = 'All reactors accounted for';
-    } else {
-      clock.textContent = 'STAND BY';
-      clockLabel.textContent = teams.length ? 'Waiting for teams to start' : 'Connecting';
+  // ---- each tile's own clock, counted down locally between snapshots. There is no event-wide clock.
+  function renderTimes(): void {
+    const since = performance.now() - receivedAt;
+    for (const t of teams) {
+      const node = tiles.get(t.teamName)?.time;
+      const text = tileTime(t.status, t.timeRemaining, since);
+      if (node && node.textContent !== text) node.textContent = text;
     }
   }
 
-  // ---- leaderboard
-  function renderBoard(b: Leaderboard): void {
-    frozen.hidden = !b.frozen;
-    const rows = b.rows.slice(0, 3 + LIST_ROWS);
-    const sig = JSON.stringify(rows.map((r) => [r.rank, r.teamName, r.ending, r.solved, Math.round(r.instability), Math.floor(r.timeRemainingMs / 1000)]));
-    if (sig === boardSig) return;
-    boardSig = sig;
-    clear(spotlight);
-    clear(list);
-    const endText = (e: string | null): string => (e === 'WIN' ? 'Secured' : e === null ? '' : e === 'ADMIN_ABORT' ? 'Aborted' : 'Meltdown');
-    for (const r of rows.slice(0, 3)) {
-      spotlight.append(
-        el(
-          'div',
-          { class: 'spot', 'data-rank': String(r.rank), 'data-ending': r.ending ?? '' },
-          el('div', { class: 'spot-rank', text: String(r.rank) }),
-          el('div', { class: 'spot-body' }, el('div', { class: 'spot-name', text: r.teamName }), el('div', { class: 'spot-stats', text: `${r.solved} solved  /  ${Math.round(r.instability)}%  /  ${r.ending ? endText(r.ending) : formatClock(r.timeRemainingMs)}` })),
-        ),
-      );
-    }
-    for (const r of rows.slice(3)) {
-      list.append(
-        el('div', { class: 'row-lb', 'data-ending': r.ending ?? '' }, el('span', { class: 'lb-rank', text: String(r.rank) }), el('span', { class: 'lb-name', text: r.teamName }), el('span', { class: 'lb-solved', text: `${r.solved}` }), el('span', { class: 'lb-state', text: r.ending ? endText(r.ending) : `${Math.round(r.instability)}%` })),
-      );
-    }
-    if (rows.length === 0) spotlight.append(el('div', { class: 'wall-empty', text: 'No standings yet' }));
-  }
+  // ---- leaderboard: the latest rows of each short window are drawn as one reorder
+  let quiet = true;
+  const drawBoard = batch((b: { rows: BoardRow[]; frozen: boolean }) => {
+    board.update(standings(b.rows), { frozen: b.frozen, quiet });
+    quiet = false;
+  }, BATCH_MS);
 
   // ---- banners
   function nextBanner(now: number): void {
@@ -218,7 +176,8 @@ export function startScreen(app: HTMLElement): void {
     for (const line of recent) ticker.append(el('span', { text: line }));
   }
 
-  // ---- socket
+  // ---- socket. Nothing on screen is cleared while the connection is away: the first snapshot after a
+  // reconnect is applied to the tiles and rows that are already there, so the display never blanks.
   const key = new URLSearchParams(location.search).get('key');
   const socket = io('/screen', { auth: key ? { key } : {}, transports: ['websocket', 'polling'], reconnectionDelay: 500, reconnectionDelayMax: 5000 });
   const setConn = (text: string, state: 'on' | 'off'): void => {
@@ -229,6 +188,8 @@ export function startScreen(app: HTMLElement): void {
   socket.on('connect', () => {
     setConn('Live', 'on');
     notice.hidden = true;
+    // Whatever changed while this display was away is shown as the new state, not as a fresh overtake.
+    quiet = true;
   });
   socket.on('disconnect', (reason) => {
     setConn('Reconnecting', 'off');
@@ -251,15 +212,13 @@ export function startScreen(app: HTMLElement): void {
         status: (str(t.status) in STATUS_TEXT ? str(t.status) : 'lobby') as Status,
         instability: num(t.instability),
         timeRemaining: num(t.timeRemaining),
-        zoneIndex: num(t.zoneIndex),
-        solvedCount: num(t.solvedCount),
       }));
     receivedAt = performance.now();
-    renderGrid();
-    renderClock();
+    renderTiles();
   });
-  socket.on('leaderboard', (b: Leaderboard) => {
-    if (b && Array.isArray(b.rows)) renderBoard(b);
+  socket.on('leaderboard', (b: unknown) => {
+    const rows = boardRows(b);
+    if (rows) drawBoard({ rows, frozen: (b as { frozen?: unknown }).frozen === true });
   });
   socket.on('grid:event', (e: unknown) => {
     const type = str((e as { type?: unknown } | null)?.type);
@@ -268,13 +227,13 @@ export function startScreen(app: HTMLElement): void {
   });
 
   window.setInterval(() => {
-    renderClock();
+    renderTimes();
     nextBanner(performance.now());
   }, 250);
+  window.setInterval(() => board.turnPage(), PAGE_MS);
 
-  // Where players point their browsers: the address in large text and as a QR code.
+  // Where players point their browsers: the address in large text.
   showJoin(join, 'Join at');
 
-  renderGrid();
-  renderClock();
+  renderTiles();
 }

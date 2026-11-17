@@ -128,12 +128,9 @@ describe('Director', () => {
 describe('MURPHY dialogue plumbing', () => {
   const file = path.join(process.cwd(), 'data', 'dialogue', 'murphy.json');
 
-  it('ships three marked placeholders per category and rejects malformed files', () => {
+  it('ships at least three plain lines per category and rejects malformed files', () => {
     const d = loadDialogue(file);
-    for (const c of MURPHY_CATEGORIES) {
-      expect(d[c].length).toBeGreaterThanOrEqual(3);
-      expect(d[c].every((e) => e.text.startsWith('[PLACEHOLDER]'))).toBe(true);
-    }
+    for (const c of MURPHY_CATEGORIES) expect(d[c].filter((e) => !e.tags?.length).length, c).toBeGreaterThanOrEqual(3);
     const bad = path.join(tmpDir(), 'murphy.json');
     fs.writeFileSync(bad, JSON.stringify({ relax: [{ id: '', text: 'x' }] }));
     expect(() => loadDialogue(bad)).toThrow();
@@ -161,7 +158,10 @@ describe('MURPHY dialogue plumbing', () => {
 
   it('prefers tagged reveal lines and falls back when a category is empty', () => {
     const d = loadDialogue(file);
-    expect(pickLine(d, {}, 1, 'fourth_wall', 'reveal_fake_alarm').entry.id).toBe('reveal_fake_alarm_1');
+    for (const tag of ['reveal_fake_alarm', 'reveal_bad_advice']) {
+      const { entry } = pickLine(d, {}, 1, 'fourth_wall', tag);
+      expect(entry.tags, entry.id).toContain(tag);
+    }
     const sparse = { ...emptyDialogue(), pre_disaster: [{ id: 'only', text: 'x' }] };
     expect(pickLine(sparse, {}, 1, 'victory')).toMatchObject({ entry: { id: 'only' }, category: 'pre_disaster' });
     expect(pickLine(emptyDialogue(), {}, 1, 'victory').entry.id).toBe('fallback');
@@ -169,5 +169,21 @@ describe('MURPHY dialogue plumbing', () => {
     const bags: BagState = {};
     const ids = Array.from({ length: 4 }, () => pickLine(weighted, bags, 5, 'relax').entry.id);
     expect(ids.filter((i) => i === 'a')).toHaveLength(3);
+  });
+
+  it('draws a tagged line only when its tag is asked for', () => {
+    const d = loadDialogue(file);
+    for (const seed of SEEDS) {
+      const bags: BagState = {};
+      for (let n = 0; n < 40; n++) expect(pickLine(d, bags, seed, 'fourth_wall').entry.tags ?? [], `seed ${seed} draw ${n}`).toEqual([]);
+    }
+    // A tag the category has no line for gets that category's plain lines, never another tag's.
+    const other = pickLine(d, {}, 1, 'relax', 'reveal_fake_alarm');
+    expect(other.category).toBe('relax');
+    expect(other.entry.tags ?? []).toEqual([]);
+    // A category holding only tagged lines has nothing to say to a plain request: the chain moves on.
+    const onlyTagged = { ...emptyDialogue(), fourth_wall: [{ id: 'tagged', text: 'x', tags: ['reveal_fake_alarm'] }], pre_disaster: [{ id: 'plain', text: 'y' }] };
+    expect(pickLine(onlyTagged, {}, 1, 'fourth_wall')).toMatchObject({ entry: { id: 'plain' }, category: 'pre_disaster' });
+    expect(pickLine(onlyTagged, {}, 1, 'fourth_wall', 'reveal_fake_alarm')).toMatchObject({ entry: { id: 'tagged' }, category: 'fourth_wall' });
   });
 });

@@ -65,7 +65,9 @@ export type BagState = Record<string, { cycle: number; idx: number }>;
 
 /**
  * Seeded shuffle-bag per team per category: no repeats until the bag is exhausted.
- * With `tag`, entries carrying it are preferred. Empty categories fall back along the chain.
+ * A line that carries tags is written for one situation (a reveal), so it is drawn only when its
+ * tag is asked for. Without `tag`, or when the category has no line with it, only untagged lines
+ * are used. A category with nothing to offer falls back along the chain.
  */
 export function pickLine(
   d: Dialogue,
@@ -75,10 +77,12 @@ export function pickLine(
   tag?: string,
 ): { entry: DialogueEntry; category: MurphyCategory } {
   const chain: MurphyCategory[] = [category, 'fourth_wall', 'pre_disaster', ...MURPHY_CATEGORIES];
-  const from = chain.find((c) => d[c].length > 0);
+  const withTag = (c: MurphyCategory): DialogueEntry[] => (tag ? d[c].filter((e) => e.tags?.includes(tag)) : []);
+  const plain = (c: MurphyCategory): DialogueEntry[] => d[c].filter((e) => !e.tags?.length);
+  const from = chain.find((c) => withTag(c).length > 0 || plain(c).length > 0);
   if (!from) return { entry: FALLBACK, category };
-  const tagged = tag ? d[from].filter((e) => e.tags?.includes(tag)) : [];
-  const pool = tagged.length ? tagged : d[from];
+  const tagged = withTag(from);
+  const pool = tagged.length ? tagged : plain(from);
   const bagKey = tagged.length ? `${from}#${tag}` : from;
   const items = pool.flatMap((e) => Array<DialogueEntry>(Math.max(1, Math.round(e.weight ?? 1))).fill(e));
   const st = (bags[bagKey] ??= { cycle: 0, idx: 0 });

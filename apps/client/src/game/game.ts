@@ -198,6 +198,7 @@ export class Game {
     if (this.client.state === 'reconnecting' || this.client.state === 'connecting') this.hud.setBanner('Reconnecting', 'warn');
     else if (v?.alerts.paused) this.hud.setBanner('Paused by the operators', 'warn');
     else if (v?.phase === 'ENDED' && this.endingAt === Infinity && !this.open) this.hud.setBanner('Game over. Press E for the debrief', 'info');
+    else if (v && v.phase !== 'PLAYING' && v.lobby.closed) this.hud.setBanner('Room closed. The operators will reopen it', 'warn');
     else this.hud.setBanner(null);
   }
 

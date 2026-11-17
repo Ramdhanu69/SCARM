@@ -238,7 +238,7 @@ function dashboard(app: HTMLElement, token: string): void {
   const table = el(
     'table',
     { class: 'adm-table' },
-    el('thead', {}, el('tr', {}, ...['Team', 'Phase', 'Instability', 'Time left', 'Zone', 'Solved', 'Players', 'Actions'].map((h) => el('th', { text: h })))),
+    el('thead', {}, el('tr', {}, ...['Team', 'Phase', 'Instability', 'Time left', 'Zone', 'Solved', 'Hints', 'Players', 'Actions'].map((h) => el('th', { text: h })))),
     tbody,
   );
   teamsPanel.append(el('h2', { text: 'Teams' }), el('div', { class: 'adm-row' }, filter, phaseSel, sortSel, shown), el('div', { class: 'adm-scroll' }, table));
@@ -252,6 +252,7 @@ function dashboard(app: HTMLElement, token: string): void {
     time: HTMLElement;
     zone: HTMLElement;
     solved: HTMLElement;
+    hints: HTMLElement;
     members: HTMLElement;
     actions: HTMLElement;
     minutes: HTMLInputElement;
@@ -281,6 +282,7 @@ function dashboard(app: HTMLElement, token: string): void {
       time: el('td', { class: 'adm-mono' }),
       zone: el('td', { class: 'adm-mono' }),
       solved: el('td', { class: 'adm-mono' }),
+      hints: el('td', { class: 'adm-mono', title: 'Hints used / team budget' }),
       members: el('td', { class: 'adm-members' }),
       actions: el('td', { class: 'adm-actions' }),
       minutes,
@@ -293,6 +295,7 @@ function dashboard(app: HTMLElement, token: string): void {
       row.time,
       row.zone,
       row.solved,
+      row.hints,
       row.members,
       row.actions,
     );
@@ -318,6 +321,8 @@ function dashboard(app: HTMLElement, token: string): void {
       );
     }
     if (t.phase === 'ENDED') add(button('Black box', () => void showBlackBox(t)));
+    // A running game is not interrupted by closing, so the button waits until the team is back in the lobby or done.
+    if (t.phase !== 'PLAYING') add(button(t.closed ? 'Reopen' : 'Close', () => void teamOp(t, 'closed', t.closed ? 'Reopen' : 'Close', { closed: !t.closed }), t.closed ? 'btn-primary' : undefined));
     add(button('Reset', () => confirmed(`Reset ${t.teamName} to the lobby?`, 'All progress of this team is wiped. Its members stay.', 'Reset team', () => void teamOp(t, 'reset', 'Reset')), 'btn-ghost'));
   }
 
@@ -348,7 +353,7 @@ function dashboard(app: HTMLElement, token: string): void {
       let row = rows.get(t.teamKey);
       if (!row) rows.set(t.teamKey, (row = makeRow(t)));
       const phaseText = t.phase === 'ENDED' ? (t.ending ?? 'ENDED') : t.paused ? `${t.phase} (paused)` : t.phase;
-      row.phase.textContent = t.hasPack ? phaseText : `${phaseText}  NO PACK`;
+      row.phase.textContent = `${phaseText}${t.hasPack ? '' : '  NO PACK'}${t.closed ? '  CLOSED' : ''}`;
       row.phase.dataset.phase = t.phase === 'ENDED' ? (t.ending ?? 'ENDED') : t.paused ? 'PAUSED' : t.phase;
       const pct = Math.min(100, Math.max(0, t.instability));
       row.fill.style.width = `${pct}%`;
@@ -358,12 +363,13 @@ function dashboard(app: HTMLElement, token: string): void {
       // One zone per role key: past the last zone the team is on the final SCRAM.
       row.zone.textContent = t.phase === 'LOBBY' ? '-' : t.zoneIndex >= ROLES.length ? 'final' : String(t.zoneIndex + 1);
       row.solved.textContent = String(t.solved);
+      row.hints.textContent = `${t.hintsUsed}/${t.hintsLimit}`;
       const msig = JSON.stringify([t.members, t.phase]);
       if (msig !== row.sig.members) {
         row.sig.members = msig;
         renderMembers(row, t);
       }
-      const asig = `${t.phase}|${t.paused}|${t.teamName}`;
+      const asig = `${t.phase}|${t.paused}|${t.closed}|${t.teamName}`;
       if (asig !== row.sig.actions) {
         row.sig.actions = asig;
         renderActions(row, t);

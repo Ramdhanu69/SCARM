@@ -166,6 +166,12 @@ CREATE TABLE IF NOT EXISTS admin_audit (
   source TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS admin_audit_ts ON admin_audit(ts);
+CREATE TABLE IF NOT EXISTS team_state (
+  team_id INTEGER PRIMARY KEY,
+  hints_used INTEGER NOT NULL DEFAULT 0,
+  hints_bonus INTEGER NOT NULL DEFAULT 0,
+  closed_at INTEGER
+);
 `;
 
 export function openDb(file: string, opts: { isProduction?: boolean } = {}): Db {

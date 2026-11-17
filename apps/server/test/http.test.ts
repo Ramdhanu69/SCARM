@@ -7,6 +7,7 @@ import { zodToJsonSchema } from 'zod-to-json-schema';
 import { createApp } from '../src/app';
 import { openDb } from '../src/base';
 import { DEV_ADMIN_TOKEN, loadConfig } from '../src/config';
+import { countLines, loadDialogue } from '../src/dialogue';
 import { importTeams } from '../src/teams';
 import { teamsCsv, testConfig, tmpDir, writePack } from './helpers';
 
@@ -103,7 +104,15 @@ describe('REST surface', () => {
     expect((await admin('POST', '/api/admin/director', { enabled: false, intensity: 2 })).json).toEqual({ ok: true });
     expect((await admin('GET', '/api/admin/settings')).json).toMatchObject({ directorEnabled: false, directorIntensity: 2 });
     expect((await admin('POST', '/api/admin/teams/nope/reset')).status).toBe(404);
-    expect((await admin('POST', '/api/admin/dialogue/reload')).json).toMatchObject({ ok: true, lines: 29 });
+    expect((await admin('POST', '/api/admin/teams/nope/hints', { add: 1 })).status).toBe(404);
+    expect((await admin('POST', '/api/admin/teams/team-2/hints', { add: 0 })).status).toBe(400);
+    expect((await admin('POST', '/api/admin/teams/team-2/hints', { add: 2 })).json).toEqual({ ok: true, hintsUsed: 0, hintsLimit: cfg.hintsPerTeam + 2 });
+    expect((await admin('POST', '/api/admin/teams/nope/closed', { closed: true })).status).toBe(404);
+    expect((await admin('POST', '/api/admin/teams/team-2/closed', { closed: 'yes' })).status).toBe(400);
+    expect((await admin('POST', '/api/admin/teams/team-2/closed', { closed: true })).json).toEqual({ ok: true });
+    expect((await admin('GET', '/api/admin/state')).json.teams.find((t: any) => t.teamKey === 'team-2')).toMatchObject({ closed: true });
+    expect((await admin('POST', '/api/admin/teams/team-2/closed', { closed: false })).json).toEqual({ ok: true });
+    expect((await admin('POST', '/api/admin/dialogue/reload')).json).toMatchObject({ ok: true, lines: countLines(loadDialogue(cfg.dialogueFile)) });
     const imported = await admin('POST', '/api/admin/import-teams', { csv: 'team_name,leader_email\nTeam 3,lead3@x.io\nTeam 1,lead1@x.io\n,bad' });
     expect(imported.json).toMatchObject({ created: 1, unchanged: 1, errors: [{ row: 4 }] });
     expect((await admin('GET', '/api/admin/state')).json.teams.find((t: any) => t.teamKey === 'team-3')).toMatchObject({ hasPack: false, phase: 'LOBBY' });

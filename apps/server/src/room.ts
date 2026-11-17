@@ -133,6 +133,13 @@ export interface RoomDeps {
   kick: (key: string, reason: string) => void;
   /** Presence volatile broadcast. */
   presence?: (payload: { t: number; players: PlayerPresenceState[] }) => void;
+  /**
+   * The team-wide hint budget. It lives in the database, not in the room: `take` spends one hint
+   * atomically and is false when none is left; `reset` gives the used hints back for a new game.
+   */
+  hints: { state: () => { used: number; limit: number }; take: () => boolean; reset: () => void };
+  /** Whether the room is closed. Kept in the database, so a closed room stays closed over a restart and a reset. */
+  closed: { is: () => boolean; set: (closed: boolean) => void };
 }
 
 const NEVER = -1e12;
@@ -278,6 +285,8 @@ export class Room {
     s.endGt = g;
     s.phase = 'ENDED';
     s.ending = ending;
+    // A team that has played its game is done: it stays closed until an operator reopens it.
+    this.d.closed.set(true);
     s.pendingHints = [];
     s.scram.windowEndsAt = null;
     if (s.director) s.director.active = null;
@@ -336,6 +345,10 @@ export class Room {
 
   private get inLobby(): boolean {
     return this.s.phase === 'LOBBY' || this.s.phase === 'COUNTDOWN';
+  }
+
+  private get closed(): boolean {
+    return this.d.closed.is();
   }
 
   /** Called by POST /api/login. Rotates the session id, which takes over any connected session of that username. */
@@ -416,6 +429,7 @@ export class Room {
     const present = s.members.filter((m) => this.online.has(m.key));
     const go =
       this.d.settings().lobbyOpen &&
+      !this.closed &&
       this.d.pack() !== null &&
       present.length >= this.d.cfg.minTeamSize &&
       present.every((m) => m.role !== null && m.ready);
@@ -501,6 +515,7 @@ export class Room {
         return OK;
       case 'lobby:ready':
         if (!this.inLobby) return err('not_in_lobby');
+        if (data.ready && this.closed) return err('room_closed');
         if (data.ready && m.role === null) return err('role_required');
         m.ready = data.ready;
         this.lobbyChanged(now);
@@ -695,7 +710,11 @@ export class Room {
     if (s.pendingHints.some((h) => h.puzzleId === puzzleId)) return err('hint_pending');
     const tier = p.hints.length;
     if (tier >= 3) return err('no_hints_left');
+    const budget = this.d.hints.state();
+    if (budget.used >= budget.limit) return err('no_team_hints');
     if (g < s.hintCooldownUntil) return err('cooldown');
+    // Spent in the database by one conditional update: a request that loses the race for the last hint gets nothing.
+    if (!this.d.hints.take()) return err('no_team_hints');
     s.hintCooldownUntil = g + q.hint.cooldownMs;
     s.pendingHints.push({ puzzleId, tier, at: g + q.hint.delayMs, by: m.username });
     this.bump(q.gauge.hintCosts[tier]);
@@ -988,6 +1007,7 @@ export class Room {
 
   forceStart(): Ack {
     if (!this.inLobby) return err('not_in_lobby');
+    if (this.closed) return err('room_closed');
     const now = this.d.clock.now();
     if (!this.start(now)) return err('no_pack');
     this.commit(now);
@@ -998,11 +1018,31 @@ export class Room {
     const now = this.d.clock.now();
     const members = this.s.members.map((m) => ({ ...m, ready: false, console: null }));
     this.s = { ...freshState(), rev: this.s.rev, members };
+    // A reset starts a new game, so the team gets its hint budget back. Hints the admin added stay.
+    this.d.hints.reset();
     this.record('reset');
     this.d.send(null, 'system:notice', { code: 'reset', level: 'warn', message: 'The reactor was reset to the lobby.' });
     this.lobbyChanged(now);
     this.commit(now);
     return OK;
+  }
+
+  /** Admin: close or reopen the room. A running game goes on; a countdown in the lobby is cancelled when the room closes. */
+  setClosed(closed: boolean): Ack {
+    const now = this.d.clock.now();
+    this.d.closed.set(closed);
+    this.record(closed ? 'room_closed' : 'room_reopened');
+    if (this.inLobby) this.lobbyChanged(now);
+    this.commit(now);
+    return OK;
+  }
+
+  /** The admin added hints to the team's budget: tell the team and push the new count to every console. */
+  hintsGranted(add: number): void {
+    const now = this.d.clock.now();
+    this.record('hints_granted', { add });
+    this.d.send(null, 'system:notice', { code: 'hints_granted', level: 'info', message: `The operators gave your team ${add} more hint${add === 1 ? '' : 's'}.` });
+    this.commit(now);
   }
 
   forceEnd(): Ack {
@@ -1073,6 +1113,7 @@ export class Room {
     const isAux = con !== null && con !== m.role;
     const inGame = (s.phase === 'PLAYING' || s.phase === 'ENDED') && lp !== null;
     const wall = (t: number): number => (t > g ? Math.round(now + t - g) : 0);
+    const budget = this.d.hints.state();
     const active = s.phase === 'PLAYING' ? (s.director?.active ?? null) : null;
     const consoleLocked = active?.type === 'locked_console' && active.targetRole === con;
 
@@ -1118,6 +1159,7 @@ export class Room {
       })),
       lobby: {
         open: set.lobbyOpen,
+        closed: this.closed,
         countdownEndsAt: s.countdownEndsAt === null ? null : Math.round(s.countdownEndsAt),
         minTeamSize: this.d.cfg.minTeamSize,
         maxTeamSize: this.d.cfg.maxTeamSize,
@@ -1147,6 +1189,8 @@ export class Room {
         delivered: Object.entries(s.puzzles).flatMap(([puzzleId, p]) =>
           p.hints.map((h) => ({ puzzleId, tier: h.tier, text: h.text, revealedBad: h.bad && h.revealed })),
         ),
+        teamLeft: Math.max(0, budget.limit - budget.used),
+        teamLimit: budget.limit,
       },
       scram: {
         ready: this.scramReady,
@@ -1192,6 +1236,9 @@ export class Room {
       ),
       zoneIndex: s.zoneIdx,
       solved: s.stats.solved,
+      /** Puzzles and metas in the team's pack; 0 while it has none. */
+      total: this.d.pack()?.slots.size ?? 0,
+      closed: this.closed,
       lastSolveMs: s.stats.lastSolveGt,
       members: s.members.map((m) => ({ username: m.username, role: m.role, online: this.online.has(m.key), ready: m.ready })),
     };
