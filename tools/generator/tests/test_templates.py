@@ -67,7 +67,11 @@ def test_cost_grows_with_k(template):
 
 @pytest.mark.parametrize("template", list(ALL.values()), ids=list(ALL))
 def test_cost_scale(template):
-    """Normal-variant cost stays near the documented scale (about 4.5 gentle core, 2.2 gentle meta)."""
+    """Normal-variant cost stays near the documented scale (about 4.5 gentle core, 2.2 gentle meta). Each easy-zone
+    template has its own band (docs/EASY_ZONES.md); the old templates keep their old one."""
     mean = statistics.mean(template.cost(build(template, s, "normal")[0], profile="gentle") for s in range(25))
-    lo, hi = (1.8, 3.5) if template.is_meta else (3.5, 6.0)
+    if getattr(template, "easy_zone", 0):
+        lo, hi = template.cost_band
+    else:
+        lo, hi = (1.8, 3.5) if template.is_meta else (3.5, 6.0)
     assert lo <= mean <= hi, mean

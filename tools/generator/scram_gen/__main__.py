@@ -15,7 +15,7 @@ from .model import build_valid
 from .packwriter import Config, generate, report
 from .seeds import resolve_master_seed, slot_stream
 from .template import ROLES, VARIANT_K, VARIANTS
-from .templates import ALL, CORE, META
+from .templates import ALL, CORE, EASY, META
 
 DEV_PACK_KEY = "_dev"
 
@@ -30,6 +30,7 @@ def _config(args) -> Config:
         emit_answers=args.emit_answers,
         target=args.difficulty_target,
         profile=args.profile,
+        easy_zones=not args.classic_zones,
     )
 
 
@@ -57,7 +58,7 @@ def _selftest() -> int:
                     return build_valid(t, slot_stream(seed, "selftest", t.id, vi), VARIANT_K[v], frags)[1]
 
                 failures += [f"{t.id}/{v}/seed {seed}: {f}" for f in run_checks(t, make(), make, frags, aux_seed=seed)["failures"]]
-    print(f"templates: {len(CORE)} core, {len(META)} meta checked over 5 seeds x 3 variants")
+    print(f"templates: {len(CORE)} core, {len(META)} meta, {len(EASY)} easy-zone checked over 5 seeds x 3 variants")
     with tempfile.TemporaryDirectory() as tmp:
         outs = [Path(tmp) / name for name in ("a", "b")]
         codes = [generate(77, keys, out, Config(emit_answers=True), log=lambda _m: None) for out, keys in zip(outs, (["t-1", "t-2"], ["t-2", "t-1"]))]
@@ -84,6 +85,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--difficulty-target", type=float, default=None, help="team difficulty target (default: from the cost models)")
         p.add_argument("--master-seed-file", type=Path, default=None, help="file containing master seed")
         p.add_argument("--profile", choices=("gentle", "standard"), default="gentle", help="difficulty profile (default: gentle)")
+        p.add_argument("--classic-zones", action="store_true", help="the old layout, without the easy first two zones (reproduces packs made before them)")
 
     dev = sub.add_parser("dev", help="dev packs for team-01..team-N plus the shared _dev pack")
     dev.add_argument("--teams", type=int, required=True)

@@ -23,6 +23,20 @@ def _deal(rng: np.random.Generator, ids: list[str], n: int) -> list[str]:
     return (shuffled(rng, ids) + shuffled(rng, ids))[:n]
 
 
+def apply_easy_zones(plan: dict, easy: dict[int, tuple[tuple[str, ...], str]]) -> dict:
+    """The plan with the puzzles and the meta of the first zones a team plays replaced by the easy ones.
+
+    ``easy`` maps a play position (1 = the zone played first) to (puzzle ids in ramp order, meta id). Nothing is drawn
+    here, so the zones played later keep exactly the templates, key owners and fragment holders of ``plan``.
+    """
+    zones = [dict(z) for z in plan["zones"]]
+    by_id = {z["id"]: z for z in zones}
+    for position, zone_id in enumerate(plan["zoneOrder"], start=1):
+        if position in easy:
+            by_id[zone_id]["templates"], by_id[zone_id]["meta"] = list(easy[position][0]), easy[position][1]
+    return {**plan, "zones": zones}
+
+
 def assign(rng: np.random.Generator, core_ids: list[str], meta_ids: list[str], n_zones: int = 4, profile: str = "gentle") -> dict:
     """{"zoneOrder": [...], "zones": [{id, name, templates, meta, keyOwnerRole, fragmentRoles}]} in Z1..Zn order."""
     if not 3 <= n_zones <= len(ZONES):

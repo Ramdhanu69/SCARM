@@ -15,6 +15,14 @@ const TITLES: [string, TemplateId][] = [
   ['Sensor Drift (Data Analysis)', 'sensor_drift'],
   ['Zone Key Cipher (Vigenere Cipher)', 'meta_cipher'],
   ['Zone Key Ledger (Lookup Tables and Checksums)', 'meta_lookup'],
+  ['Gauge Check (find the gauge outside its limits)', 'gauge_check'],
+  ['Rod Order (insert the rods in the right order)', 'rod_order'],
+  ['Power Cut (find the first load to switch off)', 'power_cut'],
+  ['Pump Circle (find the pumps that wait for each other)', 'pump_circle'],
+  ['Door Log (follow the door through its events)', 'door_state'],
+  ['Alarm Count (count the alarms in one area)', 'alarm_count'],
+  ['Zone Key Join (build the zone key from three fragments)', 'meta_key_join'],
+  ['Zone Key Swap (build the zone key and swap its letters)', 'meta_key_swap'],
 ];
 
 const ROLES: Role[] = ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'];
@@ -28,6 +36,17 @@ describe('templateOf', () => {
   it('falls back to block ids when the title is missing or unknown', () => {
     expect(templateOf(null, ['z1p1:notes', 'z1p1:wiremap'])).toBe('breaker_panel');
     expect(templateOf('Something New (Graphs)', ['z2p3:topology'])).toBe('coolant_network');
+  });
+
+  it('knows the easy-zone puzzles by a block id of their own', () => {
+    expect(templateOf(null, ['z1p1:job_safety_officer', 'z1p1:gaugelimits'])).toBe('gauge_check');
+    expect(templateOf(undefined, ['z1p2:rodcodes'])).toBe('rod_order');
+    expect(templateOf('', ['z1p3:loadcodes'])).toBe('power_cut');
+    expect(templateOf(null, ['z2p1:restartcodes'])).toBe('pump_circle');
+    expect(templateOf(null, ['z2p2:doorcodes'])).toBe('door_state');
+    expect(templateOf(null, ['z2p3:countcodes'])).toBe('alarm_count');
+    expect(templateOf(null, ['z1m:end'])).toBe('meta_key_join');
+    expect(templateOf(null, ['z2m:swap'])).toBe('meta_key_swap');
   });
 
   it('prefers the title over block ids', () => {
@@ -75,6 +94,7 @@ describe('briefingFor', () => {
 const ALL_TEMPLATES: TemplateId[] = [
   'control_rods', 'coolant_network', 'pump_standoff', 'power_budget', 'breaker_panel', 'incident_db', 'packet_forensics',
   'door_lock', 'sensor_drift', 'legacy_controller', 'meta_taps', 'meta_cipher', 'meta_lookup',
+  'gauge_check', 'rod_order', 'power_cut', 'pump_circle', 'door_state', 'alarm_count', 'meta_key_join', 'meta_key_swap',
 ];
 
 describe('stepsFor', () => {

@@ -20,5 +20,8 @@ def _discover() -> dict[str, Template]:
 
 
 ALL: dict[str, Template] = _discover()
-CORE: dict[str, Template] = {k: v for k, v in ALL.items() if not v.is_meta}
-META: dict[str, Template] = {k: v for k, v in ALL.items() if v.is_meta}
+# The easy-zone puzzles (Zone 1 and 2 of every team, see docs/EASY_ZONES.md) are drawn by position, never by the
+# legacy assignment, so CORE and META below are the legacy templates only: Zone 3 and 4 draw from exactly these.
+EASY: dict[str, Template] = {k: v for k, v in ALL.items() if getattr(v, "easy_zone", 0)}
+CORE: dict[str, Template] = {k: v for k, v in ALL.items() if not v.is_meta and k not in EASY}
+META: dict[str, Template] = {k: v for k, v in ALL.items() if v.is_meta and k not in EASY}

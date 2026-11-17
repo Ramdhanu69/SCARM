@@ -16,7 +16,16 @@ export type TemplateId =
   | 'legacy_controller'
   | 'meta_taps'
   | 'meta_cipher'
-  | 'meta_lookup';
+  | 'meta_lookup'
+  // The easy zones (the first two zones every team plays).
+  | 'gauge_check'
+  | 'rod_order'
+  | 'power_cut'
+  | 'pump_circle'
+  | 'door_state'
+  | 'alarm_count'
+  | 'meta_key_join'
+  | 'meta_key_swap';
 
 export const ROLE_NAME: Record<Role, string> = {
   ENGINEER: 'Engineer',
@@ -39,6 +48,14 @@ const TITLE_START: [string, TemplateId][] = [
   ['zone key assembly', 'meta_taps'],
   ['zone key cipher', 'meta_cipher'],
   ['zone key ledger', 'meta_lookup'],
+  ['gauge check', 'gauge_check'],
+  ['rod order', 'rod_order'],
+  ['power cut', 'power_cut'],
+  ['pump circle', 'pump_circle'],
+  ['door log', 'door_state'],
+  ['alarm count', 'alarm_count'],
+  ['zone key join', 'meta_key_join'],
+  ['zone key swap', 'meta_key_swap'],
 ];
 
 /** Block id suffixes (the part after "instanceId:") that only one template uses. */
@@ -56,6 +73,8 @@ const BLOCK_SUFFIX: Record<string, TemplateId> = {
   taps: 'meta_taps', house: 'meta_taps',
   alphabet: 'meta_cipher', keyword: 'meta_cipher',
   codes: 'meta_lookup', weights: 'meta_lookup',
+  gaugelimits: 'gauge_check', rodcodes: 'rod_order', loadcodes: 'power_cut', restartcodes: 'pump_circle',
+  doorcodes: 'door_state', countcodes: 'alarm_count', end: 'meta_key_join', swap: 'meta_key_swap',
 };
 
 export function templateOf(title: string | null | undefined, blockIds: string[] = []): TemplateId | null {
@@ -461,9 +480,233 @@ const GUIDES: Record<TemplateId, Guide> = {
       },
     },
   },
+  gauge_check: {
+    goal: 'Find the one gauge that is outside its allowed limits, then look up its start-up code.',
+    roles: {
+      ENGINEER: {
+        holds: 'the start-up code table and which loop is in service',
+        job: [
+          'You have a table with a start-up code for every gauge, in a Loop A column and a Loop B column.',
+          'Wait until the Safety Officer names the faulty gauge. Use the column of the loop that is in service.',
+          'The code you find is the answer. Type it.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the readings of half of the gauges',
+        job: [
+          'You have the readings of half of the gauges.',
+          'Read your table out loud to the Safety Officer: the name of the gauge and its reading, one gauge at a time.',
+          'The Hacker reads out the other half of the gauges.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the lowest and the highest allowed value of every gauge',
+        job: [
+          'You have the lowest and the highest allowed value of every gauge.',
+          'Listen to the readings from the Operator and the Hacker. Compare each one with its limits.',
+          'Exactly one gauge is below its lowest or above its highest value. Tell the Engineer its name.',
+        ],
+      },
+      HACKER: {
+        holds: 'the readings of the other half of the gauges',
+        job: [
+          'You have the readings of the other half of the gauges.',
+          'Read your table out loud to the Safety Officer: the name of the gauge and its reading, one gauge at a time.',
+          'The Operator reads out the first half of the gauges.',
+        ],
+      },
+    },
+  },
+  rod_order: {
+    goal: 'Find which rod goes in at the place the start-up check asks for, then look up its code.',
+    roles: {
+      ENGINEER: {
+        holds: 'the start-up check: which place is asked for (1st, 2nd, 3rd ...)',
+        job: [
+          'You have the start-up check. It asks for the rod that goes in at one place: 1st, 2nd, 3rd and so on.',
+          'Tell the Safety Officer which place is asked for.',
+          'When the Hacker gives you the code of the rod in that place, type it as the answer.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'which rods are IN and which are OUT',
+        job: [
+          'You have the rod positions: every rod is IN or OUT.',
+          'Tell the Safety Officer the id of every rod that is OUT.',
+          'Rods that are IN need nothing from you.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the insertion rules: which rod goes in before which',
+        job: [
+          'You have the insertion rules. Each rule says that one rod goes in before another.',
+          'A rule counts only when both of its rods are OUT. Ask the Operator which rods are OUT.',
+          'The rules that count give one single order. Tell the Hacker which rod stands in the place the Engineer asked for.',
+        ],
+      },
+      HACKER: {
+        holds: 'the code of every rod',
+        job: [
+          'You have a code for every rod.',
+          'Wait until the Safety Officer names a rod, then find it in your table.',
+          'Tell the Engineer the code of that rod.',
+        ],
+      },
+    },
+  },
+  power_cut: {
+    goal: 'Find the first load that has to be switched off when the backup supply is too small, then look up its code.',
+    roles: {
+      ENGINEER: {
+        holds: 'the backup budget in kW',
+        job: [
+          'You have the backup budget: how many kW the supply can give.',
+          'Tell the Operator the budget.',
+          'When the Hacker gives you the code of the first load that is cut, type it as the answer.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the draw of every load in kW',
+        job: [
+          'You have the draw of every load in kW.',
+          'Switch the loads on in the order the Safety Officer reads them, and keep a running total.',
+          'The first load that takes the total above the budget is cut. Tell the Hacker its name.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the loads with their priority numbers, and which of them are PROTECTED',
+        job: [
+          'You have the load list. Each load has a priority number, and some loads are marked PROTECTED.',
+          'PROTECTED loads are switched on first. After them come the other loads, priority 1 first.',
+          'Read the loads to the Operator one at a time, in that order.',
+        ],
+      },
+      HACKER: {
+        holds: 'the code of every load',
+        job: [
+          'You have a code for every load.',
+          'Wait until the Operator names the first load that is cut, then find it in your table.',
+          'Tell the Engineer its code.',
+        ],
+      },
+    },
+  },
+  pump_circle: {
+    goal: 'Find the three pumps that wait for each other, pick the one to restart, then look up its restart code.',
+    roles: {
+      ENGINEER: {
+        holds: 'the restart code of every pump',
+        job: [
+          'You have a restart code for every pump.',
+          'Wait until the Safety Officer names the pump to restart.',
+          'Find that pump in your table and type its restart code as the answer.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'who each pump waits for',
+        job: [
+          'You have the list of who each pump waits for.',
+          'Ignore the row of the OFFLINE pump. Follow the arrows until three pumps wait for each other in a circle.',
+          'Tell the Safety Officer the three pumps of that circle.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the restart rule: the LOWEST or the HIGHEST pump number of the circle',
+        job: [
+          'You have the restart rule: restart the pump with the LOWEST or the HIGHEST number in the circle.',
+          'Wait until the Operator gives you the three pumps of the circle.',
+          'Tell the Engineer the number of the pump to restart.',
+        ],
+      },
+      HACKER: {
+        holds: 'which pump is OFFLINE',
+        job: [
+          'You have the pump status: every pump is ONLINE or OFFLINE.',
+          'Tell the Operator which pump is OFFLINE. An OFFLINE pump is not waiting for anyone.',
+          'Then help the Operator follow the arrows.',
+        ],
+      },
+    },
+  },
+  door_state: {
+    goal: 'Follow the door through the events that count, then look up the code for the state it ends in.',
+    roles: {
+      ENGINEER: {
+        holds: 'the code for every final state and door',
+        job: [
+          'You have a table of codes: one for every final state and door.',
+          'Wait for the door number from the Operator and the final state from the Safety Officer.',
+          'Find the row of that state and the column of that door, and type the code.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the door event log and the door number',
+        job: [
+          'You have the door event log and the door number.',
+          'Skip every line of the OFFLINE reader. Read the events that are left to the Safety Officer, from the top to the bottom.',
+          'Tell the Engineer the door number.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the door rules and the starting state',
+        job: [
+          'You have the door rules: a table that says which state comes next, and the starting state.',
+          'Start in the starting state. For each event, find the row of the state and the column of the event.',
+          'Tell the Engineer the state the door is in after the last event.',
+        ],
+      },
+      HACKER: {
+        holds: 'which card readers are ONLINE or OFFLINE',
+        job: [
+          'You have the card reader status: every reader is ONLINE or OFFLINE.',
+          'Tell the Operator which reader is OFFLINE. Its lines in the log must be ignored.',
+          'Then help the Operator check which lines are left.',
+        ],
+      },
+    },
+  },
+  alarm_count: {
+    goal: 'Count how many different alarms came from one area, then look up the code for that number.',
+    roles: {
+      ENGINEER: {
+        holds: 'the area to check, and the table from a count to a code',
+        job: [
+          'You start the chain: your start-up check names one area.',
+          'Tell the Hacker the area. Later the Safety Officer tells you how many different alarms came from it.',
+          'Find that number in your table and type its code as the answer.',
+        ],
+      },
+      OPERATOR: {
+        holds: 'the alarm log: time, sensor and alarm number',
+        job: [
+          'You have the alarm log. An alarm number can come back later in the log.',
+          'Look only at the rows of the sensors the Hacker names.',
+          'Read the alarm number of each of those rows to the Safety Officer, repeats included.',
+        ],
+      },
+      SAFETY_OFFICER: {
+        holds: 'the counting rule: each different alarm number counts once',
+        job: [
+          'You have the counting rule.',
+          'Listen to the alarm numbers the Operator reads out. Count each different number once, even when you hear it again.',
+          'Tell the Engineer how many different alarm numbers you counted.',
+        ],
+      },
+      HACKER: {
+        holds: 'which area every sensor is in',
+        job: [
+          'You have the sensor list: which area each sensor is in.',
+          'Ask the Engineer for the area, and find all the sensors in it.',
+          'Tell the Operator the names of those sensors.',
+        ],
+      },
+    },
+  },
   meta_taps: { goal: "Join the zone's three fragments, rotate the result, then read out the tapped characters.", roles: null },
   meta_cipher: { goal: "Take letters from the zone's three fragments and encrypt them with the key word.", roles: null },
   meta_lookup: { goal: "Turn each of the zone's three fragments into one weighted total.", roles: null },
+  meta_key_join: { goal: "Build the zone key from the zone's three fragments by following three plain steps.", roles: null },
+  meta_key_swap: { goal: "Build the zone key from the zone's three fragments, then swap every letter with the swap table.", roles: null },
 };
 
 const ROLE_ORDER: Role[] = ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'];
@@ -507,7 +750,7 @@ export function briefingFor(template: TemplateId | null, role: Role): Briefing {
  * Three to five plain steps per puzzle type and role: read your piece, tell a teammate, wait for
  * theirs, combine, answer. `{ROLE}` tokens are replaced with the role name and who plays it.
  */
-const STEPS: Record<Exclude<TemplateId, 'meta_taps' | 'meta_cipher' | 'meta_lookup'>, Record<Role, string[]>> = {
+const STEPS: Record<Exclude<TemplateId, 'meta_taps' | 'meta_cipher' | 'meta_lookup' | 'meta_key_join' | 'meta_key_swap'>, Record<Role, string[]>> = {
   control_rods: {
     ENGINEER: [
       'Open the precedence drawing. An arrow X -> Y means channel X goes in before channel Y.',
@@ -776,6 +1019,164 @@ const STEPS: Record<Exclude<TemplateId, 'meta_taps' | 'meta_cipher' | 'meta_look
       'Tell the team the word size and the name of the output register.',
       'For each instruction the {HACKER} reads, say exactly what it does.',
       'Remind the team: every result wraps around the word size.',
+    ],
+  },
+  gauge_check: {
+    ENGINEER: [
+      'Read the start-up check and find which loop is in service.',
+      'Wait until the {SAFETY_OFFICER} names the faulty gauge.',
+      'Find that gauge in your code table and take the code in the column of the loop in service.',
+      'Type that code as the answer.',
+    ],
+    OPERATOR: [
+      'Open your gauge readings.',
+      'Read them to the {SAFETY_OFFICER}, one gauge at a time: the name first, then the reading.',
+      'Check with the {HACKER} that every gauge was read out by one of you.',
+      'Wait until the {SAFETY_OFFICER} names the faulty gauge.',
+    ],
+    SAFETY_OFFICER: [
+      'Open the allowed limits: a lowest and a highest value for every gauge.',
+      'Listen to the readings from the {OPERATOR} and the {HACKER}, and compare each one with its limits.',
+      'Find the one gauge that is below its lowest or above its highest value.',
+      'Tell the {ENGINEER} the name of that gauge.',
+    ],
+    HACKER: [
+      'Open your gauge readings. They are the gauges the Operator does not have.',
+      'Read them to the {SAFETY_OFFICER}, one gauge at a time: the name first, then the reading.',
+      'Check with the {OPERATOR} that every gauge was read out by one of you.',
+      'Wait until the {SAFETY_OFFICER} names the faulty gauge.',
+    ],
+  },
+  rod_order: {
+    ENGINEER: [
+      'Read which place the start-up check asks for: 1st, 2nd, 3rd and so on.',
+      'Tell the {SAFETY_OFFICER} the place.',
+      'Wait until the {HACKER} gives you the code of the rod in that place.',
+      'Type that code as the answer.',
+    ],
+    OPERATOR: [
+      'Open the rod positions and find the rods that are OUT.',
+      'Read the id of every OUT rod to the {SAFETY_OFFICER}.',
+      'Say that the rods that are IN do not count.',
+      'Wait until the {SAFETY_OFFICER} has found the order.',
+    ],
+    SAFETY_OFFICER: [
+      'Open the insertion rules.',
+      'Ask the {OPERATOR} which rods are OUT, and the {ENGINEER} which place is wanted.',
+      'Cross out every rule that mentions a rod that is IN.',
+      'Put the OUT rods in order with the rules that are left.',
+      'Tell the {HACKER} the rod that stands in the wanted place.',
+    ],
+    HACKER: [
+      'Open the rod codes.',
+      'Wait until the {SAFETY_OFFICER} names a rod.',
+      'Find that rod in your table and read its code.',
+      'Tell the {ENGINEER} the code.',
+    ],
+  },
+  power_cut: {
+    ENGINEER: [
+      'Read the backup budget in kW.',
+      'Tell the {OPERATOR} the budget.',
+      'Wait until the {HACKER} gives you the code of the first load that is cut.',
+      'Type that code as the answer.',
+    ],
+    OPERATOR: [
+      'Ask the {ENGINEER} for the budget.',
+      'Write down the loads in the order the {SAFETY_OFFICER} reads them.',
+      "Add each load's draw to a running total.",
+      'Stop at the first load that takes the total above the budget.',
+      'Tell the {HACKER} the name of that load.',
+    ],
+    SAFETY_OFFICER: [
+      'Open the load list with the priority numbers.',
+      'Put the PROTECTED loads first, then the other loads by priority number, 1 first.',
+      'Read the loads to the {OPERATOR} one at a time, in that order.',
+      'Wait until each name is written down before you read the next one.',
+    ],
+    HACKER: [
+      'Open the load codes.',
+      'Wait until the {OPERATOR} names the first load that is cut.',
+      'Find that load in your table and read its code.',
+      'Tell the {ENGINEER} the code.',
+    ],
+  },
+  pump_circle: {
+    ENGINEER: [
+      'Open the restart codes. There is one for every pump.',
+      'Wait until the {SAFETY_OFFICER} names the pump to restart.',
+      'Find that pump in your table.',
+      'Type its restart code as the answer.',
+    ],
+    OPERATOR: [
+      'Open the list of who each pump waits for.',
+      'Ask the {HACKER} which pump is OFFLINE, and ignore its row.',
+      'Follow the arrows until three pumps wait for each other in a circle.',
+      'Tell the {SAFETY_OFFICER} the three pumps of that circle.',
+    ],
+    SAFETY_OFFICER: [
+      'Read the restart rule: the LOWEST or the HIGHEST pump number.',
+      'Wait until the {OPERATOR} gives you the three pumps of the circle.',
+      'Pick the pump the rule asks for.',
+      'Tell the {ENGINEER} the number of that pump.',
+    ],
+    HACKER: [
+      'Open the pump status and find the pump that is OFFLINE.',
+      'Tell the {OPERATOR} its number. An OFFLINE pump is not waiting for anyone.',
+      'Help the {OPERATOR} follow the arrows from pump to pump.',
+      'Check the circle the team finds: it must not contain the OFFLINE pump.',
+    ],
+  },
+  door_state: {
+    ENGINEER: [
+      'Open the table of codes: one for every final state and door.',
+      'Wait for the door number from the {OPERATOR}.',
+      'Wait for the final state from the {SAFETY_OFFICER}.',
+      'Find the row of that state and the column of that door, and type the code.',
+    ],
+    OPERATOR: [
+      'Open the door event log and the door number.',
+      'Ask the {HACKER} which reader is OFFLINE, and skip its lines.',
+      'Read the events that are left to the {SAFETY_OFFICER}, from the top to the bottom.',
+      'Tell the {ENGINEER} the door number.',
+    ],
+    SAFETY_OFFICER: [
+      'Open the door rules and the starting state.',
+      'Listen to the events the {OPERATOR} reads out, one at a time.',
+      'For each event, find the row of the current state and the column of the event. The cell is the new state.',
+      'Tell the {ENGINEER} the state after the last event.',
+    ],
+    HACKER: [
+      'Open the card reader status and find the reader that is OFFLINE.',
+      'Tell the {OPERATOR} its letter. Its lines in the log must be ignored.',
+      'Help the {OPERATOR} check that the right lines are skipped.',
+      'Check the events the team uses against the log.',
+    ],
+  },
+  alarm_count: {
+    ENGINEER: [
+      'Read the area named in the start-up check.',
+      'Tell the {HACKER} the area.',
+      'Wait until the {SAFETY_OFFICER} tells you how many different alarms came from it.',
+      'Find that number in your table and type its code.',
+    ],
+    OPERATOR: [
+      'Open the alarm log.',
+      'Wait until the {HACKER} names the sensors of the area.',
+      'Read the alarm number of every row of those sensors to the {SAFETY_OFFICER}, repeats included.',
+      'Skip the rows of all other sensors.',
+    ],
+    SAFETY_OFFICER: [
+      'Read the counting rule: each different alarm number counts once.',
+      'Listen to the alarm numbers the {OPERATOR} reads out, and write them in a list.',
+      'Cross out a number that you already have: it is the same alarm.',
+      'Tell the {ENGINEER} how many different numbers are left.',
+    ],
+    HACKER: [
+      'Open the sensor list: which area each sensor is in.',
+      'Ask the {ENGINEER} which area is wanted.',
+      'Find every sensor in that area.',
+      'Tell the {OPERATOR} the names of those sensors.',
     ],
   },
 };

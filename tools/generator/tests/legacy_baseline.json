@@ -1,0 +1,258 @@
+{
+ "about": "Fingerprints of packs made by the generator before the easy zones existed (git commit 5c81fa8), dev master seed 1234. See tests/test_legacy_zones.py.",
+ "commit": "5c81fa8",
+ "difficultyTarget": 63.58,
+ "masterSeed": 1234,
+ "teams": {
+  "_dev": {
+   "late": [
+    {
+     "answersSha": "09ed02436c00c118f8f4c3038e1acbf483f5a5b008b8cfc1ecd991296f507e98",
+     "keySha": "3d2752b8963b949d36b9fbcb9d0f5cb9a5162e6583f928d48db0f58fe475296b",
+     "position": 3,
+     "zone": "Z2",
+     "zoneSha": "ce338685792d1dd6373d6cbd865ff424c22fce682c716a3703d8f297bccd302c"
+    },
+    {
+     "answersSha": "63ca14c09215c372de7abfc9d00a78e0d60c8136d1fdc2fab55488b0771949bd",
+     "keySha": "3734226ffea1d81b44b5244da7c206e0c41cba9190710a70edff514b52378991",
+     "position": 4,
+     "zone": "Z4",
+     "zoneSha": "5fc29a9e52a38da8028d6a79454eb76f2e6c15dce2be615697459a69439e4365"
+    }
+   ],
+   "packSha": "ab200710c71cb64601f4952569e4a2fe2556b8471843fab75dba85765646485e",
+   "zoneOrder": [
+    "Z1",
+    "Z3",
+    "Z2",
+    "Z4"
+   ]
+  },
+  "team-01": {
+   "late": [
+    {
+     "answersSha": "06172a1642eaea176300aa550ed8dfc18bbade7ab772c04809ef576ecc2b01de",
+     "keySha": "5ff822ff2d3074ef2b2d21b4dd3829e60afa47e595035837690b109fb630d42f",
+     "position": 3,
+     "zone": "Z2",
+     "zoneSha": "e08c7d2d94818473934974891da0656855697d7e3a637a3c09ccfd3bc8ce8eb5"
+    },
+    {
+     "answersSha": "de55c3d3c38f5cd6b923b9261bd2e63c9668512a4c3384365ebf4b15cb3c40b0",
+     "keySha": "338f7d0d39bf029198a0d519d69f35bf84db97aca10df239c44a92d27892ecb4",
+     "position": 4,
+     "zone": "Z3",
+     "zoneSha": "63efbf857a5167161bed37d90e1496a38daae182ba89cec51c2bbdef9b735cc5"
+    }
+   ],
+   "packSha": "b8e282580b49f9699e868bf1e633b7ec4ffeb9053ca575ea328ebad4aa30de0d",
+   "zoneOrder": [
+    "Z1",
+    "Z4",
+    "Z2",
+    "Z3"
+   ]
+  },
+  "team-02": {
+   "late": [
+    {
+     "answersSha": "44e085d6fead37dce81c7899ce68d26e2d0870ca6862f34202bc63668fbb3806",
+     "keySha": "c218cf82549725dd36661f22bb5533ce23e6c6c4f61831c5eb402090e784c496",
+     "position": 3,
+     "zone": "Z3",
+     "zoneSha": "2aa69b46c0549d116e6155b77456bf7fb722fc3d189b0e0136288dead06116f5"
+    },
+    {
+     "answersSha": "26ce84d41ab426709c431fd3c8f877b980616af49ca38ea48791929737a35287",
+     "keySha": "f128c941a2be074bb584c79cdc7f86a3c58c7c788a448fa1cf68c20df959c661",
+     "position": 4,
+     "zone": "Z2",
+     "zoneSha": "ef97be692fe6af9b403d3ddb30e1b6ab1c9b07396ec8573820f521680bc3fe7f"
+    }
+   ],
+   "packSha": "b739bc7926c4e82202f03b82289c17b69d89ead2e62c2f2297b4d7c5197673e6",
+   "zoneOrder": [
+    "Z1",
+    "Z4",
+    "Z3",
+    "Z2"
+   ]
+  },
+  "team-03": {
+   "late": [
+    {
+     "answersSha": "2d23efea21d6f9d7d09798488e4b067d4b66fe272cb426ab1a4fad3395b3f0fa",
+     "keySha": "7403e6c1123a0a69251cd1c2188c5577e890fd1675c644a2fd2819a27f9296de",
+     "position": 3,
+     "zone": "Z2",
+     "zoneSha": "11c06ad7764396d42934b0d0d81f555a675c04276ce250d56ff263f7c51d4e4c"
+    },
+    {
+     "answersSha": "8e689e6d3d5d374dff8f2e8f09f40e826946447ba3f8efff8882ec1a74bbf773",
+     "keySha": "1dbf8434f2db2eb3bcbd3e9a0cadbdc2f53d841fb03299108e7884b222b72ded",
+     "position": 4,
+     "zone": "Z3",
+     "zoneSha": "94e08182e3159b3db8b209560892f3e34ba21a6148525fa8750fdfd55aea8f27"
+    }
+   ],
+   "packSha": "4856fb1f8f444646bd0144bdc1e63026809eec1d598ac3ca75ea78eba206601d",
+   "zoneOrder": [
+    "Z1",
+    "Z4",
+    "Z2",
+    "Z3"
+   ]
+  },
+  "team-04": {
+   "late": [
+    {
+     "answersSha": "5fe4cd40940759fd54926272c27f50246863c2ab1c94555b17cd2c9e3fa1b002",
+     "keySha": "6ad64d8a4be0a71232cd6beb5228aaac492a0c4c21ac19484059ec1a168834f0",
+     "position": 3,
+     "zone": "Z2",
+     "zoneSha": "df624323360bfaaa19b9c8905969d6fe614f1e29e3635e0910e4beaafc6737f7"
+    },
+    {
+     "answersSha": "f4a6c7376a9198e17884c62b779a43b9e650e1f7b94d31157b7f90fb8a3e9a7d",
+     "keySha": "cade5765be5b09ddfe1aa0d51ab9e8a4be77e348188e98401dba4604f88191c7",
+     "position": 4,
+     "zone": "Z1",
+     "zoneSha": "33b562c383fe5efa2df56ce41a7e82c92e3a5cfab95e50359a92d6f67ea87a3b"
+    }
+   ],
+   "packSha": "e00bb73e419c75172f80f2d1d25f712eed7eb30f6774ee9125e613dd5445366b",
+   "zoneOrder": [
+    "Z3",
+    "Z4",
+    "Z2",
+    "Z1"
+   ]
+  },
+  "team-05": {
+   "late": [
+    {
+     "answersSha": "8ba25396abbb45e1dd5925bb0ba4342fe83ea2dbe00249205f7d3ac9bc5b9e9f",
+     "keySha": "60d29e7dbef4034bcfb966d1261b02210e39abb2c6456759f75d0d971087bc7f",
+     "position": 3,
+     "zone": "Z1",
+     "zoneSha": "d17413b9245c030315478d52fdb7151f77f441c2323ff528de92b6f84f5a0181"
+    },
+    {
+     "answersSha": "413c127b1c4ad672410c168c49a7caf2a8678602e12e94685d4118aa44b9b069",
+     "keySha": "66c58203a950c882725b3ad5878d85457125619f84b5a5b3648c3d3faa4b629a",
+     "position": 4,
+     "zone": "Z2",
+     "zoneSha": "49d52318b2c15ee95c36346621ed2e11b3dd6892c1f1ae0120c88b18ec6c8a0a"
+    }
+   ],
+   "packSha": "ffce74dc85a673b936dcbaca4f600f3e945a315d2e192f8db3b8b3434e2a6a2c",
+   "zoneOrder": [
+    "Z3",
+    "Z4",
+    "Z1",
+    "Z2"
+   ]
+  },
+  "team-06": {
+   "late": [
+    {
+     "answersSha": "0fccafb7203384e8ba2b6309fbdc632aa11b30ba622bd936ad2a5eeea4d35858",
+     "keySha": "7ee35e7f6a4b06b2887978da6f947960001d5310ad89e0a738dda2a050e1a1c7",
+     "position": 3,
+     "zone": "Z1",
+     "zoneSha": "06476d3ef9db15a3e162ac122e1aebf5dfd00b3644066a14c604b0282005a815"
+    },
+    {
+     "answersSha": "41afb0d62f5fae062c7bc936546ded1365dac9066bfc33e8902ded961cfff577",
+     "keySha": "1b3ff1258876efeaa810f4865d2aad6062b7c827b76c882119367fd22ed7e35f",
+     "position": 4,
+     "zone": "Z2",
+     "zoneSha": "d09074f8df11847ead81306b44faeaaf459c283605903a25f63a8f9f2a1fdc72"
+    }
+   ],
+   "packSha": "1cfd52af34f2a7e08235cd44ab3e339b53c776c6be2bea20f5536a1f84c27617",
+   "zoneOrder": [
+    "Z3",
+    "Z4",
+    "Z1",
+    "Z2"
+   ]
+  },
+  "team-07": {
+   "late": [
+    {
+     "answersSha": "9101881f2b371d4f0ac179951227a1488213935f5efc0f1d7c6a98231831c42f",
+     "keySha": "8a9f535ab43ee5f9cf4916e4914e07df107eb83ee13190046636993d9108481a",
+     "position": 3,
+     "zone": "Z3",
+     "zoneSha": "e48560fd6187b143e7d5ed70b01e8d939946a1557b42f3bb82768b365afaa523"
+    },
+    {
+     "answersSha": "76c1e89e9bb97317c7fa068ae65c1913d855cc3ea96e2facb1e838216e6564fa",
+     "keySha": "fce73233f4b5d8b98d131b895e3671fe58c9479874ac6bc382b4cf9d2904a17c",
+     "position": 4,
+     "zone": "Z2",
+     "zoneSha": "b8e78d5a78916785448cecffbfb9159143c281866910470107a795631fc9aba0"
+    }
+   ],
+   "packSha": "ff60993e0644fa49e79cf7229b28e9192b758526acecdfbc88f818eba0a451bb",
+   "zoneOrder": [
+    "Z4",
+    "Z1",
+    "Z3",
+    "Z2"
+   ]
+  },
+  "team-08": {
+   "late": [
+    {
+     "answersSha": "88bad3752a7a498ab76ae14f1a69f866f2ae1c53843e4cb11becb74722ad9600",
+     "keySha": "922a4c58ad1912a691decfc3b1f04886f6bab08085a6ee53b2c8072f8c91ab36",
+     "position": 3,
+     "zone": "Z3",
+     "zoneSha": "740d1c08343f19e7f2d6f084779f16b16d14a5c86606898142c3defaee00d65a"
+    },
+    {
+     "answersSha": "a0820e3db2d3d5c23dc21853e63f2206ba1657f0cd8e6c7285a195324c17d287",
+     "keySha": "00799603bafcee4cb19d787a174114320c8fe40b9af9aa00f99d5d76e475017c",
+     "position": 4,
+     "zone": "Z4",
+     "zoneSha": "c06e8942f11dd2baba8009a711352f399e0a80449fcf6171063b7e912c9dc8be"
+    }
+   ],
+   "packSha": "bd97973047235db93466671572ea117be637d2e09400f9bbe6ef22ca096298ea",
+   "zoneOrder": [
+    "Z1",
+    "Z2",
+    "Z3",
+    "Z4"
+   ]
+  },
+  "team-09": {
+   "late": [
+    {
+     "answersSha": "448e672d3379c042e382a60082ec3ebdeb78ba3895301ccc08553f0f6c302852",
+     "keySha": "e3e729a789628e74a6ae99cc82524773c12fcbc6001f495cb80dbd3c743db4f7",
+     "position": 3,
+     "zone": "Z1",
+     "zoneSha": "c898d28491c35d926b7ffb99cbb6ef6895f0bb6a2785af94bdf7ec05f6704966"
+    },
+    {
+     "answersSha": "a8cc591ab34633b7aa306bc2eb326d58b2f0e7a5cc113792da1ac7a866445d28",
+     "keySha": "5c57411e540b4ba7636958019e0768bf0b90ee1cf21c195d58a7d1b374b45299",
+     "position": 4,
+     "zone": "Z4",
+     "zoneSha": "4de7ac61a79ccf35eb6847701109c861d48b528b4d6670e63f5e0b120f60959c"
+    }
+   ],
+   "packSha": "7fda32a3842d67dc290790803158e8f9cb8c6d2f3dec85489b46a42016db5f01",
+   "zoneOrder": [
+    "Z3",
+    "Z2",
+    "Z1",
+    "Z4"
+   ]
+  }
+ }
+}

@@ -14,15 +14,16 @@ from pathlib import Path
 import jsonschema
 import numpy as np
 
-from .assign import assign
+from .assign import apply_easy_zones, assign
 from .checks import run_checks, string_leaves
+from .easy import EASY_ZONES, ZONE_PAR_MINUTES
 from .hashing import key_hash
 from .helpers import token
 from .model import build_valid, content_hash, finalize
 from .sampler import ParamSampler
 from .seeds import hash32, instance_id, pack_salt, slot_stream, stream
 from .template import ROLES, VARIANT_K, VARIANTS
-from .templates import ALL, CORE, META
+from .templates import ALL, CORE, EASY, META
 
 SCHEMA_FILE = Path(__file__).with_name("pack.schema.json")
 TEAM_KEY_RE = re.compile(r"^[a-z0-9_][a-z0-9_-]{0,63}$")
@@ -47,6 +48,7 @@ class Config:
     tolerance: float = 0.10
     max_attempts: int = 12
     profile: str = "gentle"
+    easy_zones: bool = True  # the first two zones a team plays are the easy ones; False is the old layout (--classic-zones)
 
 
 @dataclass
@@ -72,10 +74,28 @@ def expected_cost(template_id: str, profile: str = "gentle") -> float:
     return statistics.fmean(t.cost(sampler.sample_valid(VARIANT_K["normal"])[0], profile=profile) for _ in range(200))
 
 
-def default_target(n_zones: int, profile: str = "gentle") -> float:
+def easy_layout(cfg: "Config") -> bool:
+    """The first two zones a team plays are the easy ones. The standard profile keeps the old layout."""
+    return cfg.easy_zones and cfg.profile == "gentle"
+
+
+def legacy_zone_cost(profile: str = "gentle") -> float:
+    """Expected normal-variant cost of one zone of the old templates: three puzzles and a meta."""
     core = statistics.fmean(expected_cost(t, profile) for t in CORE)
     meta = statistics.fmean(expected_cost(t, profile) for t in META)
-    return round(n_zones * (3 * core + meta), 2)
+    return 3 * core + meta
+
+
+def easy_zone_cost(position: int, profile: str = "gentle") -> float:
+    ids, meta = EASY_ZONES[position]
+    return sum(expected_cost(t, profile) for t in (*ids, meta))
+
+
+def default_target(n_zones: int, profile: str = "gentle", easy_zones: bool = True) -> float:
+    """The team difficulty target: the easy zones' expected costs plus one old zone's for every other zone."""
+    if not (easy_zones and profile == "gentle"):
+        return round(n_zones * legacy_zone_cost(profile), 2)
+    return round(sum(easy_zone_cost(p, profile) for p in EASY_ZONES) + (n_zones - len(EASY_ZONES)) * legacy_zone_cost(profile), 2)
 
 
 def par_seconds(cost: float) -> int:
@@ -92,12 +112,17 @@ def build_team(master: int, team_key: str, attempt: int, cfg: Config, target: fl
     ext = (attempt,) if attempt else ()
     salt = pack_salt(master, team_key)
     plan = assign(stream(master, team_key, "assign", *ext), list(CORE), list(META), cfg.n_zones, profile=cfg.profile)
+    easy = easy_layout(cfg)
+    if easy:  # no random number is drawn here: the zones played later keep the old plan exactly
+        plan = apply_easy_zones(plan, EASY_ZONES)
+    position = {zone_id: i + 1 for i, zone_id in enumerate(plan["zoneOrder"])}
     key_rng = stream(master, team_key, "keys", *ext)
     k_for = _variant_k(cfg.variants)
     tb = TeamBuild(pack={}, files={}, answers={"teamKey": team_key, "answers": {}, "keys": {}}, content={}, checks=[], attempt=attempt)
     normal_hashes: dict[str, str] = {}
 
-    def build_slot(template, slot_id: str, fragment: dict, fragments: list[dict] | None) -> dict:
+    def build_slot(template, slot_id: str, fragment: dict, fragments: list[dict] | None, floor: float = 0.0) -> dict:
+        """``floor`` keeps an easy zone's ramp: the normal variant may not cost less than the puzzle before it."""
         for retry in range(SLOT_RETRIES):
             makers = {
                 v: (lambda vi=vi, v=v, retry=retry: build_valid(
@@ -106,10 +131,10 @@ def build_team(master: int, team_key: str, attempt: int, cfg: Config, target: fl
             }
             builds = {v: makers[v]() for v in VARIANTS}
             costs = [template.cost(builds[v][0], profile=cfg.profile) for v in VARIANTS]
-            if costs[0] <= costs[1] <= costs[2] or len(cfg.variants) < len(VARIANTS):
+            if (costs[0] <= costs[1] <= costs[2] or len(cfg.variants) < len(VARIANTS)) and round(costs[1], 3) >= floor:
                 break
         else:
-            raise Redraw(f"{slot_id}: variant costs never came out in easy <= normal <= hard order")
+            raise Redraw(f"{slot_id}: variant costs never came out in easy <= normal <= hard order above the ramp floor {floor}")
         variants = {}
         for v in VARIANTS:
             params, built = builds[v]
@@ -131,15 +156,22 @@ def build_team(master: int, team_key: str, attempt: int, cfg: Config, target: fl
     zones = []
     for zone in plan["zones"]:
         n = zone["id"][1:].lower()
-        puzzles, fragments = [], []
+        is_easy = easy and position[zone["id"]] in EASY_ZONES
+        puzzles, fragments, floor = [], [], 0.0
         for j, tid in enumerate(zone["templates"]):
             slot_id = f"z{n}p{j + 1}"
-            frag = {"role": zone["fragmentRoles"][j], "text": token(stream(master, team_key, "frag:" + slot_id, *ext), 6), "source": CORE[tid].titles["reactor"]}
-            puzzles.append(build_slot(CORE[tid], slot_id, frag, None))
+            frag = {"role": zone["fragmentRoles"][j], "text": token(stream(master, team_key, "frag:" + slot_id, *ext), 6), "source": ALL[tid].titles["reactor"]}
+            puzzles.append(build_slot(ALL[tid], slot_id, frag, None, floor))
+            floor = puzzles[-1]["difficulty"] if is_easy else 0.0
             fragments.append(frag)
         owner = zone["keyOwnerRole"]
         key = f"KEY-{token(key_rng, 4, _KEY_ALPHABET)}-{token(key_rng, 4, _KEY_ALPHABET)}"
-        meta = build_slot(META[zone["meta"]], f"z{n}m", {"role": owner, "text": key}, fragments)
+        meta = build_slot(ALL[zone["meta"]], f"z{n}m", {"role": owner, "text": key}, fragments)
+        if is_easy:
+            low, high = ZONE_PAR_MINUTES[position[zone["id"]]]
+            par = sum(s["parSeconds"] for s in [*puzzles, meta])
+            if not low * 60 <= par <= high * 60:  # never happens: tests/test_easy_zones.py proves the worst draw fits
+                raise Redraw(f"{zone['id']}: par {par / 60:.1f} min is outside its {low:g} to {high:g} minute budget")
         zones.append({"id": zone["id"], "name": zone["name"], "puzzles": puzzles, "meta": meta, "keyOwnerRole": owner, "keyHash": key_hash(salt, owner, key), "_key": key})
 
     by_id = {z["id"]: z for z in zones}
@@ -200,6 +232,33 @@ def cross_plaintext(pack: dict, answers: dict) -> list[str]:
     return errs
 
 
+def easy_zone_errors(pack: dict) -> list[str]:
+    """The rules of the easy zones on a pack: the exact puzzles, a ramp that never goes down, the par budget, and only
+    old templates in the zones played after them. A pack made with --classic-zones has no easy zones and passes."""
+    by_id = {z["id"]: z for z in pack["zones"]}
+    play = [by_id[i] for i in pack["zoneOrder"] if i in by_id]
+    if not play or play[0]["puzzles"][0]["templateId"] not in EASY:
+        return []
+    errs: list[str] = []
+    for position, zone in enumerate(play, start=1):
+        slots = [*zone["puzzles"], zone["meta"]]
+        if position not in EASY_ZONES:
+            errs += [f"{s['slotId']}: play position {position} must hold the old templates, has {s['templateId']}" for s in slots if s["templateId"] in EASY]
+            continue
+        ids, meta = EASY_ZONES[position]
+        if [s["templateId"] for s in zone["puzzles"]] != list(ids) or zone["meta"]["templateId"] != meta:
+            errs.append(f"{zone['id']}: play position {position} must hold {list(ids)} and {meta}")
+            continue
+        costs = [s["difficulty"] for s in zone["puzzles"]]
+        if costs != sorted(costs):
+            errs.append(f"{zone['id']}: the puzzles get easier inside the zone: {costs}")
+        low, high = ZONE_PAR_MINUTES[position]
+        par = sum(s["parSeconds"] for s in slots)
+        if not low * 60 <= par <= high * 60:
+            errs.append(f"{zone['id']}: par {par / 60:.1f} min is outside the {low:g} to {high:g} minute budget of play position {position}")
+    return errs
+
+
 def lint_pack(pack: dict, files_dir: Path | None) -> list[str]:
     """The structural rules of apps/server/src/packs.ts lintPack, plus the fragment/key contracts."""
     errs: list[str] = []
@@ -251,7 +310,7 @@ def lint_pack(pack: dict, files_dir: Path | None) -> list[str]:
         errs.append("final.keyHashesByRole does not match the zone keys")
     if len(pack["zones"]) == len(ROLES) and len(expect) != len(ROLES):
         errs.append("with 4 zones the key owners must be a permutation of the roles")
-    return errs
+    return errs + easy_zone_errors(pack)
 
 
 @functools.lru_cache(maxsize=1)
@@ -286,7 +345,7 @@ def generate(master: int, team_keys: list[str], out_dir: Path, cfg: Config, log=
     if bad or len(set(team_keys)) != len(team_keys) or not team_keys:
         log(f"invalid, duplicate or missing team keys: {bad[:5]}")
         return 1
-    target = cfg.target if cfg.target is not None else default_target(cfg.n_zones, profile=cfg.profile)
+    target = cfg.target if cfg.target is not None else default_target(cfg.n_zones, profile=cfg.profile, easy_zones=cfg.easy_zones)
     out_dir.mkdir(parents=True, exist_ok=True)
     seen_content: dict[str, str] = {}
     seen_unique: dict[str, str] = {}
@@ -367,12 +426,21 @@ def write_reports(out_dir: Path, built: list[TeamBuild], target: float, cfg: Con
         q["rate"] = round(q["textbookDiffers"] / q["instances"], 4)
     totals = {tb.pack["teamKey"]: tb.pack["difficulty"]["total"] for tb in built}
     values = list(totals.values()) or [0.0]
+    par_by_position: dict[int, list[int]] = {}
+    for tb in built:
+        zone_of = {z["id"]: z for z in tb.pack["zones"]}
+        for position, zone_id in enumerate(tb.pack["zoneOrder"], start=1):
+            z = zone_of[zone_id]
+            par_by_position.setdefault(position, []).append(sum(s["parSeconds"] for s in [*z["puzzles"], z["meta"]]))
     difficulty = {
         "mode": mode,
         "masterSeedFingerprint": master_fingerprint,
         "target": target, "tolerance": cfg.tolerance, "min": min(values), "max": max(values),
         "spread": round(max(values) - min(values), 3),
         "withinTolerance": sum(abs(v - target) <= cfg.tolerance * target for v in totals.values()),
+        "parByPlayPosition": {
+            str(i): {"minSeconds": min(v), "meanSeconds": round(statistics.fmean(v)), "maxSeconds": max(v)} for i, v in sorted(par_by_position.items())
+        },
         "teams": totals,
     }
     solvability = {
@@ -429,6 +497,9 @@ def report(packs_dir: Path, log=print) -> int:
                 log(f"solvability: {data['instances']} instances checked, {data['failedInstances']} failed")
             if name == "quirk":
                 log("quirk bites: " + ", ".join(f"{t} {q['rate']:.0%}" for t, q in data.items()))
+            if name == "difficulty" and data.get("parByPlayPosition"):
+                log("par per zone (play position: min / mean / max minutes): " + ", ".join(
+                    f"{i}: {v['minSeconds'] / 60:.1f} / {v['meanSeconds'] / 60:.1f} / {v['maxSeconds'] / 60:.1f}" for i, v in data["parByPlayPosition"].items()))
     for p in problems[:30]:
         log(f"FAIL {p}")
     return 1 if problems else 0
