@@ -31,11 +31,11 @@ export function loadDialogue(file: string): Dialogue {
 export const countLines = (d: Dialogue): number => MURPHY_CATEGORIES.reduce((n, c) => n + d[c].length, 0);
 
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
-export type LineContext = Partial<Record<'team' | 'username' | 'puzzle' | 'role' | 'time', string>>;
+export type LineContext = Partial<Record<'team' | 'username' | 'puzzle' | 'role' | 'time' | 'button', string>>;
 
-/** Fills {team} {username} {puzzle} {role} {time}. Values are HTML-escaped; unknown placeholders stay as written. */
+/** Fills {team} {username} {puzzle} {role} {time} {button}. Values are HTML-escaped; unknown placeholders stay as written. */
 export const substitute = (text: string, ctx: LineContext): string =>
-  text.replace(/\{(team|username|puzzle|role|time)\}/g, (_m, k: keyof LineContext) =>
+  text.replace(/\{(team|username|puzzle|role|time|button)\}/g, (_m, k: keyof LineContext) =>
     (ctx[k] ?? '').replace(/[&<>"']/g, (c) => ESC[c]),
   );
 
