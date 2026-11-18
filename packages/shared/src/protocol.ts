@@ -152,6 +152,25 @@ export const PresenceStatePayloadSchema = z.object({
 });
 export type PresenceStatePayload = z.infer<typeof PresenceStatePayloadSchema>;
 
+/** A stretch of facility floor: feet x in x0..x1 on the floor line y (packages/shared/src/facility.ts). */
+const FloorZone = z.object({ x0: z.number(), x1: z.number(), y: z.number() });
+
+/**
+ * A hold in progress (Corner Huddle, Detained). Progress was `progressMs` at wall time `at` and since then fills at 1 ms
+ * per ms while `filling`, or drains at `drainPerSec`; it is done at `holdMs`. `need` players must hold at once.
+ */
+const HoldViewSchema = z.object({
+  need: z.number().int(),
+  /** Usernames that count: everyone who must hold (huddle), or who may (rescue). */
+  required: z.array(z.string()),
+  holding: z.array(z.string()),
+  filling: z.boolean(),
+  progressMs: z.number(),
+  at: Ms,
+  holdMs: z.number(),
+  drainPerSec: z.number(),
+});
+
 export const PlayerViewSchema = z.object({
   rev: z.number().int(),
   phase: PhaseSchema,
@@ -216,12 +235,34 @@ export const PlayerViewSchema = z.object({
       targetPuzzleId: z.string().nullable(),
     }),
   ),
-  /** Private to this player: what MURPHY's sabotages want from YOU. Everything is null for every other player. */
+  /**
+   * MURPHY's sabotages. `lock` and `lie` are private to this player and null for everyone else. The world objects
+   * (`huddle`, `detained`, `plates`, `fire`) are the same for the whole team and exist only while their sabotage runs.
+   */
   sabotage: z.object({
     /** Humiliation Lock: type `sentence` `repeats` times, exactly. `done` is your count so far. */
     lock: z.object({ sentence: z.string(), done: z.number().int(), repeats: z.number().int(), endsAt: Ms }).nullable(),
     /** Private Lies: the fake red button in your HUD. `id` changes with every lie. */
     lie: z.object({ id: z.number().int(), button: z.string(), text: z.string(), endsAt: Ms }).nullable(),
+    /** Corner Huddle: every player in `hold.required` must stand in `zone` and hold, all at once, before `endsAt`. */
+    huddle: z.object({ id: z.number().int(), zone: FloorZone, endsAt: Ms, hold: HoldViewSchema }).nullable(),
+    /** Detained: `username` is locked in the cell at x, y until two teammates hold in `zone`, or until `endsAt`. */
+    detained: z
+      .object({ id: z.number().int(), username: z.string(), x: z.number(), y: z.number(), zone: FloorZone, endsAt: Ms, hold: HoldViewSchema })
+      .nullable(),
+    /** Plate Order: each role steps on its own plate in `sequence` order and stays there; `done` have stepped so far. */
+    plates: z
+      .object({
+        id: z.number().int(),
+        plates: z.array(z.object({ role: RoleSchema, x: z.number(), y: z.number() })),
+        sequence: z.array(RoleSchema),
+        done: z.array(RoleSchema),
+        wrongs: z.number().int(),
+        endsAt: Ms,
+      })
+      .nullable(),
+    /** Fire Floor: `floor` starts burning at `burnAt`; whoever is still on it at `endsAt` costs the team instability. */
+    fire: z.object({ id: z.number().int(), floor: z.enum(['upper', 'lower']), burnAt: Ms, endsAt: Ms }).nullable(),
   }),
   hints: z.object({
     cooldownUntil: Ms,
@@ -312,6 +353,17 @@ export const PLAY_C2S = {
     'Private Lies: press the red button MURPHY whispered about (`room:view.sabotage.lie`). It is a lie: the team loses instability and MURPHY says so to everyone. Only the whispered player may send it, before `endsAt`.',
     {},
   ),
+  'hold:start': def(
+    z.object({ x: z.number().finite().min(-20000).max(20000), y: z.number().finite().min(-20000).max(20000) }),
+    'Corner Huddle and Detained: you pressed and hold the mouse button, standing at x, y. The server believes the spot only if you could have walked there, and counts the hold only inside the zone (`not_in_zone` otherwise). Leaving the zone, `hold:end` or a disconnect ends it.',
+    { x: 184, y: 88 },
+  ),
+  'hold:end': def(Empty, 'You let go of the mouse button.', {}),
+  'sabotage:pos': def(
+    z.object({ x: z.number().finite().min(-20000).max(20000), y: z.number().finite().min(-20000).max(20000) }),
+    'Plate Order and the other world sabotages: a reliable position report, sent when you step onto or off a plate or zone (`presence:update` may be dropped). Judged like presence.',
+    { x: 120, y: 88 },
+  ),
   'lobby:setAppearance': def(
     AppearanceSchema,
     'Set player cosmetic appearance (skin 0..7, hat 0..7). Allowed in LOBBY and COUNTDOWN.',
@@ -398,7 +450,7 @@ export const PLAY_S2C = {
       inventory: [{ kind: 'fragment', zoneId: 'Z2', puzzleId: 'z1p3', text: 'part 2 of 3: QXLT' }],
       abilities: [{ id: 'field_repair', role: 'ENGINEER', usesLeft: 3, cooldownUntil: 0, usable: true }],
       effects: [],
-      sabotage: { lock: null, lie: null },
+      sabotage: { lock: null, lie: null, huddle: null, detained: null, plates: null, fire: null },
       hints: { cooldownUntil: 0, pending: [], delivered: [], teamLeft: 10, teamLimit: 10 },
       scram: { ready: false, requiredKeys: ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'], keysInserted: [], turned: [], windowEndsAt: null },
       murphy: [],

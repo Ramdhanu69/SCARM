@@ -628,6 +628,9 @@ export class Room {
         return this.auxOpen(m, data.role, g, now);
       case 'sabotage:typed':
       case 'sabotage:press':
+      case 'sabotage:pos':
+      case 'hold:start':
+      case 'hold:end':
         return this.sabotageInput(m, event, data, g, now);
       case 'puzzle:submit':
         return this.submit(m, data, g, now);
@@ -1453,6 +1456,10 @@ export class Room {
           ? { sentence: run.sentence, done: run.done, repeats: SABOTAGE.humiliationLock.repeats, endsAt: wall(run.endsAt) }
           : null,
         lie: run?.id === 'privateLies' && run.target === m.key ? { id: run.eventId, button: run.button, text: run.text, endsAt: wall(run.endsAt) } : null,
+        huddle: null,
+        detained: null,
+        plates: null,
+        fire: null,
       },
       hints: {
         cooldownUntil: wall(s.hintCooldownUntil),
