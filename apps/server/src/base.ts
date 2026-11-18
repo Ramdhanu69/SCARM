@@ -174,6 +174,13 @@ CREATE TABLE IF NOT EXISTS team_state (
 );
 `;
 
+/** Additive changes for databases created by an older build. Each step checks first, so running it twice is harmless. */
+function migrate(db: Database.Database): void {
+  const cols = db.prepare('PRAGMA table_info(team_state)').all() as { name: string }[];
+  // Sabotage Phase 1: the fake victory happens once per team, ever (also across a reset and a restart).
+  if (!cols.some((c) => c.name === 'fake_victory_at')) db.exec('ALTER TABLE team_state ADD COLUMN fake_victory_at INTEGER');
+}
+
 export function openDb(file: string, opts: { isProduction?: boolean } = {}): Db {
   const isProd = opts.isProduction ?? (process.env.NODE_ENV === 'production');
   if (file !== ':memory:') {
@@ -211,6 +218,7 @@ export function openDb(file: string, opts: { isProduction?: boolean } = {}): Db 
   db.pragma('synchronous = NORMAL');
   db.pragma('busy_timeout = 5000');
   db.exec(SCHEMA);
+  migrate(db);
   const cache = new Map<string, Database.Statement>();
   const stmt = (sql: string): Database.Statement => {
     let s = cache.get(sql);
