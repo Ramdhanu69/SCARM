@@ -29,6 +29,7 @@ export const EVENT_LABEL: Record<DirectorEventType, string> = {
   console_shuffle: 'Console shuffle',
   private_lies: 'Whisper',
   corner_huddle: 'Corner huddle',
+  detained: 'Detained',
 };
 
 export type ToastKind = 'info' | 'good' | 'warn' | 'bad';

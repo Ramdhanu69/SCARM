@@ -3,9 +3,9 @@
  * its object (corner, cell, plates, fire) into the run, so it exists only while the run does, and every one of them
  * is cancelled by a pause or a restart. Registered in sabotage.ts; the room is reached only through `SabotageHost`.
  */
-import type { Ack } from '@scram/shared';
+import { FLOOR_Y, type Ack } from '@scram/shared';
 import type { ActiveEvent } from './director';
-import { floorZone, holdDoneAt, holdMark, holdNeedMs, holdProgress, holdSet, inZone, newHold, type Hold, type Zone } from './hold';
+import { floorZone, holdDoneAt, holdMark, holdNeedMs, holdProgress, holdSet, inZone, newHold, type Hold, type Spot, type Zone } from './hold';
 import type { MemberState } from './room';
 import type { SabotageHandler, SabotageHost, SabotageRun, WorldView } from './sabotage';
 import { SABOTAGE } from './sabotage.config';
@@ -160,5 +160,83 @@ export const cornerHuddle: SabotageHandler<Run<'cornerHuddle'>> = {
     if (!left.length) return;
     h.say('sabotage_cornerHuddle_fail', 'glitch', now);
     h.bump(run.failMode === 'boom' ? 100 : SABOTAGE.cornerHuddle.failInstability);
+  },
+};
+
+// ---------------------------------------------------------------- Detained
+
+export type DetainedRun = {
+  id: 'detained';
+  eventId: number;
+  startedAt: number;
+  endsAt: number;
+  /** The prisoner's member key. */
+  target: string;
+  /** Where the cell is: the prisoner stands here, and the server ignores their own position reports. */
+  cell: Spot;
+  /** Where the rescuers hold, either side of the cell. */
+  zone: Zone;
+  hold: Hold;
+};
+
+/** The teammates online who may hold the cell door, and how many must at once (fewer if fewer are left). */
+function rescuers(h: SabotageHost, run: DetainedRun): { keys: string[]; need: number } {
+  const keys = h.online().filter((m) => m.key !== run.target).map((m) => m.key);
+  return { keys, need: Math.min(SABOTAGE.detained.rescuers, keys.length) };
+}
+
+export const detained: SabotageHandler<Run<'detained'>> = {
+  resumes: false,
+  endsOnPause: true,
+  weight(h) {
+    const c = SABOTAGE.detained;
+    return c.zones.includes(h.zone()) && h.online().length >= c.minOnline ? 1 : 0;
+  },
+  start(h, ev, g, now) {
+    const c = SABOTAGE.detained;
+    const who = h.online();
+    if (who.length < c.minOnline) return null;
+    const target = pick(h, who);
+    const where = pick(h, c.cells);
+    const cell = { x: where.x, y: FLOOR_Y[where.floor] };
+    h.place(target.key, cell, now);
+    ev.targetRole = h.consoleOf(target);
+    h.say('sabotage_detained_intro', 'angry', now, { username: target.username, time: String(c.durationSec) });
+    return {
+      id: 'detained', eventId: ev.id, startedAt: g, endsAt: ev.endsAt, target: target.key, cell,
+      zone: floorZone(where.x - c.rescueReach, where.x + c.rescueReach, where.floor), hold: newHold(g),
+    };
+  },
+  ...holdHooks<DetainedRun>({
+    refuse: (run, m) => (m.key === run.target ? 'detained' : null),
+    full(h, run) {
+      const r = rescuers(h, run);
+      return r.need > 0 && run.hold.holding.filter((k) => r.keys.includes(k)).length >= r.need;
+    },
+  }),
+  // The prisoner cannot move and cannot work a console, also after dropping out and coming back.
+  pinned: (run, m) => (m.key === run.target ? run.cell : null),
+  blocks: (run, m) => (m.key === run.target ? 'detained' : null),
+  connected(h, run, m) {
+    if (m.key === run.target) h.place(m.key, run.cell, 0);
+  },
+  view(h, run, g, now) {
+    const r = rescuers(h, run);
+    return {
+      detained: {
+        id: run.eventId, username: nameOf(h, run.target), x: run.cell.x, y: run.cell.y, zone: run.zone,
+        endsAt: wallOf(g, now)(run.endsAt), hold: holdView(h, run.hold, r.keys, r.need, g, now),
+      },
+    };
+  },
+  finish(h, run, outcome, now) {
+    const vars = { username: nameOf(h, run.target) };
+    h.record('sabotage', { id: run.id, outcome, target: vars.username });
+    if (outcome === 'cancelled') return;
+    if (outcome === 'early') return h.say('sabotage_detained_success', 'talk', now, vars);
+    // Released anyway. Nobody was left online to come: no penalty.
+    if (!rescuers(h, run).need) return;
+    h.bump(SABOTAGE.detained.instability);
+    h.say('sabotage_detained_fail', 'glitch', now, vars);
   },
 };

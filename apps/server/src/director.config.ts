@@ -68,6 +68,11 @@ export const DIRECTOR = {
       get harsh() { return SABOTAGE.cornerHuddle.harsh; },
       get durationMs() { return Math.max(...Object.values(SABOTAGE.cornerHuddle.windowSec)) * 1000; },
     },
+    detained: {
+      get weight() { return SABOTAGE.detained.weight; },
+      get harsh() { return SABOTAGE.detained.harsh; },
+      get durationMs() { return SABOTAGE.detained.durationSec * 1000; },
+    },
   },
 };
 export type DirectorConfig = typeof DIRECTOR;
