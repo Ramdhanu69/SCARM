@@ -12,10 +12,12 @@ import v8 from 'node:v8';
 import vm from 'node:vm';
 import Database from 'better-sqlite3';
 import { io, type Socket } from 'socket.io-client';
-import { ROLES, type PlayerView, type Role } from '@scram/shared';
+import { ROLES, SABOTAGE_EVENT, type PlayerView, type Role, type SabotageId } from '@scram/shared';
 import { createApp } from '../apps/server/src/app';
 import { openDb } from '../apps/server/src/base';
 import { GAME, type Config } from '../apps/server/src/config';
+import { DIRECTOR } from '../apps/server/src/director.config';
+import { SABOTAGE } from '../apps/server/src/sabotage.config';
 import { importTeams } from '../apps/server/src/teams';
 import { teamsCsv, testConfig, tmpDir, writePack, ZONE_ORDER } from '../apps/server/test/helpers';
 import { api, fail, helpIfAsked, num, parseArgs, percentile, sleep } from './lib';
@@ -26,10 +28,10 @@ const HELP = `
 npm run loadtest -- [options]
 
 Options:
-  --scenario <name[,name]>  steady (default), stampede, reconnect-storm, submit-burst, hint-burst, crisis-storm,
+  --scenario <name[,name]>  steady (default), stampede, reconnect-storm, submit-burst, hint-burst, crisis-storm, sabotage-storm,
                             screen-viewers, bad-network, crash-recovery, backup-under-load, http-assets,
                             proxy-ips, full-sim, or all (everything above in this order, plus the soak)
-  --sockets <n>             Players for the 400-socket scenarios (default: 400)
+  --sockets <n>             Players for the 400-socket scenarios (default: 400; run sabotage-storm at 500 too)
   --duration <s>            Length of the steady scenario (default: 60)
   --soak-minutes <n>        With steady: hold the sockets n minutes, sample every 60 s, fail if the live heap
                             grows more than 25% after minute 5
@@ -322,6 +324,8 @@ interface Player {
   lastResult: any;
   directorAt: number;
   meltdownAt: number;
+  /** MURPHY whispers received. A whisper goes to one socket, so only the whispered player ever counts any. */
+  whispers: number;
 }
 
 function makePlayers(n: number): Player[] {
@@ -330,7 +334,7 @@ function makePlayers(n: number): Player[] {
     return {
       i, team, role: ROLES[i % 4], email: `lead${team}@x.io`, password: `pw-${team}`, username: `P${team}-${(i % 4) + 1}`, token: '',
       sock: null, zombies: [], ready: false, readyAt: 0, view: null, views: 0, errors: 0, loginMs: 0, expectClose: false,
-      churn: false, net: null, lastResult: null, directorAt: 0, meltdownAt: 0,
+      churn: false, net: null, lastResult: null, directorAt: 0, meltdownAt: 0, whispers: 0,
     };
   });
 }
@@ -393,6 +397,7 @@ function connect(srv: Srv, p: Player, timeoutMs = 15000): Promise<boolean> {
       if (e.state === 'start' && !p.directorAt) p.directorAt = performance.now();
     });
     s.on('meltdown:begin', () => void (p.meltdownAt ||= performance.now()));
+    s.on('murphy:whisper', () => void p.whispers++);
     s.on('kicked', () => {
       if (!p.expectClose && !p.churn) p.errors++;
     });
@@ -976,6 +981,244 @@ async function crisisStorm(o: Opts): Promise<Result> {
   });
 }
 
+/** Solves the first `zones` zones of every room through the sockets, the four players taking turns, so every sabotage is legal there. Returns how many rooms did not get that far. */
+async function advanceZones(srv: Srv, ps: Player[], zones: number): Promise<number> {
+  const mgr = srv.app!.mgr;
+  let stuck = 0;
+  await Promise.all(
+    byTeam(ps).map(async (members, k) => {
+      const room = mgr.byKey.get(`team-${k + 1}`)!;
+      await sleep(Math.random() * 8000);
+      for (let turn = 0; room.s.zoneIdx < zones && turn < 80; turn++) {
+        const p = members[turn % members.length];
+        const next = nextCorrect(p.view, srv.answers);
+        if (next) await call(p, 'puzzle:submit', next);
+        await sleep(800);
+      }
+      if (room.s.zoneIdx < zones) stuck++;
+    }),
+  );
+  return stuck;
+}
+
+const STORM_IDS = ['humiliationLock', 'consoleShuffle', 'privateLies', 'fakeVictory'] as const;
+
+/** Every room in Zone 3 is due a sabotage in the same second, a quarter of the rooms for each kind. The valves must spread the starts out. */
+async function sabotageStorm(o: Opts): Promise<Result> {
+  const n = o.sockets;
+  const cap = SABOTAGE.startCapPerSecond;
+  const name = `sabotage-storm ${n}`;
+  const rule = `${n} players in ${Math.ceil(n / 4)} rooms, all in Zone 3, every room due a sabotage in the same second (a quarter each of Humiliation Lock, Console Shuffle, Private Lies and Fake Victory): >=95% of rooms start theirs and every one ends, at most ${cap} starts in any one second, >=99% of the players in a room with a public sabotage are told and a room is told within 1000 ms, a whisper reaches only its target, consoles are back after the shuffle, errors 0, loop lag p95 < 100 ms, tick p95 within its ${GAME.tickBudgetMs} ms budget`;
+  return scenario(name, rule, async (c) => {
+    const srv = await startInproc(Math.ceil(n / 4));
+    c.defer(srv.stop);
+    const mgr = srv.app!.mgr;
+    const ps = makePlayers(n);
+    c.defer(() => closeAll(ps));
+    const b = await bring(srv, ps, { batch: 20 });
+    log(name, `connected ${b.connected}/${n} in ${sec(b.ms)} s`);
+    await startGames(srv, ps, false);
+    const st = newStats();
+    c.defer(drive(ps, st, { pingMs: 5000, actions: false }));
+    const teams = byTeam(ps);
+    const rooms = teams.map((_, k) => mgr.byKey.get(`team-${k + 1}`)!);
+    const idOf = (k: number): SabotageId => STORM_IDS[k % STORM_IDS.length];
+    const stuckZones = await advanceZones(srv, ps, 2);
+    log(name, `${rooms.length - stuckZones}/${rooms.length} rooms are in Zone 3`);
+    await adm(srv, 'PUT', '/api/admin/settings', { directorEnabled: true });
+
+    // The players obey MURPHY: a locked player types the sentence out, and half of the whispered players press the fake button.
+    const acts = { typed: 0, typeFailed: 0, pressed: 0, pressFailed: 0, ignored: 0 };
+    const busy = new Set<number>();
+    const behave = setInterval(() => {
+      for (const p of ps) {
+        const sab = p.view?.sabotage;
+        if (!sab || busy.has(p.i) || !isUp(p)) continue;
+        if (sab.lock) {
+          const sentence = sab.lock.sentence;
+          busy.add(p.i);
+          void (async () => {
+            await sleep(rnd(500, 2500));
+            for (let i = 0; i < SABOTAGE.humiliationLock.repeats; i++) {
+              const r = await call(p, 'sabotage:typed', { text: sentence });
+              if (r.ok) acts.typed++;
+              else acts.typeFailed++;
+              await sleep(2100); // the server allows one attempt every 2 s per player
+            }
+            await waitFor(() => !p.view?.sabotage.lock, 10000, 250);
+            busy.delete(p.i);
+          })();
+        } else if (sab.lie) {
+          busy.add(p.i);
+          const press = Math.random() < 0.5;
+          void (async () => {
+            if (press) {
+              await sleep(rnd(1000, 8000));
+              const r = await call(p, 'sabotage:press');
+              if (r.ok) acts.pressed++;
+              else acts.pressFailed++;
+            } else acts.ignored++;
+            await waitFor(() => !p.view?.sabotage.lie, 60000, 250);
+            busy.delete(p.i);
+          })();
+        }
+      }
+    }, 250);
+    c.defer(() => clearInterval(behave));
+
+    // Watch every room for its sabotage, and the valves, 40 times a second. A room that never gets one (a valve turned it into a
+    // flicker, or the fake victory gave up) goes in `skipped`. A start and the Director dealing it are one synchronous step, so
+    // a room with no sabotage and nothing left to deal was skipped.
+    const seen = new Map<number, { id: SabotageId; at: number; end: number }>();
+    const skipped = new Set<number>();
+    let maxStarts = 0;
+    let startedWhileShed = 0;
+    let wasShedding = false;
+    let armed = false;
+    let gateLag = 0;
+    let shedFirst = -1;
+    let shedMs = 0;
+    let last = performance.now();
+    // Once a second: the lag the shedder saw, and this process's own loop lag, side by side.
+    const trace: { at: number; gate: number; shed: boolean; loop: number }[] = [];
+    const second = new Probe();
+    second.start();
+    let traceSec = -1;
+    const watch = setInterval(() => {
+      const now = performance.now();
+      const dt = now - last;
+      last = now;
+      const status = mgr.sabotageStatus();
+      rooms.forEach((room, k) => {
+        const run = room.s.sabotage;
+        const s = seen.get(k);
+        if (run && !s) {
+          seen.set(k, { id: run.id, at: now, end: 0 });
+          if (status.shedding && wasShedding) startedWhileShed++;
+        } else if (!run && s && !s.end) s.end = now;
+        else if (!run && !s && armed) {
+          const fv = room.s.fakeVictory;
+          if (idOf(k) === 'fakeVictory' ? fv.count > 0 && fv.fireAt === null : room.s.director!.next === null) skipped.add(k);
+        }
+      });
+      wasShedding = status.shedding;
+      maxStarts = Math.max(maxStarts, status.startsThisSecond);
+      gateLag = Math.max(gateLag, status.lagP95Ms);
+      if (status.shedding) {
+        if (shedFirst < 0) shedFirst = now;
+        shedMs += dt;
+      }
+      if (Math.floor(now / 1000) !== traceSec) {
+        traceSec = Math.floor(now / 1000);
+        trace.push({ at: now, gate: status.lagP95Ms, shed: status.shedding, loop: second.p95() });
+        second.start();
+      }
+    }, 25);
+    c.defer(() => {
+      clearInterval(watch);
+      second.stop();
+    });
+
+    // Start from a calm server: the shedder may still be holding back after the zone-solving burst.
+    const calm = await waitFor(() => !mgr.sabotageStatus().shedding, 60_000, 250);
+    log(name, `sabotage shedder calm before the trigger: ${calm}`);
+    await sleep(2500); // past the per-player submit limit, views settled
+    gateLag = 0;
+    shedFirst = -1;
+    shedMs = 0;
+    maxStarts = 0;
+    for (const p of ps) p.directorAt = 0;
+    mgr.tickStats.samples.length = 0;
+    mgr.tickStats.maxMs = 0;
+    const probe = new Probe();
+    probe.start();
+    const t0 = performance.now();
+    // Test hook: in every room at once, schedule the event as the Director would, so its line comes in a second (lineLeadMs ahead
+    // of the event). The Director adds each room's own jitter on top, and the cap decides who starts in which second. Fake Victory is
+    // not dealt by the Director: its rooms are armed instead, and the first correct answer starts the countdown.
+    rooms.forEach((room, k) => {
+      const d = room.s.director!;
+      d.active = null;
+      d.budget.events = 0;
+      const id = idOf(k);
+      const base = { telegraphMs: 500, points: 0, lockSeconds: 0, said: false, telegraphed: false };
+      if (id === 'fakeVictory') {
+        d.next = { ...base, type: 'flicker', at: room.gt() + 3_600_000, durationMs: 15000 };
+        room.s.fakeVictory = { count: 0, need: 1, fireAt: null };
+      } else {
+        d.next = { ...base, type: SABOTAGE_EVENT[id], at: room.gt() + DIRECTOR.lineLeadMs + 1000, durationMs: DIRECTOR.events[SABOTAGE_EVENT[id]].durationMs };
+      }
+    });
+    armed = true;
+    await Promise.all(
+      teams.map(async (members, k) => {
+        if (idOf(k) !== 'fakeVictory') return;
+        for (const p of members) {
+          const next = nextCorrect(p.view, srv.answers);
+          if (!next) continue;
+          await call(p, 'puzzle:submit', next);
+          return;
+        }
+      }),
+    );
+    const finished = await waitFor(() => rooms.every((_, k) => skipped.has(k) || (seen.get(k)?.end ?? 0) > 0), 180_000, 200);
+    await sleep(1500); // the last views
+    probe.stop();
+
+    const lag = probe.p95();
+    const tick = mgr.tickSummary();
+    const errors = countErrors(ps, st);
+    const left = mgr.sabotageStatus().running.length;
+    const started = seen.size;
+    const lastStart = started ? mx([...seen.values()].map((s) => s.at)) - t0 : Infinity;
+    const ran = (id: SabotageId): number => [...seen.values()].filter((s) => s.id === id).length;
+    const want = (id: SabotageId): number => rooms.filter((_, k) => idOf(k) === id).length;
+    // A public sabotage is announced to the whole team (Private Lies is silent on purpose, and whispers to one socket).
+    const told = { players: 0, expect: 0 };
+    const spread: number[] = [];
+    const latency: number[] = [];
+    teams.forEach((members, k) => {
+      const s = seen.get(k);
+      if (!s || s.id === 'privateLies') return;
+      const got = members.filter((p) => p.directorAt);
+      told.expect += members.length;
+      told.players += got.length;
+      if (got.length) spread.push(mx(got.map((p) => p.directorAt)) - mn(got.map((p) => p.directorAt)));
+      for (const p of got) latency.push(Math.max(0, p.directorAt - s.at));
+    });
+    let whispered = 0;
+    let whisperWrong = 0;
+    teams.forEach((members, k) => {
+      const w = members.filter((p) => p.whispers > 0).length;
+      whispered += w;
+      if (w !== (seen.get(k)?.id === 'privateLies' ? 1 : 0)) whisperWrong++;
+    });
+    const shuffled = teams.flatMap((members, k) => (seen.get(k)?.id === 'consoleShuffle' ? members : []));
+    const restored = shuffled.filter((p) => p.view?.you.console === p.role).length;
+    const checks: [string, boolean][] = [
+      [`rooms that started their sabotage >= 95% (${started}/${rooms.length})`, started >= Math.ceil(rooms.length * 0.95)],
+      [`every sabotage ended and none is left running (finished ${finished}, ${left} left)`, finished && left === 0],
+      [`starts in any one second <= ${cap} (${maxStarts})`, maxStarts <= cap],
+      [`no sabotage starts while the shedder is on (${startedWhileShed})`, startedWhileShed === 0],
+      [`players told of a public sabotage >= 99% (${told.players}/${told.expect})`, told.players >= Math.ceil(told.expect * 0.99)],
+      [`delivery spread inside a room < 1000 ms (max ${r1(mx(spread))})`, mx(spread) < 1000],
+      [`a whisper reaches only its target (rooms where it did not: ${whisperWrong})`, whisperWrong === 0],
+      [`consoles back after the shuffle >= 99% (${restored}/${shuffled.length})`, restored >= Math.ceil(shuffled.length * 0.99)],
+      [`errors = 0 (${errors})`, errors === 0],
+      [`loop lag p95 < 100 ms (${lag})`, lag < 100],
+      [`tick p95 <= ${GAME.tickBudgetMs} ms (${tick.p95Ms})`, tick.p95Ms <= GAME.tickBudgetMs],
+    ];
+    const typed = `typed ${acts.typed}${acts.typeFailed ? ` (refused ${acts.typeFailed})` : ''}, pressed ${acts.pressed}${acts.pressFailed ? ` (refused ${acts.pressFailed})` : ''}, ignored ${acts.ignored}`;
+    if (checks.some(([, ok]) => !ok)) {
+      log(name, `per second after the trigger, shedder lag / own loop lag in ms (S = shedding): ${trace.filter((x) => x.at >= t0).slice(0, 120).map((x) => `${Math.round((x.at - t0) / 1000)}s ${x.gate}/${x.loop}${x.shed ? 'S' : ''}`).join(', ')}`);
+    }
+    return {
+      key: `rooms ${started}/${rooms.length} started, ${skipped.size} turned into a flicker or given up (lock ${ran('humiliationLock')}/${want('humiliationLock')}, shuffle ${ran('consoleShuffle')}/${want('consoleShuffle')}, lies ${ran('privateLies')}/${want('privateLies')}, fake victory ${ran('fakeVictory')}/${want('fakeVictory')}) / last start ${sec(lastStart)} s after the trigger, most starts in one second ${maxStarts} (cap ${cap}), shedder ${shedFirst < 0 ? 'never on' : `on for ${sec(shedMs)} s from ${sec(shedFirst - t0)} s`} (lag it saw: max ${r1(gateLag)} ms, limit ${SABOTAGE.loadShed.lagMs}) / public sabotage told ${told.players}/${told.expect}, spread inside a room p95/max ${p95(spread)}/${r1(mx(spread))} ms, start to delivery p50/p95/max ${lat(latency)} / whispers: ${whispered} players, ${whisperWrong} rooms wrong / shuffle consoles back ${restored}/${shuffled.length} / players ${typed} / errors ${errors} / lag p95 ${lag} ms (max ${probe.max()}) / tick p95/max ${tick.p95Ms}/${tick.maxMs} ms`,
+      checks,
+    };
+  });
+}
+
 interface Viewer {
   sock: Socket;
   up: boolean;
@@ -1429,7 +1672,7 @@ async function fullSim(o: Opts): Promise<Result> {
 
 // ---------------------------------------------------------------- driver
 
-const ORDER = ['steady', 'stampede', 'reconnect-storm', 'submit-burst', 'hint-burst', 'crisis-storm', 'screen-viewers', 'bad-network', 'crash-recovery', 'backup-under-load', 'http-assets', 'proxy-ips'];
+const ORDER = ['steady', 'stampede', 'reconnect-storm', 'submit-burst', 'hint-burst', 'crisis-storm', 'sabotage-storm', 'screen-viewers', 'bad-network', 'crash-recovery', 'backup-under-load', 'http-assets', 'proxy-ips'];
 
 async function runScenario(name: string, o: Opts): Promise<Result[]> {
   switch (name) {
@@ -1439,6 +1682,7 @@ async function runScenario(name: string, o: Opts): Promise<Result[]> {
     case 'submit-burst': return [await submitBurst(o)];
     case 'hint-burst': return [await hintBurst(o)];
     case 'crisis-storm': return [await crisisStorm(o)];
+    case 'sabotage-storm': return [await sabotageStorm(o)];
     case 'screen-viewers': return [await screenViewers(o)];
     case 'bad-network': return [await badNetwork(o)];
     case 'crash-recovery': return [await crashRecovery(o)];
