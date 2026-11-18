@@ -61,6 +61,8 @@ export class Game {
   private lockShown = false;
   /** A Console Shuffle is running: when it stops, what was noted on the borrowed consoles is cleared. */
   private shuffling = false;
+  /** The Fake Victory cinematic that is playing, by its effect id. */
+  private fakeVictoryId: number | null = null;
   private lastCountdownSec = -1;
   private beaconWarnUntil = 0;
   private endingAt = 0;
@@ -249,6 +251,9 @@ export class Game {
         sfx.play('notice');
         this.hud.toast('Console shuffle! Everyone moved one seat. Read your panels out loud.', 'warn', 7000);
         break;
+      case 'fake_victory':
+        // The cinematic comes from the view, and a toast here would give the game away.
+        break;
       default:
         this.hud.toast(`${label}.`, 'warn');
     }
@@ -326,6 +331,15 @@ export class Game {
     const shuffling = v.effects.some((e) => e.type === 'console_shuffle');
     if (this.shuffling && !shuffling) clearBorrowed(v.team.key, v.you.role);
     this.shuffling = shuffling;
+    // Fake Victory: it looks exactly like the real ending until MURPHY takes it back.
+    const fake = v.effects.find((e) => e.type === 'fake_victory');
+    if (fake && this.fakeVictoryId !== fake.id) {
+      this.fakeVictoryId = fake.id;
+      this.beginFakeVictory();
+    } else if (!fake && this.fakeVictoryId !== null) {
+      this.fakeVictoryId = null;
+      this.endFakeVictory(v);
+    }
   }
 
   private showLock(): void {
@@ -334,6 +348,24 @@ export class Game {
     const lock = openLock(this.client);
     this.setOverlay({ kind: 'lock', overlay: lock.overlay, update: lock.update });
     lock.update(v);
+  }
+
+  /** MURPHY's fake ending. Everything the real victory does on this screen, except the ending itself. */
+  private beginFakeVictory(): void {
+    this.closeOverlay();
+    this.fx.startCine('victory');
+    sfx.alarm(0);
+    sfx.play('victory');
+    this.fx.burst('confetti', this.cam.x + VIEW_W / 2, this.cam.y + VIEW_H, 140);
+  }
+
+  private endFakeVictory(v: PlayerView): void {
+    // A real ending that has begun since is not MURPHY's to take back.
+    if (v.phase === 'ENDED') return;
+    this.fx.cine = null;
+    this.fx.shake(0.8, 2);
+    this.fx.flash = Math.max(this.fx.flash, 0.5);
+    sfx.play('laughLong');
   }
 
   private showHelp(): void {
