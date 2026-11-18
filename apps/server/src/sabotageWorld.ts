@@ -32,6 +32,8 @@ interface HoldRules<R extends HoldRun & SabotageRun> {
   refuse(run: R, m: MemberState): string | null;
   /** Everyone needed is holding right now. */
   full(h: SabotageHost, run: R): boolean;
+  /** A member dropped out (optional bookkeeping before the hold is settled again). */
+  left?(run: R, key: string): void;
 }
 
 /**
@@ -72,6 +74,7 @@ function holdHooks<R extends HoldRun & SabotageRun>(rules: HoldRules<R>): Pick<S
     disconnected(h, run, m, g) {
       // Gone: not holding, and no longer needed. The room commits after this.
       holdMark(run.hold, m.key, false);
+      rules.left?.(run, m.key);
       settle(h, run, g);
     },
     tick(h, run, g, now) {
@@ -102,7 +105,7 @@ export type CornerHuddleRun = {
   startedAt: number;
   endsAt: number;
   zone: Zone;
-  /** Everyone online when it started. One who drops out is no longer needed; one who joins later never is. */
+  /** Everyone online when it started. One who drops out is no longer needed, not even once back; one who joins later never is. */
   required: string[];
   hold: Hold;
   failMode: 'boom' | 'instability';
@@ -139,6 +142,9 @@ export const cornerHuddle: SabotageHandler<Run<'cornerHuddle'>> = {
     full(h, run) {
       const need = huddleNeeded(h, run);
       return need.length > 0 && need.every((k) => run.hold.holding.includes(k));
+    },
+    left(run, key) {
+      run.required = run.required.filter((k) => k !== key);
     },
   }),
   view(h, run, g, now) {
