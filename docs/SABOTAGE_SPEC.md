@@ -1,6 +1,6 @@
 # SCRAM Sabotage Spec (MURPHY's new powers)
 
-Status: design agreed with Ram on 2026-11-18. Implemented in two phases (see the end). Every number below is a DEFAULT that lives in config and will be tuned after load tests. Do not hard-code any of them.
+Status: design agreed with Ram on 2026-11-18. Implemented in two phases (see the end). **Phase 1 (Fake Victory, Humiliation Lock, Console Shuffle, Private Lies, the safety valves and the sabotage-storm load test) is done as of 2026-11-18; Phase 2 is not started.** What Phase 1 changed or decided is listed under "Phase 1 notes" at the end; the build notes are in docs/HANDOFF_SABOTAGE.md. Every number below is a DEFAULT that lives in config and will be tuned after load tests. Do not hard-code any of them.
 
 ## Rules for every sabotage
 - Server-authoritative. The client only shows state and sends inputs; the server decides success and failure.
@@ -85,7 +85,7 @@ Others (write in the same voice): Fake Victory reveal ("Aww, you believed me. Ad
 
 ## Safety valves (added so the host laptop cannot be overloaded by sabotages)
 - Global start cap: at most `startCapPerSecond` (default 10) rooms may START a sabotage in the same second; the rest wait for the next second. Each room also adds a random start jitter of 0 to 3 s.
-- Load shedding: the server already measures tick time and event-loop lag. If event-loop lag p95 over the last 5 s is above `loadShed.lagMs` (default 30 ms), no NEW sabotage starts anywhere until it has stayed below the limit for 10 s. The Director then picks a non-sabotage event or waits. Sabotages already running finish normally.
+- Load shedding: the server already measures tick time and event-loop lag. If event-loop lag p95 over the last 5 s is above `loadShed.lagMs` (default 30 ms), no NEW sabotage starts anywhere until it has stayed below the limit for 10 s. The Director then picks a non-sabotage event or waits. Sabotages already running finish normally. (Built as: a 20 ms timer in the manager notes how late each beat comes, minus the shortest beat seen since boot, because an idle loop reads about 20 ms on Linux and 30 ms on Windows; the p95 is taken over every sample of the window. One long stall does not shed; a loop that is late more than 5% of the time does.)
 - Runtime kill switch: `npm run admin -- sabotage off`, `sabotage on`, `sabotage status`, and `sabotage off <id>` / `sabotage on <id>` for one type, effective immediately without a restart. `sabotage cancel-all` ends every running sabotage safely (no penalty applied). Needs a matching admin HTTP route.
 - Everything is event-driven. A room with no active sabotage costs nothing per tick. Active sabotages use setTimeout/deadline checks inside the room tick, never their own intervals.
 
@@ -96,5 +96,13 @@ Others (write in the same voice): Fake Victory reveal ("Aww, you believed me. Ad
 - Re-run the full simulation after each phase and check nothing regressed.
 
 ## Phases
-- Phase 1 (Sonnet 5.5, max effort): sabotage config and registry plumbing, then Fake Victory, Humiliation Lock, Console Shuffle, Private Lies, their dialogue, tests, the sabotage-storm scenario, and the handoff update.
-- Phase 2 (Opus 5.5, high effort): hold mechanic, Corner Huddle, Detained, Plate Order, Fire Floor, their dialogue, tests, and a re-run of load tests at 400 and 500 players.
+- Phase 1 (Sonnet 5.5, max effort): sabotage config and registry plumbing, then Fake Victory, Humiliation Lock, Console Shuffle, Private Lies, their dialogue, tests, the sabotage-storm scenario, and the handoff update. **DONE 2026-11-18.**
+- Phase 2 (Opus 5.5, high effort): hold mechanic, Corner Huddle, Detained, Plate Order, Fire Floor, their dialogue, tests, and a re-run of load tests at 400 and 500 players. Not started.
+
+## Phase 1 notes (decided or changed while building it)
+- Load shedding reads the lag from its own 20 ms timer (`manager.ts`, `loadShed.sampleMs`) and the gate takes the p95 of every sample of the last 5 s (`sabotageGate.ts`). A first version took the maximum of five one-second p95 readings; in the load test it sat at 30 to 35 ms all the time and the shedder never went off. `lagMs`, `windowSec` and `calmSec` are still the defaults above.
+- Fake Victory: the once-per-team flag is the `fake_victory_at` column on `team_state` (additive migration in `base.ts`, safe on an existing database). The Nth correct submit from Zone 3 on arms it (N drawn per team between `afterCorrectMin` and `afterCorrectMax`) and it fires 1.5 to 5 s later. It never fires on the submit that opens the SCRAM, and if anything else is going on it waits for the next correct submit. The Director does not deal it and stays silent while it runs.
+- Humiliation Lock: the lock follows the player, not the console. A random sentence from `sentences` is drawn for each lock. A player may try once every 2 s (it shares the room's submit rate limit). Override and Field Repair do not break it; they only end the older crises.
+- Console Shuffle: each online player takes the next seat among the roles that have an online player. A pause or a server restart ends it and everyone goes back to their own console.
+- Private Lies: the whisper is a socket-targeted `murphy:whisper` and is never kept in the lines that every player's view carries. The Safety Officer's Forecast shows the real next event type, so it can name an upcoming `private_lies`; this was left in as counterplay.
+- Not built: the optional wall-display banner for each sabotage.
