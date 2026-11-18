@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ROLES, VARIANTS, type AnswersDev, type DirectorEventType, type Role } from '@scram/shared';
+import { ROLES, SABOTAGE_IDS, VARIANTS, type AnswersDev, type DirectorEventType, type Role } from '@scram/shared';
 import { directorTick, isSabotageEvent, newDirectorState, type DirectorInputs, type ScheduledEvent, type SabotageGate as DirectorGate } from '../src/director';
 import { SABOTAGE } from '../src/sabotage.config';
 import { SabotageGate } from '../src/sabotageGate';
@@ -53,9 +53,9 @@ describe('sabotage gate: kill switch', () => {
     expect(g.enabled('privateLies')).toBe(false);
     expect(g.enabled('fakeVictory')).toBe(true);
     g.setEnabled(false);
-    expect(g.disabled()).toEqual(['fakeVictory', 'humiliationLock', 'consoleShuffle', 'privateLies']);
+    expect(g.disabled()).toEqual([...SABOTAGE_IDS]);
     g.setEnabled(true, 'consoleShuffle');
-    expect(g.disabled()).toEqual(['fakeVictory', 'humiliationLock', 'privateLies']);
+    expect(g.disabled()).toEqual(SABOTAGE_IDS.filter((id) => id !== 'consoleShuffle'));
     g.setEnabled(true);
     expect(g.disabled()).toEqual([]);
 
@@ -242,16 +242,16 @@ describe('sabotage gating in a room', () => {
   it('offers each sabotage only in its zones and with enough players online', async () => {
     const h = harness();
     const p = await h.startGame();
-    // Zone 1: only the Humiliation Lock, at its reduced weight.
-    expect(weights(h)).toEqual({ humiliation_lock: SABOTAGE.humiliationLock.zoneWeight[1] });
+    // Zone 1: the Humiliation Lock at its reduced weight, and Plate Order while all four roles are online.
+    expect(weights(h)).toEqual({ humiliation_lock: SABOTAGE.humiliationLock.zoneWeight[1], plate_order: 1 });
     h.solveZone(p.ENGINEER, 0);
     expect(h.room().s.zoneIdx).toBe(1);
-    expect(weights(h)).toEqual({ humiliation_lock: 1, console_shuffle: 1, private_lies: 1 });
-    // Fewer players online: Console Shuffle needs 3, Private Lies 2, Humiliation Lock 1.
+    expect(weights(h)).toEqual({ humiliation_lock: 1, console_shuffle: 1, private_lies: 1, corner_huddle: 1, plate_order: 1 });
+    // Fewer players online: Plate Order needs all 4, Console Shuffle 3, Private Lies and Corner Huddle 2, Humiliation Lock 1.
     h.room().disconnect(p.OPERATOR);
-    expect(Object.keys(weights(h)).sort()).toEqual(['console_shuffle', 'humiliation_lock', 'private_lies']);
+    expect(Object.keys(weights(h)).sort()).toEqual(['console_shuffle', 'corner_huddle', 'humiliation_lock', 'private_lies']);
     h.room().disconnect(p.HACKER);
-    expect(Object.keys(weights(h)).sort()).toEqual(['humiliation_lock', 'private_lies']);
+    expect(Object.keys(weights(h)).sort()).toEqual(['corner_huddle', 'humiliation_lock', 'private_lies']);
     h.room().disconnect(p.ENGINEER);
     expect(Object.keys(weights(h))).toEqual(['humiliation_lock']);
     h.room().disconnect(p.SAFETY_OFFICER);
@@ -267,7 +267,7 @@ describe('sabotage gating in a room', () => {
 
     const g = harness();
     await g.startGame();
-    expect(Object.keys(weights(g))).toEqual(['humiliation_lock']);
+    expect(Object.keys(weights(g)).sort()).toEqual(['humiliation_lock', 'plate_order']);
     g.mgr.pause(true);
     expect(weights(g)).toEqual({});
     g.mgr.pause(false);
@@ -280,11 +280,11 @@ describe('sabotage gating in a room', () => {
     const p = await h.startGame();
     h.solveZone(p.ENGINEER, 0);
     h.mgr.setSabotage(false, 'consoleShuffle');
-    expect(Object.keys(weights(h)).sort()).toEqual(['humiliation_lock', 'private_lies']);
+    expect(Object.keys(weights(h)).sort()).toEqual(['corner_huddle', 'humiliation_lock', 'plate_order', 'private_lies']);
     h.mgr.setSabotage(false);
     expect(weights(h)).toEqual({});
     h.mgr.setSabotage(true);
-    expect(Object.keys(weights(h))).toHaveLength(3);
+    expect(Object.keys(weights(h))).toHaveLength(5);
     h.mgr.sabotageGate.recordLag([SABOTAGE.loadShed.lagMs + 50], performance.now());
     expect(weights(h)).toEqual({});
   });
@@ -741,10 +741,10 @@ describe('operator valves in a room', () => {
     // Switching everything off does not touch the one that is running, and the switch is kept over a restart.
     h.mgr.setSabotage(false);
     expect(h.room().s.sabotage).not.toBeNull();
-    expect(h.mgr.sabotageStatus().enabled).toEqual({ fakeVictory: false, humiliationLock: false, consoleShuffle: false, privateLies: false });
+    expect(h.mgr.sabotageStatus().enabled).toEqual(Object.fromEntries(SABOTAGE_IDS.map((id) => [id, false])));
     const m2 = new RoomManager(h.db, h.clock, h.cfg);
     m2.init();
-    expect(m2.sabotageGate.disabled()).toHaveLength(4);
+    expect(m2.sabotageGate.disabled()).toHaveLength(SABOTAGE_IDS.length);
 
     // cancel-all: only the named kind, then everything; no verdict is spoken and the player is free.
     expect(h.mgr.cancelSabotages('privateLies')).toBe(0);
