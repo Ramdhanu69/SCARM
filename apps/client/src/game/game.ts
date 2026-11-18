@@ -119,6 +119,7 @@ export class Game {
     });
     on('gone', (reason) => this.onExit(GONE_TEXT[reason] ?? `Disconnected: ${reason.replace(/_/g, ' ')}.`));
     on('murphy:say', (line) => this.hud.murphySay(line));
+    on('murphy:whisper', (line) => this.hud.murphySay(line));
     on('director:telegraph', (p) => {
       this.hud.showTelegraph(p.type, p.inMs);
       this.beaconWarnUntil = performance.now() + Math.max(0, p.inMs) + 300;
