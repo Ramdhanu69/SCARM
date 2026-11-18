@@ -1,9 +1,31 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import Database from 'better-sqlite3';
 import { describe, expect, it } from 'vitest';
 import { openDb } from '../src/base';
 import { exportSeeds, importTeams, parseCsv, type TeamRow } from '../src/teams';
 import { harness, tmpDir } from './helpers';
+
+describe('database migration', () => {
+  it('adds team_state.fake_victory_at to an older database, keeps its rows, and is harmless the second time', () => {
+    const file = path.join(tmpDir(), 'older.db');
+    const old = new Database(file);
+    old.exec('CREATE TABLE team_state (team_id INTEGER PRIMARY KEY, hints_used INTEGER NOT NULL DEFAULT 0, hints_bonus INTEGER NOT NULL DEFAULT 0, closed_at INTEGER)');
+    old.exec('INSERT INTO team_state (team_id, hints_used, hints_bonus, closed_at) VALUES (7, 3, 2, 12345)');
+    old.close();
+    for (let pass = 0; pass < 2; pass++) {
+      const db = openDb(file);
+      expect(db.all<{ name: string }>('PRAGMA table_info(team_state)').map((c) => c.name)).toContain('fake_victory_at');
+      expect(db.get('SELECT * FROM team_state WHERE team_id = 7')).toEqual({ team_id: 7, hints_used: 3, hints_bonus: 2, closed_at: 12345, fake_victory_at: null });
+      db.close();
+    }
+  });
+
+  it('gives a brand new database the column too', () => {
+    const db = openDb(':memory:');
+    expect(db.all<{ name: string }>('PRAGMA table_info(team_state)').map((c) => c.name)).toEqual(['team_id', 'hints_used', 'hints_bonus', 'closed_at', 'fake_victory_at']);
+  });
+});
 
 describe('CSV team import', () => {
   const csv = [
