@@ -1,0 +1,100 @@
+# SCRAM Sabotage Spec (MURPHY's new powers)
+
+Status: design agreed with Ram on 2026-11-18. Implemented in two phases (see the end). Every number below is a DEFAULT that lives in config and will be tuned after load tests. Do not hard-code any of them.
+
+## Rules for every sabotage
+- Server-authoritative. The client only shows state and sends inputs; the server decides success and failure.
+- One active sabotage per room at a time. The existing Director picks WHEN (zone cadence, telegraph, relax gaps, budget, mercy). A sabotage is a new Director event type with an entry in the Director event deck (apps/server/src/director.config.ts) and a handler in room.ts. Do not rewrite the Director's cadence.
+- Sabotages are gated by zone and by number of ONLINE players (a missing or disconnected player never counts against the team). If the conditions are not met, the Director picks another event.
+- Sabotage clocks stop while the team is paused, and a sabotage is cancelled if the room ends or is closed.
+- State is part of the room snapshot: after a server restart an active sabotage resumes with its remaining time (or is safely cancelled if it cannot resume).
+- Costs are small and per room: no global broadcasts, no per-tick work for inactive sabotages. A global cap limits how many rooms may START a sabotage in the same second (config, default 10), and a per-room random start jitter (0 to 3 s) spreads the rest.
+- Every sabotage has a taunt before it starts (MURPHY intro line) and a short reaction when it ends (success or fail). Lines are short (100 characters or fewer), disgraceful, and live in data/dialogue/murphy.json under categories named sabotage_<id>_intro, sabotage_<id>_success, sabotage_<id>_fail. Placeholders: {team} {username} {time}.
+- Wall display ticker may show a one-line banner for each sabotage (optional, cheap).
+
+## Defaults table (all values in one config object, e.g. apps/server/src/sabotage.config.ts)
+| id | zones | window | punishment | min online |
+|---|---|---|---|---|
+| fakeVictory | after Zone 2 is complete (Zones 3 and 4) | cinematic 8 s | none (cosmetic) | 1 |
+| humiliationLock | 1,2,3,4 (low weight in 1) | auto-release after 90 s | none besides lost time | 1 |
+| consoleShuffle | 2,3,4 | 30 s | none (annoyance) | 3 |
+| privateLies | 2,3,4 | lie expires after 45 s | +3 points of instability if obeyed | 2 |
+| detained | 3,4 | 30 s | +10 instability if not freed in time | 3 |
+| fireFloor | 3,4 | warn 8 s, then 20 s | +2 instability per player still on the burning floor | 2 |
+| cornerHuddle | 2,3,4 | Z2: 25 s, Z3 and Z4: 10 s; all online players must hold together for 3 s in a row | fail = meltdown (game over) | 2 |
+| plateOrder | 1,2,3,4 | Z1 and Z2: 60 s, Z3 and Z4: 30 s | time out: +20 (Z1,Z2) or +30 (Z3,Z4) instability; each wrong step: +1 (Z1,Z2) or +2.5 (Z3,Z4) and the sequence resets | 4 (all roles) |
+Note: "instability" values are percentage points of the 0 to 100 gauge.
+
+## Phase 1 (easy, mostly UI and rules, no new world objects)
+
+### 1. Fake Victory (once per team)
+- Only after the team has completed Zone 2. It fires once per team, ever (persist a "fired" flag in the database so it never repeats after a restart).
+- It triggers right after the team gets a puzzle right, but at a different moment for each team: pick a random threshold per team, such as the Nth correct submit inside Zones 3 and 4, so teams never all get it at the same time.
+- Flow: a fake "SCRAM COMPLETE - REACTOR SAFE" cinematic with celebration for about 8 s, then MURPHY laughs, says it was fake, and play continues. No clock, score or instability change. Cosmetic only. Do not leak any real answer or key during the fake.
+
+### 2. Humiliation Lock
+- MURPHY locks one random online player's console. To unlock, that player must type a humiliating sentence three times, exactly (case-insensitive, trimmed). Sentences come from a configurable list ("I am a dumbo", "MURPHY is my master and I am a potato", and similar, 4 to 6 entries); a new random sentence for the player each time.
+- The server validates every attempt. A mistake resets the count to 0. Auto-release after maxLockSec so one player can never block the team for long.
+- Uses the existing locked_console mechanism where possible.
+
+### 3. Console Shuffle
+- For 30 s every online player's console rotates by one seat (Engineer sees the Operator console, and so on), using the existing aux-console mechanic. Only roles held by online players take part. Rotation ends on time or when the room is paused or closed, and everyone returns to their own console.
+- The team has to read their panels aloud. Make sure a player can still submit answers from the borrowed console only if the existing rules allow it, and add no new leak: a role's private data must never be stored on another player's client beyond what the aux-console mechanic already sends. After the shuffle ends, the client must clear any borrowed data.
+
+### 4. Private Lies
+- MURPHY whispers one instruction to ONE random online player only, for example: "Press the EMERGENCY VENT to save your team". The target sees a fake red button in their own HUD. If they press it before the lie expires (45 s), the team gets +3 instability and MURPHY reveals the lie to everyone with a mocking line. If it expires unpressed, MURPHY says "you were smart for once" (or similar).
+- The lie must be sent to that one player's socket only. Add a leak test: no other player's client ever receives the whisper or the fake button.
+- Extends the existing "bad advice" reveal pattern.
+
+## Phase 2 (hard: new world objects, synced input, floors)
+
+### 5. Hold mechanic (shared by Corner Huddle and Detained)
+- A "hold" input: the player holds the mouse button while standing inside a zone. The client sends hold:start and hold:end events. The server keeps per-player hold flags and a progress timer per sabotage. Progress only advances while every REQUIRED player is holding at once. If anyone releases, progress drains. Required total: holdSec of continuous overlap (default 3 s). This is how "at the same time" works despite network lag.
+- Consoles close automatically when a hold-based sabotage starts so nobody is stuck in a puzzle overlay.
+
+### 6. Corner Huddle (Among Us style)
+- MURPHY taunts and a glowing corner zone appears in the facility. All ONLINE players must walk there and hold together (see 5) before the window ends. Fail = meltdown, game over (zones 2+; configurable per zone). Never enabled in Zone 1 by default.
+- The corner must be reachable in about half of the shortest window (Zone 3 and 4 allow only 10 s). Check the walk times on both floors, and place or choose the corner so every player can get there in 5 s.
+- Teams with fewer than 4 online players need only the online ones. If fewer than minOnline are present, skip this sabotage.
+
+### 7. Detained
+- One random online player is trapped in a cell for 30 s. Two teammates must walk to the cell and hold together (see 5) for holdSec to free them. If not freed in time: +10 instability, and the player is released anyway.
+- A detained player cannot move or open consoles.
+
+### 8. Plate Order
+- Four plates appear (one per role) at random walkable spots chosen from a list of about 12 spots over the two floors, spread out or clustered at one place. They exist only during the sabotage (spawned by the sabotage event, removed at its end).
+- A sequence is shown to all: one of 4 fixed sequences (for example ENG, HAC, SAF, OPR). Each role must step on its own plate in that order, then hold until the last one lands. A wrong step resets the sequence and adds the wrong-step instability. Time out adds the timeout instability. The team may retry until time runs out.
+
+### 9. Fire Floor
+- 8 s warning with a MURPHY taunt, then one floor burns for 20 s (visual effect). Everyone still standing on that floor at the end adds the per-player instability. Players may flee to the other floor, or via stairs, during the warning and the fire.
+- Floors are lit or hidden by an overlay only: no change to the map data.
+
+## Taunts (starter lines, at most 100 characters; the agent adds more variants, 5 to 6 per category)
+Corner Huddle intro:
+- "{time} seconds, you dumbos, before you all turn into glowing radioactive diarrhea. Corner. Now."
+- "Group hug, losers! Fail and you all become glowing toilet sludge in {time}."
+- "Huddle up like the cowards you are. {time} seconds till you're reactor-grade poop."
+- "{time} seconds. Squeeze into the corner and hold on, or I flush the lot of you."
+Plate Order intro:
+- "All you're good at is standing around. Now stand in the right order, or lose your core."
+- "Four plates, four idiots. Stand in the right order, or I'll enjoy the fireworks."
+- "Step on your plates in order, nitwits. Even a brick could manage this."
+Plate Order success: "Fine. You stood correctly. I'm still unimpressed."
+Plate Order fail: "Wrong order. Shocking. A rock would have done better."
+Others (write in the same voice): Fake Victory reveal ("Aww, you believed me. Adorable."), Humiliation Lock intro and success, Console Shuffle intro, Private Lies whisper and reveal, Detained intro and rescue, Fire Floor warning.
+
+## Safety valves (added so the host laptop cannot be overloaded by sabotages)
+- Global start cap: at most `startCapPerSecond` (default 10) rooms may START a sabotage in the same second; the rest wait for the next second. Each room also adds a random start jitter of 0 to 3 s.
+- Load shedding: the server already measures tick time and event-loop lag. If event-loop lag p95 over the last 5 s is above `loadShed.lagMs` (default 30 ms), no NEW sabotage starts anywhere until it has stayed below the limit for 10 s. The Director then picks a non-sabotage event or waits. Sabotages already running finish normally.
+- Runtime kill switch: `npm run admin -- sabotage off`, `sabotage on`, `sabotage status`, and `sabotage off <id>` / `sabotage on <id>` for one type, effective immediately without a restart. `sabotage cancel-all` ends every running sabotage safely (no penalty applied). Needs a matching admin HTTP route.
+- Everything is event-driven. A room with no active sabotage costs nothing per tick. Active sabotages use setTimeout/deadline checks inside the room tick, never their own intervals.
+
+## Testing and load
+- Unit tests with the fake clock for every sabotage: trigger gating by zone and online count, timing, success and fail outcomes, pause and restore.
+- Leak test additions: Private Lies whisper goes to one socket only, and Console Shuffle leaves no stray data after it ends.
+- New loadtest scenario "sabotage-storm": start one sabotage in as many rooms as the global cap allows, with 400 and 500 simulated players, and report tick p95, event-loop lag and fan-out time. Add it to loadtest:all.
+- Re-run the full simulation after each phase and check nothing regressed.
+
+## Phases
+- Phase 1 (Sonnet 5.5, max effort): sabotage config and registry plumbing, then Fake Victory, Humiliation Lock, Console Shuffle, Private Lies, their dialogue, tests, the sabotage-storm scenario, and the handoff update.
+- Phase 2 (Opus 5.5, high effort): hold mechanic, Corner Huddle, Detained, Plate Order, Fire Floor, their dialogue, tests, and a re-run of load tests at 400 and 500 players.
