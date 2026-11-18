@@ -62,6 +62,12 @@ export const DIRECTOR = {
       get harsh() { return SABOTAGE.privateLies.harsh; },
       get durationMs() { return SABOTAGE.privateLies.expireSec * 1000; },
     },
+    // The window depends on the zone: this is the longest one, and the handler shortens it when it starts.
+    corner_huddle: {
+      get weight() { return SABOTAGE.cornerHuddle.weight; },
+      get harsh() { return SABOTAGE.cornerHuddle.harsh; },
+      get durationMs() { return Math.max(...Object.values(SABOTAGE.cornerHuddle.windowSec)) * 1000; },
+    },
   },
 };
 export type DirectorConfig = typeof DIRECTOR;

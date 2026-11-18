@@ -1,0 +1,158 @@
+/**
+ * MURPHY's Phase 2 sabotages (docs/SABOTAGE_SPEC.md): the ones with world objects, synced holds and floors. Each puts
+ * its object (corner, cell, plates, fire) into the run, so it exists only while the run does, and every one of them
+ * is cancelled by a pause or a restart. Registered in sabotage.ts; the room is reached only through `SabotageHost`.
+ */
+import type { Ack } from '@scram/shared';
+import type { ActiveEvent } from './director';
+import { floorZone, holdDoneAt, holdMark, holdNeedMs, holdProgress, holdSet, inZone, newHold, type Hold, type Zone } from './hold';
+import type { MemberState } from './room';
+import type { SabotageHandler, SabotageHost, SabotageRun, WorldView } from './sabotage';
+import { SABOTAGE } from './sabotage.config';
+
+type Run<K extends SabotageRun['id']> = Extract<SabotageRun, { id: K }>;
+type HoldView = NonNullable<WorldView['huddle']>['hold'];
+
+const OK: Ack = { ok: true };
+const err = (error: string): Ack => ({ ok: false, error });
+const pick = <T>(h: SabotageHost, list: readonly T[]): T => list[Math.floor(h.rand() * list.length)];
+const nameOf = (h: SabotageHost, key: string): string => h.s.members.find((m) => m.key === key)?.username ?? '';
+const wallOf = (g: number, now: number) => (t: number): number => Math.round(now + t - g);
+
+// ---------------------------------------------------------------- the hold mechanic, shared
+
+interface HoldRun {
+  endsAt: number;
+  zone: Zone;
+  hold: Hold;
+}
+
+interface HoldRules<R extends HoldRun & SabotageRun> {
+  /** Why this member may not hold, or null. */
+  refuse(run: R, m: MemberState): string | null;
+  /** Everyone needed is holding right now. */
+  full(h: SabotageHost, run: R): boolean;
+}
+
+/**
+ * Hold inputs, leaving the zone, dropping out and the finish line, the same for every hold sabotage. A player holds
+ * only while standing in the zone (as the server believes it); progress fills while `full` and drains otherwise.
+ */
+function holdHooks<R extends HoldRun & SabotageRun>(rules: HoldRules<R>): Pick<SabotageHandler<R>, 'input' | 'moved' | 'disconnected' | 'tick'> {
+  const settle = (h: SabotageHost, run: R, g: number): void => holdSet(run.hold, g, rules.full(h, run));
+  return {
+    input(h, run, m, event, _data, g, now) {
+      if (event === 'hold:start') {
+        const why = rules.refuse(run, m);
+        if (why) return err(why);
+        if (!inZone(h.pos(m.key), run.zone)) return err('not_in_zone');
+        if (holdMark(run.hold, m.key, true)) {
+          settle(h, run, g);
+          h.commit(now);
+        }
+        return OK;
+      }
+      if (event === 'hold:end') {
+        if (holdMark(run.hold, m.key, false)) {
+          settle(h, run, g);
+          h.commit(now);
+        }
+        return OK;
+      }
+      return null;
+    },
+    moved(h, run, m, g, now) {
+      // Walking out of the zone lets go.
+      if (run.hold.holding.includes(m.key) && !inZone(h.pos(m.key), run.zone)) {
+        holdMark(run.hold, m.key, false);
+        settle(h, run, g);
+        h.commit(now);
+      }
+    },
+    disconnected(h, run, m, g) {
+      // Gone: not holding, and no longer needed. The room commits after this.
+      holdMark(run.hold, m.key, false);
+      settle(h, run, g);
+    },
+    tick(h, run, g, now) {
+      const done = holdDoneAt(run.hold);
+      if (done !== null && g >= done && done <= run.endsAt) h.endEarly(now);
+    },
+  };
+}
+
+function holdView(h: SabotageHost, hold: Hold, required: string[], need: number, g: number, now: number): HoldView {
+  return {
+    need,
+    required: required.map((k) => nameOf(h, k)),
+    holding: hold.holding.map((k) => nameOf(h, k)),
+    filling: hold.filling,
+    progressMs: Math.round(holdProgress(hold, g)),
+    at: Math.round(now),
+    holdMs: holdNeedMs(),
+    drainPerSec: SABOTAGE.hold.drainPerSec,
+  };
+}
+
+// ---------------------------------------------------------------- Corner Huddle
+
+export type CornerHuddleRun = {
+  id: 'cornerHuddle';
+  eventId: number;
+  startedAt: number;
+  endsAt: number;
+  zone: Zone;
+  /** Everyone online when it started. One who drops out is no longer needed; one who joins later never is. */
+  required: string[];
+  hold: Hold;
+  failMode: 'boom' | 'instability';
+};
+
+const huddleNeeded = (h: SabotageHost, run: CornerHuddleRun): string[] => run.required.filter((k) => h.isOnline(k));
+
+export const cornerHuddle: SabotageHandler<Run<'cornerHuddle'>> = {
+  resumes: false,
+  endsOnPause: true,
+  weight(h) {
+    const c = SABOTAGE.cornerHuddle;
+    return c.zones.includes(h.zone()) && h.online().length >= c.minOnline ? 1 : 0;
+  },
+  start(h, ev: ActiveEvent, g, now) {
+    const c = SABOTAGE.cornerHuddle;
+    const who = h.online();
+    if (who.length < c.minOnline) return null;
+    const zone = h.zone();
+    const windowSec = c.windowSec[zone] ?? Math.min(...Object.values(c.windowSec));
+    const corner = pick(h, c.corners);
+    ev.endsAt = g + windowSec * 1000;
+    h.say('sabotage_cornerHuddle_intro', 'angry', now, { time: String(windowSec) });
+    return {
+      id: 'cornerHuddle', eventId: ev.id, startedAt: g, endsAt: ev.endsAt,
+      zone: floorZone(corner.x0, corner.x1, corner.floor),
+      required: who.map((m) => m.key),
+      hold: newHold(g),
+      failMode: c.failMode[zone] ?? 'instability',
+    };
+  },
+  ...holdHooks<CornerHuddleRun>({
+    refuse: () => null,
+    full(h, run) {
+      const need = huddleNeeded(h, run);
+      return need.length > 0 && need.every((k) => run.hold.holding.includes(k));
+    },
+  }),
+  view(h, run, g, now) {
+    const need = huddleNeeded(h, run);
+    return { huddle: { id: run.eventId, zone: run.zone, endsAt: wallOf(g, now)(run.endsAt), hold: holdView(h, run.hold, need, need.length, g, now) } };
+  },
+  finish(h, run, outcome, now) {
+    const left = huddleNeeded(h, run);
+    h.record('sabotage', { id: run.id, outcome, required: run.required.length, online: left.length, failMode: run.failMode });
+    if (outcome === 'cancelled') return;
+    if (outcome === 'early') return h.say('sabotage_cornerHuddle_success', 'talk', now);
+    // Nobody who had to be there is still online: there is no one to punish.
+    if (!left.length) return;
+    h.say('sabotage_cornerHuddle_fail', 'glitch', now);
+    h.bump(run.failMode === 'boom' ? 100 : SABOTAGE.cornerHuddle.failInstability);
+  },
+};

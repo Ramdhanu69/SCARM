@@ -3,6 +3,7 @@ import { rand01 } from './dialogue';
 import { DIRECTOR, type DirectorConfig } from './director.config';
 
 const SABOTAGE_TYPES = new Set<DirectorEventType>(Object.values(SABOTAGE_EVENT));
+type SabotageEventType = (typeof SABOTAGE_EVENT)[keyof typeof SABOTAGE_EVENT];
 /** True for the four sabotage event types (docs/SABOTAGE_SPEC.md). */
 export const isSabotageEvent = (t: DirectorEventType): boolean => SABOTAGE_TYPES.has(t);
 
@@ -142,7 +143,7 @@ function schedule(inp: DirectorInputs, st: DirectorState, now: number, cfg: Dire
   const b = st.budget;
   const sab = inp.sabotage;
   const allowed = (t: DirectorEventType): boolean => (sab?.weight[t] ?? 0) > 0;
-  const affordable: Record<DirectorEventType, boolean> = {
+  const affordable: Partial<Record<DirectorEventType, boolean>> = {
     aftershock: b.points >= e.aftershock.minPoints,
     pipe_burst: b.lockSeconds >= e.pipe_burst.durationMs / 1000,
     panic_mode: b.points >= e.panic_mode.points,
@@ -150,12 +151,9 @@ function schedule(inp: DirectorInputs, st: DirectorState, now: number, cfg: Dire
     flicker: true,
     fake_alarm: true,
     bad_mother_advice: b.points >= e.bad_mother_advice.points && !st.badHintArmed,
-    fake_victory: false,
-    humiliation_lock: allowed('humiliation_lock'),
-    console_shuffle: allowed('console_shuffle'),
-    private_lies: allowed('private_lies'),
   };
-  const cands = DIRECTOR_EVENTS.filter((t) => affordable[t]);
+  // A sabotage is dealt only when the room allows it right now (the room never allows fake_victory).
+  const cands = DIRECTOR_EVENTS.filter((t) => (isSabotageEvent(t) ? allowed(t) : affordable[t] === true));
   const weights = cands.map((t) => e[t].weight * (sab?.weight[t] ?? 1) * (e[t].harsh ? 1.5 - st.stress : 0.5 + st.stress));
   let roll = rnd(st) * weights.reduce((a, x) => a + x, 0);
   let type = cands[cands.length - 1];
@@ -194,8 +192,9 @@ function schedule(inp: DirectorInputs, st: DirectorState, now: number, cfg: Dire
     ev.durationMs = e.flicker.durationMs;
   } else if (type === 'bad_mother_advice') {
     ev.points = e.bad_mother_advice.points;
-  } else if (type === 'humiliation_lock' || type === 'console_shuffle' || type === 'private_lies') {
-    ev.durationMs = e[type].durationMs;
+  } else if (isSabotageEvent(type)) {
+    // The longest the sabotage can run; a handler may end it sooner (a shorter window in this zone, or beaten).
+    ev.durationMs = e[type as SabotageEventType].durationMs;
   }
   return ev;
 }

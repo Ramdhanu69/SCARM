@@ -38,12 +38,13 @@ export const DIRECTOR_EVENTS = [
   'humiliation_lock',
   'console_shuffle',
   'private_lies',
+  'corner_huddle',
 ] as const;
 export const DirectorEventSchema = z.enum(DIRECTOR_EVENTS);
 export type DirectorEventType = z.infer<typeof DirectorEventSchema>;
 
 /** Sabotage ids, as named in the spec table and in sabotage.config.ts. */
-export const SABOTAGE_IDS = ['fakeVictory', 'humiliationLock', 'consoleShuffle', 'privateLies'] as const;
+export const SABOTAGE_IDS = ['fakeVictory', 'humiliationLock', 'consoleShuffle', 'privateLies', 'cornerHuddle'] as const;
 export const SabotageIdSchema = z.enum(SABOTAGE_IDS);
 export type SabotageId = z.infer<typeof SabotageIdSchema>;
 
@@ -53,6 +54,7 @@ export const SABOTAGE_EVENT = {
   humiliationLock: 'humiliation_lock',
   consoleShuffle: 'console_shuffle',
   privateLies: 'private_lies',
+  cornerHuddle: 'corner_huddle',
 } as const satisfies Record<SabotageId, (typeof DIRECTOR_EVENTS)[number]>;
 
 export const MURPHY_CATEGORIES = [
@@ -77,6 +79,9 @@ export const MURPHY_CATEGORIES = [
   'sabotage_privateLies_intro',
   'sabotage_privateLies_success',
   'sabotage_privateLies_fail',
+  'sabotage_cornerHuddle_intro',
+  'sabotage_cornerHuddle_success',
+  'sabotage_cornerHuddle_fail',
 ] as const;
 export const MurphyCategorySchema = z.enum(MURPHY_CATEGORIES);
 export type MurphyCategory = z.infer<typeof MurphyCategorySchema>;

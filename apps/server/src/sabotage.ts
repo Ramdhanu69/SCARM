@@ -9,13 +9,15 @@ import type { ActiveEvent } from './director';
 import type { Spot } from './hold';
 import type { MemberState, RoomState } from './room';
 import { SABOTAGE } from './sabotage.config';
+import { cornerHuddle, type CornerHuddleRun } from './sabotageWorld';
 
 /** The running sabotage. Plain JSON, saved with the room snapshot. At most one per room. */
 export type SabotageRun =
   | { id: 'fakeVictory'; eventId: number; startedAt: number; endsAt: number }
   | { id: 'humiliationLock'; eventId: number; startedAt: number; endsAt: number; target: string; sentence: string; done: number }
   | { id: 'consoleShuffle'; eventId: number; startedAt: number; endsAt: number; seats: Record<string, Role> }
-  | { id: 'privateLies'; eventId: number; startedAt: number; endsAt: number; target: string; button: string; text: string };
+  | { id: 'privateLies'; eventId: number; startedAt: number; endsAt: number; target: string; button: string; text: string }
+  | CornerHuddleRun;
 
 type Run<K extends SabotageId> = Extract<SabotageRun, { id: K }>;
 
@@ -75,8 +77,8 @@ export interface SabotageHandler<R extends SabotageRun> {
   pinned?(run: R, m: MemberState): Spot | null;
   /** An error code when this member may not work a console now, else null. */
   blocks?(run: R, m: MemberState): string | null;
-  /** The team-wide world objects in every view. `wall` turns game time into wall time. */
-  view?(h: SabotageHost, run: R, wall: (g: number) => number): Partial<WorldView>;
+  /** The team-wide world objects in every view, at game time g and wall time now. */
+  view?(h: SabotageHost, run: R, g: number, now: number): Partial<WorldView>;
   /** The end. Undo everything `start` did, then react. */
   finish(h: SabotageHost, run: R, outcome: SabotageOutcome, now: number): void;
 }
@@ -219,7 +221,7 @@ const privateLies: SabotageHandler<Run<'privateLies'>> = {
 
 // ---------------------------------------------------------------- registry
 
-const HANDLERS: { [K in SabotageId]: SabotageHandler<Run<K>> } = { fakeVictory, humiliationLock, consoleShuffle, privateLies };
+const HANDLERS: { [K in SabotageId]: SabotageHandler<Run<K>> } = { fakeVictory, humiliationLock, consoleShuffle, privateLies, cornerHuddle };
 type AnyHandler = SabotageHandler<SabotageRun>;
 const handler = (id: SabotageId): AnyHandler => HANDLERS[id] as unknown as AnyHandler;
 
@@ -242,5 +244,5 @@ export const sabotageTick = (h: SabotageHost, run: SabotageRun, g: number, now: 
 export const sabotagePinned = (run: SabotageRun, m: MemberState): Spot | null => handler(run.id).pinned?.(run, m) ?? null;
 export const sabotageBlocks = (run: SabotageRun, m: MemberState): string | null => handler(run.id).blocks?.(run, m) ?? null;
 const NO_WORLD: WorldView = { huddle: null, detained: null, plates: null, fire: null };
-export const sabotageView = (h: SabotageHost, run: SabotageRun | null, wall: (g: number) => number): WorldView =>
-  run ? { ...NO_WORLD, ...handler(run.id).view?.(h, run, wall) } : NO_WORLD;
+export const sabotageView = (h: SabotageHost, run: SabotageRun | null, g: number, now: number): WorldView =>
+  run ? { ...NO_WORLD, ...handler(run.id).view?.(h, run, g, now) } : NO_WORLD;

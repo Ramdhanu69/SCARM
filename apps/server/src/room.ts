@@ -1322,12 +1322,12 @@ export class Room {
     if (!t.samples.length || g - t.samples[t.samples.length - 1][0] >= 15000) {
       t.samples = [...t.samples.filter((x) => g - x[0] <= 300000), [g, s.instability]];
     }
+    // A running sabotage checks its own deadlines first (a hold that filled up just before the Director's deadline wins).
+    if (s.sabotage) sabotageTick(this.host, s.sabotage, g, now);
     for (const dec of directorTick(this.directorInputs(g), s.director!, g)) {
       this.applyDecision(dec, g, now);
       changed = true;
     }
-    // A running sabotage checks its own deadlines (a hold that has filled up, a fire that starts burning).
-    if (s.sabotage) sabotageTick(this.host, s.sabotage, g, now);
     // The fake victory is the one sabotage the Director does not run: its own deadline and its start are checked here.
     if (s.sabotage?.id === 'fakeVictory' && g >= s.sabotage.endsAt) this.endSabotage('expired', g, now);
     if (this.fakeVictoryTick(g, now)) changed = true;
@@ -1531,7 +1531,7 @@ export class Room {
           ? { sentence: run.sentence, done: run.done, repeats: SABOTAGE.humiliationLock.repeats, endsAt: wall(run.endsAt) }
           : null,
         lie: run?.id === 'privateLies' && run.target === m.key ? { id: run.eventId, button: run.button, text: run.text, endsAt: wall(run.endsAt) } : null,
-        ...sabotageView(this.host, run, wall),
+        ...sabotageView(this.host, run, g, now),
       },
       hints: {
         cooldownUntil: wall(s.hintCooldownUntil),
