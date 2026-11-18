@@ -12,6 +12,8 @@ import {
   type AdminState,
   type Leaderboard,
   type PlayC2SEvent,
+  type SabotageId,
+  type SabotageStatus,
   type Settings,
   type SettingsPatch,
 } from '@scram/shared';
@@ -20,6 +22,7 @@ import { GAME, type Config, type GameConfig } from './config';
 import { countLines, emptyDialogue, loadDialogue, type Dialogue } from './dialogue';
 import { loadTeamPack, type LoadedPack } from './packs';
 import { Room, type MemberState, type RoomState } from './room';
+import { SabotageGate } from './sabotageGate';
 import { exportSeeds, importTeams, signSession, toCsv, verifyPassword, verifySession, type ImportOutcome, type TeamRow } from './teams';
 
 export interface Transport {
@@ -52,6 +55,10 @@ export class RoomManager {
   private timer: NodeJS.Timeout | null = null;
   private backupTimer: NodeJS.Timeout | null = null;
   private eventLoopHistogram: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
+  /** Server-wide sabotage valves: kill switch, start cap and load shedding. */
+  readonly sabotageGate = new SabotageGate();
+  /** A second histogram that is reset every second, so load shedding sees recent lag; the one above stays cumulative for the metrics. */
+  private lagHistogram: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
   private last = { sync: 0, snapshot: 0, feed: 0 };
   private readonly bootAt = Date.now();
 
@@ -74,6 +81,8 @@ export class RoomManager {
     this.settings = merged.success ? merged.data : DEFAULT_SETTINGS;
     this.frozenBoard = this.meta<Leaderboard>('frozenBoard') ?? null;
     this.firstBlood = this.meta<boolean>('firstBlood') ?? false;
+    // The operator's kill switch survives a restart: a laptop that was struggling must not wake up with sabotages on.
+    this.sabotageGate.restore(this.meta<string[]>('sabotageOff') ?? []);
     try {
       this.dialogue = loadDialogue(this.cfg.dialogueFile);
     } catch (e) {
@@ -123,6 +132,16 @@ export class RoomManager {
         closed: {
           is: () => this.db.get<{ closed_at: number | null }>('SELECT closed_at FROM team_state WHERE team_id = ?', team.id)?.closed_at != null,
           set: (closed: boolean) => this.db.run('UPDATE team_state SET closed_at = ? WHERE team_id = ?', closed ? Math.round(this.clock.now()) : null, team.id),
+        },
+        sabotage: {
+          // The kill switch and load shedding both hold back NEW sabotages; the cap spreads the ones that are allowed.
+          allowed: (id: SabotageId) => this.sabotageGate.enabled(id) && !this.sabotageGate.shed(),
+          slot: () => this.sabotageGate.slot(this.clock.now()),
+          started: () => this.sabotageGate.started(this.clock.now()),
+          fakeVictory: {
+            done: () => this.db.get<{ fake_victory_at: number | null }>('SELECT fake_victory_at FROM team_state WHERE team_id = ?', team.id)?.fake_victory_at != null,
+            mark: () => this.db.run('UPDATE team_state SET fake_victory_at = ? WHERE team_id = ?', Math.round(this.clock.now()), team.id),
+          },
         },
       };
       const snap = this.db.get<{ ts: number; state_json: string }>('SELECT ts, state_json FROM snapshots WHERE team_id = ?', row.id);
@@ -225,6 +244,7 @@ export class RoomManager {
     this.timer = setInterval(() => this.tick(), every);
     try {
       this.eventLoopHistogram.enable();
+      this.lagHistogram.enable();
     } catch {}
     if (this.cfg.backupEveryMin > 0) {
       const backupMs = this.cfg.backupEveryMin * 60 * 1000;
@@ -239,6 +259,7 @@ export class RoomManager {
     this.backupTimer = null;
     try {
       this.eventLoopHistogram.disable();
+      this.lagHistogram.disable();
     } catch {}
   }
 
@@ -259,6 +280,7 @@ export class RoomManager {
     }
     if (t0 - this.last.feed >= 1000) {
       this.last.feed = t0;
+      this.sampleLag(t0);
       this.transport.screen('grid:snapshot', this.gridSnapshot());
       this.transport.screen('leaderboard', this.leaderboard());
       this.transport.admin('admin:state', this.adminState());
@@ -279,6 +301,40 @@ export class RoomManager {
     const sorted = [...this.tickStats.samples].sort((a, b) => a - b);
     const r = (x: number): number => Math.round(x * 100) / 100;
     return { lastMs: r(this.tickStats.lastMs), maxMs: r(this.tickStats.maxMs), p95Ms: r(sorted[Math.floor(sorted.length * 0.95)] ?? 0) };
+  }
+
+  // ---------------------------------------------------------------- sabotage valves
+
+  /** Once a second: hand the load shedder the event-loop lag of the last second (its p95), then start a fresh reading. `at` is real time. */
+  private sampleLag(at: number): void {
+    try {
+      const ms = this.lagHistogram.percentile(95) / 1e6;
+      this.lagHistogram.reset();
+      this.sabotageGate.recordLag(Number.isFinite(ms) ? ms : 0, at);
+    } catch {}
+  }
+
+  /** Admin kill switch for MURPHY's sabotages (all, or one id). Effective at once for new starts and kept over a restart. */
+  setSabotage(on: boolean, id?: SabotageId): void {
+    this.sabotageGate.setEnabled(on, id);
+    this.setMeta('sabotageOff', this.sabotageGate.disabled());
+  }
+
+  /** End every running sabotage (all, or one id) with no penalty and no line. Returns how many were running. */
+  cancelSabotages(id?: SabotageId): number {
+    let n = 0;
+    for (const room of this.rooms.values()) if (room.cancelSabotage(id)) n++;
+    return n;
+  }
+
+  sabotageStatus(): SabotageStatus {
+    const now = this.clock.now();
+    const running: SabotageStatus['running'] = [];
+    for (const room of this.rooms.values()) {
+      const r = room.sabotageStatus(now);
+      if (r) running.push({ teamKey: room.team.key, ...r });
+    }
+    return { ...this.sabotageGate.status(now), running };
   }
 
   // ---------------------------------------------------------------- players

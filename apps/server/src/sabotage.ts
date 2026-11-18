@@ -112,7 +112,7 @@ const humiliationLock: SabotageHandler<Run<'humiliationLock'>> = {
     return { ok: true };
   },
   finish(h, run, outcome, now) {
-    h.record('sabotage', { id: run.id, outcome, target: run.target, done: run.done });
+    h.record('sabotage', { id: run.id, outcome, target: nameOf(h, run.target), done: run.done });
     if (outcome === 'cancelled') return;
     h.say(outcome === 'early' ? 'sabotage_humiliationLock_success' : 'sabotage_humiliationLock_fail', 'talk', now, { username: nameOf(h, run.target) });
   },
@@ -173,16 +173,16 @@ const privateLies: SabotageHandler<Run<'privateLies'>> = {
     return { id: 'privateLies', eventId: ev.id, startedAt: g, endsAt: ev.endsAt, target: target.key, button, text };
   },
   input(h, run, m, event, _data, g, now) {
-    if (event !== 'sabotage:press') return null;
-    if (run.target !== m.key) return { ok: false, error: 'no_lie' };
+    // Anyone but the whispered player gets the same answer as when nothing is running, so a client cannot probe for a lie.
+    if (event !== 'sabotage:press' || run.target !== m.key) return null;
     if (g >= run.endsAt) return { ok: false, error: 'lie_expired' };
     h.endEarly(now);
     return { ok: true };
   },
   finish(h, run, outcome, now) {
-    h.record('sabotage', { id: run.id, outcome, target: run.target });
-    if (outcome === 'cancelled') return;
     const vars = { username: nameOf(h, run.target) };
+    h.record('sabotage', { id: run.id, outcome, target: vars.username });
+    if (outcome === 'cancelled') return;
     if (outcome === 'early') {
       // They pressed the fake button: the team pays, and MURPHY tells everyone it was a lie.
       h.bump(SABOTAGE.privateLies.instability);

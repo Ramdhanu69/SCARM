@@ -5,6 +5,7 @@ import {
   ABILITY_ROLE,
   normalizeAnswer,
   ROLES,
+  SABOTAGE_EVENT,
   type AbilityId,
   type Ack,
   type AvatarState,
@@ -21,26 +22,44 @@ import {
   type PlayS2CEvent,
   type PresenceUpdate,
   type Role,
+  type SabotageId,
   type Settings,
   type Slot,
   type Variant,
 } from '@scram/shared';
 import type { Clock } from './base';
 import type { Config, GameConfig } from './config';
-import { pickLine, substitute, type BagState, type Dialogue } from './dialogue';
+import { pickLine, substitute, type BagState, type Dialogue, type LineContext } from './dialogue';
 import {
   directorBadHintUsed,
   directorCancel,
   directorForecast,
+  directorRand,
   directorTick,
+  isSabotageEvent,
   newDirectorState,
   type ActiveEvent,
   type Decision,
   type DirectorInputs,
   type DirectorState,
+  type EndReason,
+  type SabotageGate,
 } from './director';
 import { DIRECTOR } from './director.config';
 import { hashAnswer, hashKey, type LoadedPack } from './packs';
+import {
+  sabotageConnected,
+  sabotageFinish,
+  sabotageInput,
+  sabotageOfEvent,
+  sabotageResumes,
+  sabotageStart,
+  sabotageWeight,
+  type SabotageHost,
+  type SabotageOutcome,
+  type SabotageRun,
+} from './sabotage';
+import { SABOTAGE } from './sabotage.config';
 import { sha256Hex } from './teams';
 
 export interface MemberState {
@@ -97,6 +116,10 @@ export interface RoomState {
   pendingHints: { puzzleId: string; tier: number; at: number; by: string }[];
   scram: { inserted: Role[]; turns: Partial<Record<Role, number>>; windowEndsAt: number | null };
   director: DirectorState | null;
+  /** The sabotage running now (one at a time), with its private state. Its clock is game time, so a pause stops it. */
+  sabotage: SabotageRun | null;
+  /** Fake Victory progress: correct submits since Zone 2, the per-team N that triggers it, and the armed moment. */
+  fakeVictory: { count: number; need: number | null; fireAt: number | null };
   telemetry: {
     wrongTimes: number[];
     lastMistakeAt: number;
@@ -140,6 +163,17 @@ export interface RoomDeps {
   hints: { state: () => { used: number; limit: number }; take: () => boolean; reset: () => void };
   /** Whether the room is closed. Kept in the database, so a closed room stays closed over a restart and a reset. */
   closed: { is: () => boolean; set: (closed: boolean) => void };
+  /** Server-wide sabotage valves (kill switch, load shed, start cap) and the once-per-team Fake Victory flag. */
+  sabotage: {
+    /** Kill switch and load shedding: may a new sabotage of this kind start right now? */
+    allowed: (id: SabotageId) => boolean;
+    /** The start cap has room for one more start this second. */
+    slot: () => boolean;
+    /** A sabotage started: count it against the cap. */
+    started: () => void;
+    /** Kept in the database: the fake victory happens once per team, ever. */
+    fakeVictory: { done: () => boolean; mark: () => void };
+  };
 }
 
 const NEVER = -1e12;
@@ -152,6 +186,9 @@ const WIRE_TYPE: Partial<Record<DirectorEventType, DirectorEventType>> = { fake_
 const wireType = (t: DirectorEventType): DirectorEventType => WIRE_TYPE[t] ?? t;
 const CANCELLABLE: DirectorEventType[] = ['pipe_burst', 'locked_console', 'panic_mode'];
 const LOCKS: DirectorEventType[] = ['locked_console', 'pipe_burst'];
+/** A Private Lies whisper reaches one player only, so the team gets no telegraph, no event and no effect for it. */
+const SILENT: DirectorEventType[] = ['private_lies'];
+const endReason = (o: SabotageOutcome): EndReason => (o === 'expired' ? 'expired' : o === 'early' ? 'cleared' : 'cancelled');
 
 function freshState(): RoomState {
   return {
@@ -160,7 +197,7 @@ function freshState(): RoomState {
     instability: 0, driftAt: 0, freezeUntil: 0, zoneIdx: 0, puzzles: {}, inventory: [],
     abilities: Object.fromEntries(ABILITY_IDS.map((a) => [a, { usesLeft: 0, cooldownUntil: 0 }])) as RoomState['abilities'],
     hintCooldownUntil: 0, pendingHints: [], scram: { inserted: [], turns: {}, windowEndsAt: null },
-    director: null,
+    director: null, sabotage: null, fakeVictory: { count: 0, need: null, fireAt: null },
     telemetry: { wrongTimes: [], lastMistakeAt: NEVER, lastSolveAt: 0, disconnects: 0, parSolvedMs: 0, samples: [] },
     murphy: { recent: [], bags: {}, lastPostMistakeAt: NEVER, nearSaidAt: NEVER },
     stats: { solved: 0, wrongs: 0, hints: 0, badHints: 0, lastSolveGt: null },
@@ -180,12 +217,33 @@ export class Room {
   private lastPresenceBatchAt = 0;
   private lastFullPresenceAt = 0;
   private ctx = { username: '', puzzle: '', role: '' };
+  /** The only door a sabotage handler gets into this room. */
+  private readonly host: SabotageHost;
 
-  constructor(readonly team: TeamInfo, private d: RoomDeps) {}
+  constructor(readonly team: TeamInfo, private d: RoomDeps) {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const self = this;
+    this.host = {
+      get s() { return self.s; },
+      online: () => this.s.members.filter((m) => this.online.has(m.key) && m.role !== null),
+      zone: () => this.s.zoneIdx + 1,
+      rand: () => directorRand(this.s.director!),
+      consoleOf: (m) => this.consoleOf(m),
+      bump: (delta) => this.bump(delta),
+      record: (kind, payload) => this.record(kind, payload),
+      say: (category, avatar, now, vars) => this.say(category, avatar, now, undefined, vars),
+      whisper: (key, category, avatar, now, vars) => this.whisper(key, category, avatar, now, vars),
+      commit: (now) => this.commit(now),
+      endEarly: (now) => this.endSabotage('early', this.gt(now), now),
+    };
+  }
 
   static restore(team: TeamInfo, d: RoomDeps, state: RoomState, snapshotTs: number): Room {
     const room = new Room(team, d);
     const now = d.clock.now();
+    // Snapshots from before the sabotages have neither field.
+    state.sabotage ??= null;
+    state.fakeVictory ??= { count: 0, need: null, fireAt: null };
     room.s = state;
     // Downtime is not charged to the team: game time resumes exactly where the snapshot left it,
     // whatever the new process's clock reads.
@@ -203,6 +261,9 @@ export class Room {
       m.disconnectedAt = now;
       m.console = null;
     }
+    // A sabotage resumes with its remaining game time if it can; otherwise it ends quietly, with no penalty and no line.
+    state.fakeVictory.fireAt = null;
+    if (state.sabotage && !(state.phase === 'PLAYING' && sabotageResumes(state.sabotage))) room.dropSabotage(room.gt(now), now);
     return room;
   }
 
@@ -282,6 +343,8 @@ export class Room {
   private end(ending: Ending, now: number): void {
     const s = this.s;
     const g = this.gt(now);
+    // The game is over: whatever sabotage is running stops, with no penalty and no line.
+    this.dropSabotage(g, now);
     s.endGt = g;
     s.phase = 'ENDED';
     s.ending = ending;
@@ -314,23 +377,40 @@ export class Room {
     this.d.record(kind, { gt: Math.round(this.gt()), ...payload });
   }
 
-  private say(category: MurphyCategory, avatar: AvatarState, now: number, reveal?: 'fake_alarm' | 'bad_advice'): void {
+  /** Draws the next line of a category and fills its placeholders. `vars` override the defaults ({time} is the clock; sabotage lines pass seconds). */
+  private mkLine(category: MurphyCategory, avatar: AvatarState, now: number, reveal?: 'fake_alarm' | 'bad_advice', vars?: LineContext): MurphyLine {
     const s = this.s;
     const { entry } = pickLine(this.d.dialogue(), s.murphy.bags, this.team.seed, category, reveal ? `reveal_${reveal}` : undefined);
     const left = Math.max(0, s.durationMs - this.gt(now));
     const time = `${Math.floor(left / 3600000)}:${String(Math.floor(left / 60000) % 60).padStart(2, '0')}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`;
-    const line: MurphyLine = {
+    return {
       id: entry.id,
       category,
-      text: substitute(entry.text, { team: this.team.name, time, ...this.ctx }),
+      text: substitute(entry.text, { team: this.team.name, time, ...this.ctx, ...vars }),
       avatarState: avatar,
       typeSpeedHint: avatar === 'angry' ? 45 : avatar === 'glitch' ? 20 : 30,
       ts: Math.round(now),
       ...(reveal ? { reveal } : {}),
     };
+  }
+
+  private say(category: MurphyCategory, avatar: AvatarState, now: number, reveal?: 'fake_alarm' | 'bad_advice', vars?: LineContext): void {
+    const s = this.s;
+    const line = this.mkLine(category, avatar, now, reveal, vars);
     s.murphy.recent = [...s.murphy.recent, line].slice(-this.d.game.murphyRecent);
     this.d.send(null, 'murphy:say', line);
     this.record('murphy', { id: line.id, category, reveal: reveal ?? null });
+  }
+
+  /**
+   * MURPHY to one player only: a socket-targeted event. It is never kept in `murphy.recent`, which every
+   * player's view carries, so nobody else can ever read it. Returns the text.
+   */
+  private whisper(key: string, category: MurphyCategory, avatar: AvatarState, now: number, vars?: LineContext): string {
+    const line = this.mkLine(category, avatar, now, undefined, vars);
+    this.d.send(key, 'murphy:whisper', line);
+    this.record('murphy', { id: line.id, category, reveal: null, private: true });
+    return line.text;
   }
 
   // ---------------------------------------------------------------- members and lobby
@@ -382,6 +462,7 @@ export class Room {
     const now = this.d.clock.now();
     this.online.add(key);
     m.disconnectedAt = null;
+    if (this.s.sabotage) sabotageConnected(this.host, this.s.sabotage, m);
     if (this.inLobby) this.lobbyChanged(now);
     this.commit(now);
   }
@@ -545,6 +626,9 @@ export class Room {
       }
       case 'aux:open':
         return this.auxOpen(m, data.role, g, now);
+      case 'sabotage:typed':
+      case 'sabotage:press':
+        return this.sabotageInput(m, event, data, g, now);
       case 'puzzle:submit':
         return this.submit(m, data, g, now);
       case 'hint:request':
@@ -584,13 +668,22 @@ export class Room {
     if (con === null) return 'no_console';
     const a = s.director?.active;
     if (a?.type === 'locked_console' && a.targetRole === con) return 'console_locked';
+    if (this.humiliated(m)) return 'console_locked';
     return null;
+  }
+
+  /** The Humiliation Lock follows the player, not the console: switching consoles does not get them out of it. */
+  private humiliated(m: MemberState): boolean {
+    const run = this.s.sabotage;
+    return run?.id === 'humiliationLock' && run.target === m.key;
   }
 
   private auxOpen(m: MemberState, role: Role | null, g: number, now: number): Ack {
     const s = this.s;
     if (s.phase !== 'PLAYING') return err('not_playing');
     if (s.pausedAt !== null) return err('paused');
+    // During a Console Shuffle everyone sits where MURPHY put them.
+    if (s.sabotage?.id === 'consoleShuffle') return err('console_shuffled');
     if (role === m.role) role = null;
     if (role === m.console) return OK;
     if (role !== null) {
@@ -638,6 +731,7 @@ export class Room {
       p.streak = 0;
       this.record('submit_ok', { puzzleId: data.puzzleId, stepId: step.stepId, by: m.username });
       if (p.solvedSteps >= inst.answer.steps.length) this.solved(data.puzzleId, m, g);
+      this.fakeVictoryAfterCorrect(g);
       const r = result(true, step.stepId, 0, 0);
       this.commit(now);
       return r;
@@ -878,6 +972,7 @@ export class Room {
       roles: [...ROLES],
       enabled: set.directorEnabled,
       intensity: set.directorIntensity,
+      sabotage: this.sabotageGate(),
     };
   }
 
@@ -894,17 +989,175 @@ export class Room {
       if (dec.reveal === 'bad_advice') for (const p of Object.values(s.puzzles)) for (const h of p.hints) if (h.bad) h.revealed = true;
       this.say(dec.category, dec.avatar, now, dec.reveal);
     } else if (dec.kind === 'telegraph') {
-      this.d.send(null, 'director:telegraph', { type: wireType(dec.eventType), inMs: Math.round(dec.inMs) });
+      if (!SILENT.includes(dec.eventType)) this.d.send(null, 'director:telegraph', { type: wireType(dec.eventType), inMs: Math.round(dec.inMs) });
     } else if (dec.kind === 'start') {
       const e = dec.event;
       if (e.type === 'aftershock') this.bump(e.magnitude);
       if (e.type === 'fake_alarm') this.d.send(null, 'alarm', { kind: 'core_critical', by: null, ts: Math.round(now) });
-      this.d.send(null, 'director:event', this.eventPayload(e, 'start', g, now));
+      // A sabotage that cannot start after all closes its Director event again without a word.
+      if (isSabotageEvent(e.type) && !this.startSabotage(e, g, now)) return;
+      if (!SILENT.includes(e.type)) this.d.send(null, 'director:event', this.eventPayload(e, 'start', g, now));
       this.record('director_event', { state: 'start', id: e.id, type: e.type, targetRole: e.targetRole, targetPuzzleId: e.targetPuzzleId, magnitude: e.magnitude, durationMs: e.endsAt - e.startedAt });
     } else {
-      this.d.send(null, 'director:event', this.eventPayload(dec.event, 'end', g, now, dec.reason));
+      if (isSabotageEvent(dec.event.type)) this.finishSabotage(dec.reason === 'expired' ? 'expired' : dec.reason === 'cleared' ? 'early' : 'cancelled', now);
+      if (!SILENT.includes(dec.event.type)) this.d.send(null, 'director:event', this.eventPayload(dec.event, 'end', g, now, dec.reason));
       if (dec.reason !== 'instant') this.record('director_event', { state: 'end', id: dec.event.id, type: dec.event.type, reason: dec.reason });
     }
+  }
+
+  // ---------------------------------------------------------------- sabotages (docs/SABOTAGE_SPEC.md)
+
+  /** What the Director may deal this tick. The weights are worked out only when it asks (a room with no event due costs nothing). */
+  private sabotageGate(): SabotageGate {
+    // eslint-disable-next-line @typescript-eslint/no-this-alias
+    const room = this;
+    let weight: SabotageGate['weight'] | null = null;
+    return {
+      get weight() {
+        return (weight ??= room.sabotageWeights());
+      },
+      get slot() {
+        return room.d.sabotage.slot();
+      },
+      hold: this.s.sabotage?.id === 'fakeVictory',
+      jitterMs: SABOTAGE.jitterMs,
+      retryMs: SABOTAGE.capRetryMs,
+    };
+  }
+
+  private sabotageWeights(): SabotageGate['weight'] {
+    const weight: SabotageGate['weight'] = {};
+    if (this.closed || this.s.pausedAt !== null) return weight;
+    for (const id of ['humiliationLock', 'consoleShuffle', 'privateLies'] as const) {
+      if (!this.d.sabotage.allowed(id)) continue;
+      const w = sabotageWeight(id, this.host);
+      if (w > 0) weight[SABOTAGE_EVENT[id]] = w;
+    }
+    return weight;
+  }
+
+  /** The Director has fired a sabotage event: let its handler take hold of the room. False if it cannot after all. */
+  private startSabotage(e: ActiveEvent, g: number, now: number): boolean {
+    const id = sabotageOfEvent(e.type)!;
+    const run = sabotageStart(id, this.host, e, g, now);
+    if (!run) {
+      directorCancel(this.s.director!, g, 'cancelled');
+      return false;
+    }
+    this.s.sabotage = run;
+    this.d.sabotage.started();
+    return true;
+  }
+
+  /** Run the handler's end and clear the run. Idempotent: the Director's end decision and an early end may both arrive. */
+  private finishSabotage(outcome: SabotageOutcome, now: number): void {
+    const run = this.s.sabotage;
+    if (!run) return;
+    this.s.sabotage = null;
+    sabotageFinish(this.host, run, outcome, now);
+  }
+
+  /**
+   * End the running sabotage now. `early`: the team beat it, or it ran its course. `cancelled`: no verdict, no
+   * penalty, no line. `expired` is only for the fake victory's own deadline. A Director-run sabotage ends through the
+   * Director's end decision (its deadline arrives there by itself); the fake victory, which the Director does not run, ends here.
+   */
+  private endSabotage(outcome: SabotageOutcome, g: number, now: number): void {
+    const s = this.s;
+    const run = s.sabotage;
+    if (!run) return;
+    const dir = s.director;
+    if (dir?.active?.id === run.eventId) {
+      this.applyDecision(directorCancel(dir, g, outcome === 'early' ? 'cleared' : 'cancelled')!, g, now);
+    } else {
+      this.finishSabotage(outcome, now);
+      this.d.send(null, 'director:event', { id: run.eventId, type: SABOTAGE_EVENT[run.id], state: 'end', endsAt: Math.round(now), targetRole: null, targetPuzzleId: null, magnitude: 0, reason: endReason(outcome) });
+    }
+    this.commit(now);
+  }
+
+  /** Stop whatever sabotage is running, silently and without commit (game end, restore). The Director's event is closed too. */
+  private dropSabotage(g: number, now: number): void {
+    const s = this.s;
+    const run = s.sabotage;
+    if (!run) return;
+    const dir = s.director;
+    if (dir?.active?.id === run.eventId) directorCancel(dir, g, 'cancelled');
+    this.finishSabotage('cancelled', now);
+  }
+
+  private sabotageInput(m: MemberState, event: PlayC2SEvent, data: unknown, g: number, now: number): Ack {
+    const s = this.s;
+    const run = s.sabotage;
+    if (s.phase !== 'PLAYING' || !run) return err('no_sabotage');
+    if (s.pausedAt !== null) return err('paused');
+    if (event === 'sabotage:typed' && this.rateLimited(m, now)) return err('rate_limited');
+    return sabotageInput(this.host, run, m, event, data, g, now) ?? err('no_sabotage');
+  }
+
+  /**
+   * Fake Victory, step 1: count a correct submit. From Zone 3 on, the Nth one (N drawn per team) arms the fake a short
+   * random moment ahead. It never fires on the submit that completes the last zone, and if anything else is going on it
+   * waits for the next correct submit.
+   */
+  private fakeVictoryAfterCorrect(g: number): void {
+    const s = this.s;
+    const c = SABOTAGE.fakeVictory;
+    const fv = s.fakeVictory;
+    if (s.phase !== 'PLAYING' || s.zoneIdx < c.afterZonesComplete || this.scramReady || fv.fireAt !== null) return;
+    const dir = s.director!;
+    fv.need ??= c.afterCorrectMin + Math.floor(directorRand(dir) * (c.afterCorrectMax - c.afterCorrectMin + 1));
+    fv.count++;
+    if (fv.count < fv.need || !this.fakeVictoryCanStart()) return;
+    fv.fireAt = g + c.delayMinMs + directorRand(dir) * (c.delayMaxMs - c.delayMinMs);
+  }
+
+  private fakeVictoryCanStart(): boolean {
+    const s = this.s;
+    const dir = s.director;
+    return (
+      s.phase === 'PLAYING' && s.pausedAt === null && dir !== null && this.d.settings().directorEnabled && !this.scramReady && !s.sabotage && !dir.active && dir.next?.said !== true &&
+      s.zoneIdx >= SABOTAGE.fakeVictory.afterZonesComplete && this.host.online().length >= SABOTAGE.fakeVictory.minOnline &&
+      this.d.sabotage.allowed('fakeVictory') && !this.closed && !this.d.sabotage.fakeVictory.done()
+    );
+  }
+
+  /** Fake Victory, step 2 (every tick while armed): fire it, or let it go and wait for the next correct submit. */
+  private fakeVictoryTick(g: number, now: number): boolean {
+    const fv = this.s.fakeVictory;
+    if (fv.fireAt === null || g < fv.fireAt) return false;
+    if (this.fakeVictoryCanStart() && !this.d.sabotage.slot()) {
+      fv.fireAt = g + SABOTAGE.capRetryMs; // the start cap is full this second
+      return false;
+    }
+    fv.fireAt = null;
+    if (!this.fakeVictoryCanStart()) return false;
+    const dir = this.s.director!;
+    const ev: ActiveEvent = { id: ++dir.eventSeq, type: 'fake_victory', startedAt: g, endsAt: g + SABOTAGE.fakeVictory.cinematicSec * 1000, targetRole: null, targetPuzzleId: null, magnitude: 0 };
+    const run = sabotageStart('fakeVictory', this.host, ev, g, now);
+    if (!run) return false;
+    this.s.sabotage = run;
+    this.d.sabotage.started();
+    this.d.sabotage.fakeVictory.mark();
+    this.d.send(null, 'director:event', this.eventPayload(ev, 'start', g, now));
+    this.record('director_event', { state: 'start', id: ev.id, type: ev.type, targetRole: null, targetPuzzleId: null, magnitude: 0, durationMs: ev.endsAt - ev.startedAt });
+    return true;
+  }
+
+  /** Admin: end the running sabotage (of one id, or any) with no penalty and no line. Returns whether one was running. */
+  cancelSabotage(id?: SabotageId): boolean {
+    const run = this.s.sabotage;
+    if (!run || (id && run.id !== id) || this.s.phase !== 'PLAYING') return false;
+    const now = this.d.clock.now();
+    this.advance(now);
+    this.endSabotage('cancelled', this.gt(now), now);
+    return true;
+  }
+
+  /** For the admin status: the running sabotage and how long it has left. */
+  sabotageStatus(now = this.d.clock.now()): { id: SabotageId; endsInMs: number } | null {
+    const run = this.s.sabotage;
+    return run && this.s.phase === 'PLAYING' ? { id: run.id, endsInMs: Math.max(0, Math.round(run.endsAt - this.gt(now))) } : null;
   }
 
   updatePresence(key: string, data: PresenceUpdate): void {
@@ -998,6 +1251,9 @@ export class Room {
       this.applyDecision(dec, g, now);
       changed = true;
     }
+    // The fake victory is the one sabotage the Director does not run: its own deadline and its start are checked here.
+    if (s.sabotage?.id === 'fakeVictory' && g >= s.sabotage.endsAt) this.endSabotage('expired', g, now);
+    if (this.fakeVictoryTick(g, now)) changed = true;
     const q = this.d.game.gauge;
     const nearDue = s.instability >= q.nearMeltdown && g - s.murphy.nearSaidAt >= 300000;
     if (changed || nearDue || s.instability >= 100 || g >= s.durationMs) this.commit(now);
@@ -1032,6 +1288,8 @@ export class Room {
     const now = this.d.clock.now();
     this.d.closed.set(closed);
     this.record(closed ? 'room_closed' : 'room_reopened');
+    // A closed room gets no sabotage: the running one is stopped, with no penalty and no line.
+    if (closed && this.s.sabotage && this.s.phase === 'PLAYING') this.endSabotage('cancelled', this.gt(now), now);
     if (this.inLobby) this.lobbyChanged(now);
     this.commit(now);
     return OK;
@@ -1065,6 +1323,8 @@ export class Room {
     if (want) {
       this.advance(now);
       s.pausedAt = now;
+      // The clocks of the other sabotages simply stop with the game; a shuffled team goes back to its own consoles.
+      if (s.sabotage?.id === 'consoleShuffle') this.endSabotage('cancelled', this.gt(now), now);
     } else {
       s.pausedTotal += now - s.pausedAt!;
       s.pausedAt = null;
@@ -1115,7 +1375,8 @@ export class Room {
     const wall = (t: number): number => (t > g ? Math.round(now + t - g) : 0);
     const budget = this.d.hints.state();
     const active = s.phase === 'PLAYING' ? (s.director?.active ?? null) : null;
-    const consoleLocked = active?.type === 'locked_console' && active.targetRole === con;
+    const run = s.phase === 'PLAYING' ? s.sabotage : null;
+    const consoleLocked = (active?.type === 'locked_console' && active.targetRole === con) || (run?.id === 'humiliationLock' && run.target === m.key);
 
     const node = (slot: Slot, isMeta: boolean): PlayerView['zones'][number]['meta'] => {
       const p = s.puzzles[slot.slotId];
@@ -1180,9 +1441,19 @@ export class Room {
         id, role: ABILITY_ROLE[id], usesLeft: s.abilities[id].usesLeft, cooldownUntil: wall(s.abilities[id].cooldownUntil),
         usable: s.phase === 'PLAYING' && con === ABILITY_ROLE[id] && s.abilities[id].usesLeft > 0 && s.abilities[id].cooldownUntil <= g,
       })),
-      effects: active
-        ? [{ id: active.id, type: wireType(active.type), endsAt: wall(active.endsAt), targetRole: active.targetRole, targetPuzzleId: active.targetPuzzleId }]
-        : [],
+      effects: [
+        ...(active && !SILENT.includes(active.type)
+          ? [{ id: active.id, type: wireType(active.type), endsAt: wall(active.endsAt), targetRole: active.targetRole, targetPuzzleId: active.targetPuzzleId }]
+          : []),
+        ...(run?.id === 'fakeVictory' ? [{ id: run.eventId, type: 'fake_victory' as const, endsAt: wall(run.endsAt), targetRole: null, targetPuzzleId: null }] : []),
+      ],
+      // What a sabotage wants from THIS player. Nothing about another player's lock or lie is ever in a view.
+      sabotage: {
+        lock: run?.id === 'humiliationLock' && run.target === m.key
+          ? { sentence: run.sentence, done: run.done, repeats: SABOTAGE.humiliationLock.repeats, endsAt: wall(run.endsAt) }
+          : null,
+        lie: run?.id === 'privateLies' && run.target === m.key ? { id: run.eventId, button: run.button, text: run.text, endsAt: wall(run.endsAt) } : null,
+      },
       hints: {
         cooldownUntil: wall(s.hintCooldownUntil),
         pending: s.pendingHints.map((h) => ({ puzzleId: h.puzzleId, readyAt: wall(h.at) })),
