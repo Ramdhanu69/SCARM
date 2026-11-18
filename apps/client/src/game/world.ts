@@ -1,5 +1,5 @@
 // Level geometry for the two scenes. Pure data and functions: no canvas, no DOM.
-import type { Role } from '@scram/shared';
+import { FACILITY, type Role } from '@scram/shared';
 
 export interface Rect {
   x: number;
@@ -104,31 +104,8 @@ export const onReadyPad = (x: number, y: number): boolean => x >= LOBBY.PAD_X0 &
 
 // ---------------------------------------------------------------- facility cross-section
 
-export const FAC = {
-  W: 432,
-  H: 240,
-  ROOF: 24,
-  /** Floor y of the upper floor, the lower floor and the SCRAM chamber. */
-  Y1: 88,
-  Y2: 160,
-  Y3: 224,
-  SLAB: 8,
-  WALL: 8,
-  /** Inner walls between the rooms and the shaft. */
-  LWALL: 160,
-  RWALL: 264,
-  DOOR_H: 28,
-  LADDER_X: 180,
-  LIFT_X0: 244,
-  LIFT_X1: 262,
-  CORE_X0: 196,
-  CORE_X1: 236,
-  /** The SCRAM chamber only spans the middle of the basement. */
-  CHAMBER_X0: 104,
-  CHAMBER_X1: 328,
-  CONSOLE_X: { OPERATOR: 84, ENGINEER: 84, SAFETY_OFFICER: 348, HACKER: 348 } as Record<Role, number>,
-  CONSOLE_Y: { OPERATOR: 88, SAFETY_OFFICER: 88, ENGINEER: 160, HACKER: 160 } as Record<Role, number>,
-} as const;
+/** The map lives in the shared package: the server judges sabotage positions on the same numbers. */
+export const FAC = FACILITY;
 
 /** `scramOpen` unseals the hatch to the SCRAM chamber (ladder and lift reach the basement). */
 export function facilityScene(scramOpen: boolean): Scene {
