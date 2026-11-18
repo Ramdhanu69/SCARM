@@ -185,7 +185,21 @@ npm run admin -- export-all
 
 # Emergency force-start a team stuck in lobby
 npm run admin -- force-start team-08
+
+# MURPHY's sabotages: switches, load shedding, start cap and the rooms running one
+npm run admin -- sabotage status
+
+# Stop (or allow again) NEW sabotages, all of them or one id. Effective at once and kept over a restart.
+# Ids: fakeVictory, humiliationLock, consoleShuffle, privateLies
+npm run admin -- sabotage off
+npm run admin -- sabotage on
+npm run admin -- sabotage off privateLies
+
+# End every running sabotage now with no penalty (add an id to end only that one)
+npm run admin -- sabotage cancel-all
 ```
+
+If the laptop is struggling, `sabotage off` first. The server also stops starting new sabotages by itself while its event loop is lagging (`sabotage status` shows it).
 
 ---
 
