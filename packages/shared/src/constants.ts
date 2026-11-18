@@ -33,9 +33,27 @@ export const DIRECTOR_EVENTS = [
   'flicker',
   'fake_alarm',
   'bad_mother_advice',
+  // MURPHY's sabotages (docs/SABOTAGE_SPEC.md). `fake_victory` is started by the room after a correct submit, never by the Director's schedule.
+  'fake_victory',
+  'humiliation_lock',
+  'console_shuffle',
+  'private_lies',
 ] as const;
 export const DirectorEventSchema = z.enum(DIRECTOR_EVENTS);
 export type DirectorEventType = z.infer<typeof DirectorEventSchema>;
+
+/** Sabotage ids, as named in the spec table and in sabotage.config.ts. */
+export const SABOTAGE_IDS = ['fakeVictory', 'humiliationLock', 'consoleShuffle', 'privateLies'] as const;
+export const SabotageIdSchema = z.enum(SABOTAGE_IDS);
+export type SabotageId = z.infer<typeof SabotageIdSchema>;
+
+/** The Director event type each sabotage runs as. */
+export const SABOTAGE_EVENT = {
+  fakeVictory: 'fake_victory',
+  humiliationLock: 'humiliation_lock',
+  consoleShuffle: 'console_shuffle',
+  privateLies: 'private_lies',
+} as const satisfies Record<SabotageId, (typeof DIRECTOR_EVENTS)[number]>;
 
 export const MURPHY_CATEGORIES = [
   'pre_disaster',
@@ -47,6 +65,18 @@ export const MURPHY_CATEGORIES = [
   'near_meltdown',
   'victory',
   'defeat',
+  // Sabotage lines: sabotage_<id>_<intro|success|fail>. `intro` is the taunt (or the private whisper), `success` the
+  // reaction when the team beat it, `fail` when it got them. In these lines {time} is the window in seconds.
+  'sabotage_fakeVictory_intro',
+  'sabotage_fakeVictory_fail',
+  'sabotage_humiliationLock_intro',
+  'sabotage_humiliationLock_success',
+  'sabotage_humiliationLock_fail',
+  'sabotage_consoleShuffle_intro',
+  'sabotage_consoleShuffle_success',
+  'sabotage_privateLies_intro',
+  'sabotage_privateLies_success',
+  'sabotage_privateLies_fail',
 ] as const;
 export const MurphyCategorySchema = z.enum(MURPHY_CATEGORIES);
 export type MurphyCategory = z.infer<typeof MurphyCategorySchema>;
