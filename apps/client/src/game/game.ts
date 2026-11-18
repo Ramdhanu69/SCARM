@@ -6,6 +6,7 @@ import { Stage, VIEW_H, VIEW_W } from '../engine/canvas';
 import { Input } from '../engine/input';
 import { openConsole } from '../console/overlay';
 import { openScram } from '../console/scram';
+import { clearBorrowed } from '../console/store';
 import { ABILITY_INFO, EVENT_LABEL, Hud } from '../hud/hud';
 import { openLock } from '../hud/lock';
 import { openEnding, openHelp, openWardrobe, type Overlay } from '../hud/panels';
@@ -58,6 +59,8 @@ export class Game {
   private readyRetryAt = 0;
   /** The Humiliation Lock prompt has been opened for the lock that is running: it opens by itself once. */
   private lockShown = false;
+  /** A Console Shuffle is running: when it stops, what was noted on the borrowed consoles is cleared. */
+  private shuffling = false;
   private lastCountdownSec = -1;
   private beaconWarnUntil = 0;
   private endingAt = 0;
@@ -241,6 +244,11 @@ export class Game {
         sfx.play('bad');
         this.hud.toast(`MURPHY locked ${e.targetRole ? `the ${ROLE_LABEL[e.targetRole]}` : 'a'} console until its player types his sentence.`, 'bad', 7000);
         break;
+      case 'console_shuffle':
+        this.fx.shake(0.6, 1.5);
+        sfx.play('notice');
+        this.hud.toast('Console shuffle! Everyone moved one seat. Read your panels out loud.', 'warn', 7000);
+        break;
       default:
         this.hud.toast(`${label}.`, 'warn');
     }
@@ -314,6 +322,10 @@ export class Game {
       this.lockShown = true;
       this.showLock();
     }
+    // Console Shuffle: when it ends, what was noted on the borrowed consoles goes with it.
+    const shuffling = v.effects.some((e) => e.type === 'console_shuffle');
+    if (this.shuffling && !shuffling) clearBorrowed(v.team.key, v.you.role);
+    this.shuffling = shuffling;
   }
 
   private showLock(): void {
@@ -411,6 +423,7 @@ export class Game {
     }
     if (v.phase !== 'PLAYING') return '';
     if (v.effects.some((e) => e.type === 'locked_console' && e.targetRole === role)) return 'LOCKED BY MURPHY';
+    if (this.shuffling && v.you.console !== role) return 'SHUFFLED BY MURPHY';
     if (v.sabotage.lock && v.you.console === role) return 'E  TYPE THE SENTENCE';
     if (v.you.console === role) return 'E  OPEN CONSOLE';
     if (owner && !mine) return `${owner.username.toUpperCase()}'S CONSOLE`;
