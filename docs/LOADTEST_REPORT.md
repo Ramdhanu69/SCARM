@@ -49,3 +49,60 @@ All other checks passed. 100/100 teams ended, 100 WIN, 0 meltdown, 0 stuck, ever
 - **Soak:** heap is measured after a forced garbage collection, in the test process, so it includes the 400 client sockets as well as the server.
 - **Options removed from `loadtest.ts`:** `--server <url>` (test an external server) and `--presence` (presence at 10 Hz is now always on). `--churn-rate` now defaults to 0 (it was 10, and the old code read `flags.churnRate`, so the option was ignored). Churn smoke run: 40 sockets, 3 per second, 26 deliberate reconnects, 0 counted errors.
 - **Not run:** a real venue network, a real browser client, and a 4 h run at normal speed.
+
+## Sabotage storm (Phase 1 sabotages), 400 and 500 players
+
+Run 2026-11-18 on the same laptop and Node as above, with the server in the test process with the clients (pessimistic). This section was appended by hand. `loadtest:all` runs the scenario at 400 players and overwrites this file.
+
+```
+npx tsx scripts/loadtest.ts --scenario sabotage-storm --sockets 400
+npx tsx scripts/loadtest.ts --scenario sabotage-storm --sockets 500
+```
+
+**What it does.** Every room solves Zones 1 and 2 through the sockets, so every sabotage is legal there. The Director is switched on and a test hook (`room.s.director.next`, as in crisis-storm) makes every room due a sabotage in the same second: a quarter of the rooms get a Humiliation Lock, a quarter a Console Shuffle, a quarter Private Lies, and the last quarter are armed for Fake Victory and answer one puzzle. The Director's own jitter (0 to 3 s) and the start cap (10 a second) have to spread the starts out. The simulated players do what MURPHY asks: a locked player types the sentence three times, half of the whispered players press the fake button.
+
+All 5 runs PASS: 2 at 400 players, 3 at 500 players.
+
+| | 400 players, 100 rooms (2 runs) | 500 players, 125 rooms (3 runs) |
+| --- | --- | --- |
+| Rooms that started their sabotage | 100/100 both times | 125/125 every time |
+| Last start, after the trigger | 14.5 to 15.1 s | 16.6 to 16.8 s |
+| Most starts in any one second (cap 10) | 10 | 10 |
+| Load shedder | never on; the lag it saw peaked at 15.7 to 18.8 ms (limit 30) | never on; peaked at 16.1 to 17 ms |
+| Players told of a public sabotage | 300/300 both times | 376/376 every time |
+| First to last player told inside a room, max | 1.2 to 1.7 ms | 0.6 to 0.9 ms |
+| Test sees it start, player has it, p95 | 13.5 to 17.5 ms | 15 to 18.5 ms |
+| Whispers | one player in each Private Lies room, nobody else | same |
+| Consoles back on their own seat after the shuffle | 100/100 | 124/124 |
+| Errors | 0 | 0 |
+| Event-loop lag p95 (max) | 12.8 to 13.6 ms (29.6 to 41.8) | 13.5 to 14.3 ms (35.9 to 56.9) |
+| Server tick p95 (max), budget 20 ms | 12.28 to 13.92 ms (17.4 to 29.5) | 14.65 to 18.2 ms (20.6 to 29.0) |
+| Same size, steady play, no sabotages: tick p95 / lag p95 | 12.28 / 13.1 ms | 17.19 / 16.0 ms |
+
+**Reading.**
+- The valves hold. The cap kept starts at 10 a second in every run, which spreads 100 rooms over 15 s and 125 over 17 s. The shedder never came on, and no sabotage started while it was on.
+- What players see is right. Every player in a room with a public sabotage was told, within 2 ms of the rest of their team. Each whisper reached one player and nobody else (the scenario checks every player in every room). Every shuffled player was back on their own console afterwards.
+- The cost is small: tick p95 in the storm was at most 1.7 ms above steady play at the same size. The tight number is the base load, not the sabotages. At 500 players steady play alone takes 17.2 ms of the 20 ms tick budget, and two of the three storm runs were at 18.1 and 18.2. Risk 1 above gets worse with 125 teams, so anything Phase 2 adds should stay event-driven and cost nothing per tick.
+- "Test sees it start, player has it" starts from a 25 ms poll in the test, so read it as plus or minus 25 ms.
+
+**What failed first, and what I changed.** My first runs at 400 players failed: 0 of 100 rooms started their sabotage. The load shedder came on right after the trigger and never went off in the 180 s the test waited, while the loop's own lag was normal (p95 about 13 ms). There were two causes, both mine.
+1. The shedder took the maximum of the last five one-second p95 readings, not the p95 of the 5 s window the spec asks for. In the test process each tick, plus the 400 clients reading its broadcast, stalls the loop for about 30 ms, so that number sat at 30 to 35 ms all the time and was never below the 30 ms limit for the 10 s it needs to switch off. Fix (e4c37be): the manager reads the lag from its own 20 ms timer and the gate takes the p95 of every sample of the 5 s window. One long stall is one sample among about 250 and does not shed; a loop that is late more than 5% of the time does. The limits did not change (30 ms, 5 s, 10 s). Two unit tests pin this down.
+2. My first test hook switched off the Director's jitter and put the event closer than the 6 s lead of its line, so every room spoke in the same tick (one tick took 201 ms). The hook now leaves the jitter to the Director and puts the event 7 s ahead, like a scheduled one.
+
+**What it does not show.**
+- Load shedding under real overload. The shedder never came on in these runs, so that path is covered by unit tests (the gate and the Director) only.
+- The storm is a synthetic worst case. The Director spaces events 8 to 12 minutes apart in each room, so real peaks are far lower.
+- Real browsers. The cinematic, the overlays and the typing are simulated sockets; their cost is on the players' own devices.
+
+## Core scenarios after Phase 1
+
+Re-run on 2026-11-18 on the final code, to check nothing regressed. All PASS.
+
+| Scenario | After Phase 1 | Report above |
+| --- | --- | --- |
+| steady 60 s, 400 players | tick p95 12.28 ms, lag p95 13.1 ms, ping p95 16.7 ms, errors 0 | 13.66 / 16.1 / 25.6 |
+| steady 60 s, 500 players | tick p95 17.19 ms, lag p95 16.0 ms, ping p95 22.3 ms, errors 0 | not run |
+| soak 4 min, 400 players | tick p95 11.65 ms, lag p95 13.2 ms, heap -1.8% from minute 2, handles 801 to 801 | 30 min soak: 17.21 / 18.3, heap +2.1% |
+| stampede | 400/400 connected, 0 failed logins | login p95 140 / 135 ms (one run) |
+
+Stampede login p95 on this laptop varies a lot between identical runs (the same build gave 130 to 417 ms), so I compared with the commit before the sabotage work (985cacf), runs interleaved. Production build, rebuilt from each commit, 3 runs each: 176 to 388 ms before, 130 to 417 ms after. In-process, 8 runs each: 137 to 352 ms before (median 186), 142 to 360 ms after (median 245). The ranges overlap, 8 runs cannot tell a difference of that size from noise, and the production build, which is what the event runs, shows none.
