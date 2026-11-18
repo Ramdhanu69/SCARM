@@ -71,10 +71,11 @@ describe('sabotage gate: load shedding', () => {
 
   const feeder = (g: SabotageGate) => {
     let t = 0;
+    // Every second of lag is 20 samples, all `ms` late.
     return (ms: number, seconds = 1): void => {
       for (let i = 0; i < seconds; i++) {
         t += 1000;
-        g.recordLag(ms, t);
+        g.recordLag(new Array<number>(20).fill(ms), t);
       }
     };
   };
@@ -115,8 +116,31 @@ describe('sabotage gate: load shedding', () => {
   it('uses the configured limit, so a stricter lagMs sheds earlier', () => {
     SABOTAGE.loadShed.lagMs = 10;
     const g = new SabotageGate();
-    g.recordLag(12, 1000);
+    g.recordLag([12], 1000);
     expect(g.shed()).toBe(true);
+  });
+
+  it('is a real p95 of the samples: one long stall does not shed, a loop that is late a tenth of the time does', () => {
+    const one = new SabotageGate();
+    one.recordLag([...new Array<number>(99).fill(5), 400], 1000);
+    expect(one.shed()).toBe(false);
+    expect(one.status(0).lagP95Ms).toBe(5);
+    const tenth = new SabotageGate();
+    tenth.recordLag([...new Array<number>(90).fill(5), ...new Array<number>(10).fill(SABOTAGE.loadShed.lagMs + 5)], 1000);
+    expect(tenth.shed()).toBe(true);
+  });
+
+  it('weighs every sample of the window the same: one rough second among four calm ones is under 5% and does not shed', () => {
+    const g = new SabotageGate();
+    const late = SABOTAGE.loadShed.lagMs + 5;
+    for (let s = 1; s <= 4; s++) g.recordLag(new Array<number>(20).fill(5), s * 1000);
+    g.recordLag([...new Array<number>(16).fill(5), ...new Array<number>(4).fill(late)], 5000);
+    // 4 late samples in the 100 of the window. That second on its own would read as late; the window does not.
+    expect(g.shed()).toBe(false);
+    expect(g.status(0).lagP95Ms).toBe(5);
+    const rough = new SabotageGate();
+    rough.recordLag([...new Array<number>(16).fill(5), ...new Array<number>(4).fill(late)], 1000);
+    expect(rough.shed()).toBe(true);
   });
 });
 
@@ -261,7 +285,7 @@ describe('sabotage gating in a room', () => {
     expect(weights(h)).toEqual({});
     h.mgr.setSabotage(true);
     expect(Object.keys(weights(h))).toHaveLength(3);
-    h.mgr.sabotageGate.recordLag(SABOTAGE.loadShed.lagMs + 50, performance.now());
+    h.mgr.sabotageGate.recordLag([SABOTAGE.loadShed.lagMs + 50], performance.now());
     expect(weights(h)).toEqual({});
   });
 });
@@ -738,7 +762,7 @@ describe('operator valves in a room', () => {
     const h = harness();
     await h.startGame();
     h.mgr.patchSettings({ directorEnabled: true });
-    h.mgr.sabotageGate.recordLag(SABOTAGE.loadShed.lagMs + 50, performance.now());
+    h.mgr.sabotageGate.recordLag([SABOTAGE.loadShed.lagMs + 50], performance.now());
     expect(h.mgr.sabotageStatus().shedding).toBe(true);
     arm(h, 'humiliation_lock');
     h.run(3000);

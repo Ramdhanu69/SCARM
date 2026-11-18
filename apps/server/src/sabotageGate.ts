@@ -9,7 +9,7 @@ export class SabotageGate {
   private on = Object.fromEntries(SABOTAGE_IDS.map((id) => [id, true])) as Record<SabotageId, boolean>;
   private second = -1;
   private startsThisSecond = 0;
-  private lag: { at: number; ms: number }[] = [];
+  private lag: { at: number; ms: readonly number[] }[] = [];
   private shedding = false;
   private calmSince: number | null = null;
   private lagP95 = 0;
@@ -59,14 +59,15 @@ export class SabotageGate {
   // ---------------------------------------------------------------- load shedding
 
   /**
-   * Feed one event-loop lag reading (ms), about once a second. The p95 of the readings of the last `windowSec` seconds
-   * above `lagMs` stops all new starts; they resume once it has stayed below the limit for `calmSec`.
+   * Feed the event-loop lag samples (ms late) taken since the last call, about once a second. The p95 of all the samples of
+   * the last `windowSec` seconds above `lagMs` stops all new starts; they resume once it has stayed below the limit for
+   * `calmSec`. One long stall is one sample among hundreds and does not shed; a loop that is late all the time does.
    */
-  recordLag(ms: number, now: number): void {
+  recordLag(samples: readonly number[], now: number): void {
     const q = SABOTAGE.loadShed;
-    this.lag.push({ at: now, ms });
+    this.lag.push({ at: now, ms: samples });
     this.lag = this.lag.filter((x) => now - x.at < q.windowSec * 1000);
-    const sorted = this.lag.map((x) => x.ms).sort((a, b) => a - b);
+    const sorted = this.lag.flatMap((x) => x.ms).sort((a, b) => a - b);
     this.lagP95 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.95))] ?? 0;
     if (this.lagP95 > q.lagMs) {
       this.shedding = true;

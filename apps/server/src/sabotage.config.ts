@@ -11,7 +11,9 @@ export const SABOTAGE = {
   /** A cap-blocked start is tried again after this long. */
   capRetryMs: 1000,
   loadShed: {
-    /** No new sabotage starts anywhere while the event-loop lag (p95 over `windowSec`) is above this. */
+    /** The lag is read from a timer that beats this often; how late each beat comes is one sample. */
+    sampleMs: 20,
+    /** No new sabotage starts anywhere while the event-loop lag (p95 of all the samples of `windowSec`) is above this. */
     lagMs: 30,
     windowSec: 5,
     /** ...until the lag has stayed below the limit for this long. */

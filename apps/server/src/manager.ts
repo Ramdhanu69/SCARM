@@ -22,6 +22,7 @@ import { GAME, type Config, type GameConfig } from './config';
 import { countLines, emptyDialogue, loadDialogue, type Dialogue } from './dialogue';
 import { loadTeamPack, type LoadedPack } from './packs';
 import { Room, type MemberState, type RoomState } from './room';
+import { SABOTAGE } from './sabotage.config';
 import { SabotageGate } from './sabotageGate';
 import { exportSeeds, importTeams, signSession, toCsv, verifyPassword, verifySession, type ImportOutcome, type TeamRow } from './teams';
 
@@ -57,8 +58,10 @@ export class RoomManager {
   private eventLoopHistogram: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
   /** Server-wide sabotage valves: kill switch, start cap and load shedding. */
   readonly sabotageGate = new SabotageGate();
-  /** A second histogram that is reset every second, so load shedding sees recent lag; the one above stays cumulative for the metrics. */
-  private lagHistogram: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
+  /** Load shedding reads the lag from its own timer, so it can pool every sample of its window; the histogram above stays cumulative for the metrics. */
+  private lagTimer: NodeJS.Timeout | null = null;
+  /** Time between the beats of that timer since the last `sampleLag`, ms. */
+  private lagBeats: number[] = [];
   private lagBase = Infinity;
   private last = { sync: 0, snapshot: 0, feed: 0 };
   private readonly bootAt = Date.now();
@@ -243,9 +246,14 @@ export class RoomManager {
   start(): void {
     const every = Math.max(25, this.game.tickMs / this.cfg.timeScale);
     this.timer = setInterval(() => this.tick(), every);
+    let beat = performance.now();
+    this.lagTimer = setInterval(() => {
+      const t = performance.now();
+      this.lagBeats.push(t - beat);
+      beat = t;
+    }, SABOTAGE.loadShed.sampleMs);
     try {
       this.eventLoopHistogram.enable();
-      this.lagHistogram.enable();
     } catch {}
     if (this.cfg.backupEveryMin > 0) {
       const backupMs = this.cfg.backupEveryMin * 60 * 1000;
@@ -258,9 +266,11 @@ export class RoomManager {
     this.timer = null;
     if (this.backupTimer) clearInterval(this.backupTimer);
     this.backupTimer = null;
+    if (this.lagTimer) clearInterval(this.lagTimer);
+    this.lagTimer = null;
+    this.lagBeats = [];
     try {
       this.eventLoopHistogram.disable();
-      this.lagHistogram.disable();
     } catch {}
   }
 
@@ -307,19 +317,16 @@ export class RoomManager {
   // ---------------------------------------------------------------- sabotage valves
 
   /**
-   * Once a second: hand the load shedder the event-loop lag of the last second (its p95), then start a fresh reading.
-   * `at` is real time. The histogram reads the whole interval between its timer ticks, so an idle loop reads about
-   * 20 ms on Linux and 30 ms on Windows; the lag is what lies above the shortest interval seen since boot.
+   * Once a second: hand the load shedder how late the lag timer's beats were in the last second. `at` is real time. A beat
+   * takes the whole time between two ticks of the timer, so an idle loop reads about 20 ms on Linux and 30 ms on Windows;
+   * the lag is what lies above the shortest beat seen since boot.
    */
   private sampleLag(at: number): void {
-    try {
-      const h = this.lagHistogram;
-      if (h.count > 0) {
-        this.lagBase = Math.min(this.lagBase, h.min / 1e6);
-        this.sabotageGate.recordLag(Math.max(0, h.percentile(95) / 1e6 - this.lagBase), at);
-      }
-      h.reset();
-    } catch {}
+    const beats = this.lagBeats;
+    this.lagBeats = [];
+    if (beats.length === 0) return;
+    for (const b of beats) if (b < this.lagBase) this.lagBase = b;
+    this.sabotageGate.recordLag(beats.map((b) => b - this.lagBase), at);
   }
 
   /** Admin kill switch for MURPHY's sabotages (all, or one id). Effective at once for new starts and kept over a restart. */
