@@ -592,5 +592,285 @@
       "id": "sabotage_privateLies_fail_6",
       "text": "{username} pressed it. Of course they did. Lie revealed, gauge rising."
     }
+  ],
+  "sabotage_cornerHuddle_intro": [
+    {
+      "id": "sabotage_cornerHuddle_intro_1",
+      "text": "{time} seconds, you dumbos, before you all turn into glowing radioactive diarrhea. Corner. Now."
+    },
+    {
+      "id": "sabotage_cornerHuddle_intro_2",
+      "text": "Group hug, losers! Fail and you all become glowing toilet sludge in {time}."
+    },
+    {
+      "id": "sabotage_cornerHuddle_intro_3",
+      "text": "Huddle up like the cowards you are. {time} seconds till you're reactor-grade poop."
+    },
+    {
+      "id": "sabotage_cornerHuddle_intro_4",
+      "text": "{time} seconds. Squeeze into the corner and hold on, or I flush the lot of you."
+    },
+    {
+      "id": "sabotage_cornerHuddle_intro_5",
+      "text": "Corner, {team}. All of you. Hold tight for {time} seconds or become irradiated poop soup."
+    },
+    {
+      "id": "sabotage_cornerHuddle_intro_6",
+      "text": "Everybody into the glowing corner in {time} seconds, or I melt you into radioactive slurry."
+    }
+  ],
+  "sabotage_cornerHuddle_success": [
+    {
+      "id": "sabotage_cornerHuddle_success_1",
+      "text": "You huddled. How touching. You still smell like glowing sludge."
+    },
+    {
+      "id": "sabotage_cornerHuddle_success_2",
+      "text": "Fine, the corner saved you. Next time I flush harder."
+    },
+    {
+      "id": "sabotage_cornerHuddle_success_3",
+      "text": "A group hug beat my meltdown. I need to lie down. I'm a reactor. I can't."
+    },
+    {
+      "id": "sabotage_cornerHuddle_success_4",
+      "text": "All of you held on. Disgusting teamwork. I'll be sick in the coolant."
+    },
+    {
+      "id": "sabotage_cornerHuddle_success_5",
+      "text": "You made it. Shame. I'd already booked the radioactive diarrhea cleanup crew."
+    }
+  ],
+  "sabotage_cornerHuddle_fail": [
+    {
+      "id": "sabotage_cornerHuddle_fail_1",
+      "text": "Too slow. Enjoy life as glowing toilet sludge, {team}."
+    },
+    {
+      "id": "sabotage_cornerHuddle_fail_2",
+      "text": "Not everyone held on. Flushing the lot of you now."
+    },
+    {
+      "id": "sabotage_cornerHuddle_fail_3",
+      "text": "Huddle failed. Say hello to reactor-grade poop. That's you now."
+    },
+    {
+      "id": "sabotage_cornerHuddle_fail_4",
+      "text": "You couldn't even stand in a corner together. Irradiated sludge it is."
+    },
+    {
+      "id": "sabotage_cornerHuddle_fail_5",
+      "text": "Corner empty, core angry. Goodbye, glowing diarrhea."
+    }
+  ],
+  "sabotage_detained_intro": [
+    {
+      "id": "sabotage_detained_intro_1",
+      "text": "{username} is under arrest for crimes against intelligence. Two of you, go free the idiot."
+    },
+    {
+      "id": "sabotage_detained_intro_2",
+      "text": "I locked {username} in a cell. Two volunteers hold the door, or I keep them as a pet."
+    },
+    {
+      "id": "sabotage_detained_intro_3",
+      "text": "{username}, you're detained. {time} seconds for two friends to spring you. If you have two."
+    },
+    {
+      "id": "sabotage_detained_intro_4",
+      "text": "Cell for {username}. Free them in {time} seconds or the reactor pays the bail."
+    },
+    {
+      "id": "sabotage_detained_intro_5",
+      "text": "{username} is in my jail now. Two of you, go hold that door. Or don't. I love prisoners."
+    },
+    {
+      "id": "sabotage_detained_intro_6",
+      "text": "Detained: {username}. Charge: being {username}. Two rescuers, {time} seconds. Go."
+    }
+  ],
+  "sabotage_detained_success": [
+    {
+      "id": "sabotage_detained_success_1",
+      "text": "{username} is free. The jail smelled better without them anyway."
+    },
+    {
+      "id": "sabotage_detained_success_2",
+      "text": "You rescued {username}. Touching. Pointless, but touching."
+    },
+    {
+      "id": "sabotage_detained_success_3",
+      "text": "Fine, take {username} back. I didn't want them. Nobody does."
+    },
+    {
+      "id": "sabotage_detained_success_4",
+      "text": "Jailbreak complete. {username}, thank your friends. I won't."
+    },
+    {
+      "id": "sabotage_detained_success_5",
+      "text": "{username} walks free. My cell is now 40% less radioactive diarrhea."
+    }
+  ],
+  "sabotage_detained_fail": [
+    {
+      "id": "sabotage_detained_fail_1",
+      "text": "Nobody came for {username}. Released anyway. The reactor paid the bail."
+    },
+    {
+      "id": "sabotage_detained_fail_2",
+      "text": "{username} sat in jail and your team paid for it. Love that for me."
+    },
+    {
+      "id": "sabotage_detained_fail_3",
+      "text": "Your friends abandoned you, {username}. I'd cry if I had glands."
+    },
+    {
+      "id": "sabotage_detained_fail_4",
+      "text": "Time's up. {username} is out, your core is worse. Lovely trade."
+    },
+    {
+      "id": "sabotage_detained_fail_5",
+      "text": "No rescue for {username}. Bail is paid in instability. Thanks."
+    }
+  ],
+  "sabotage_plateOrder_intro": [
+    {
+      "id": "sabotage_plateOrder_intro_1",
+      "text": "All you're good at is standing around. Now stand in the right order, or lose your core."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_2",
+      "text": "Four plates, four idiots. Stand in the right order, or I'll enjoy the fireworks."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_3",
+      "text": "Step on your plates in order, nitwits. Even a brick could manage this."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_4",
+      "text": "Plates are out, {team}. Follow the order on screen. {time} seconds. Try not to drool."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_5",
+      "text": "One plate each, in order, {time} seconds. Simple. So probably too hard for you."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_6",
+      "text": "Stand on your own plate when it's your turn. Wrong order, and I make it glow."
+    }
+  ],
+  "sabotage_plateOrder_success": [
+    {
+      "id": "sabotage_plateOrder_success_1",
+      "text": "Fine. You stood correctly. I'm still unimpressed."
+    },
+    {
+      "id": "sabotage_plateOrder_success_2",
+      "text": "Order achieved. A row of potatoes could do it, but well done, potatoes."
+    },
+    {
+      "id": "sabotage_plateOrder_success_3",
+      "text": "You stepped in order. Your mothers must be so proud. I am not."
+    },
+    {
+      "id": "sabotage_plateOrder_success_4",
+      "text": "Plates done. I'll find something harder. Like spelling."
+    },
+    {
+      "id": "sabotage_plateOrder_success_5",
+      "text": "Correct order. Lucky. Mostly lucky. Entirely lucky."
+    }
+  ],
+  "sabotage_plateOrder_fail": [
+    {
+      "id": "sabotage_plateOrder_fail_1",
+      "text": "Wrong order. Shocking. A rock would have done better."
+    },
+    {
+      "id": "sabotage_plateOrder_fail_2",
+      "text": "Time's up. You stood around like sludge in a pipe. Gauge up."
+    },
+    {
+      "id": "sabotage_plateOrder_fail_3",
+      "text": "Plates failed. I'm adding that to your permanent radioactive record."
+    },
+    {
+      "id": "sabotage_plateOrder_fail_4",
+      "text": "You couldn't follow four steps. Four. Your core is paying for it."
+    },
+    {
+      "id": "sabotage_plateOrder_fail_5",
+      "text": "No order, no mercy. Enjoy the extra glow, {team}."
+    }
+  ],
+  "sabotage_fireFloor_intro": [
+    {
+      "id": "sabotage_fireFloor_intro_1",
+      "text": "I smell smoke. Oh wait, that's me setting a floor on fire. {time} seconds, run."
+    },
+    {
+      "id": "sabotage_fireFloor_intro_2",
+      "text": "One floor is about to burn, {team}. {time} seconds to get off it, slowpokes."
+    },
+    {
+      "id": "sabotage_fireFloor_intro_3",
+      "text": "Fire drill! Except it's real fire. And I lit it. {time} seconds."
+    },
+    {
+      "id": "sabotage_fireFloor_intro_4",
+      "text": "Toasting a floor in {time} seconds. Whoever stays gets grilled like glowing sludge."
+    },
+    {
+      "id": "sabotage_fireFloor_intro_5",
+      "text": "Floor fire in {time} seconds. Use the stairs. Or don't, I like the smell."
+    },
+    {
+      "id": "sabotage_fireFloor_intro_6",
+      "text": "Burning one floor now, {team}. Flee in {time} seconds or glow forever."
+    }
+  ],
+  "sabotage_fireFloor_success": [
+    {
+      "id": "sabotage_fireFloor_success_1",
+      "text": "Everyone fled. Cowards. Smart cowards, but cowards."
+    },
+    {
+      "id": "sabotage_fireFloor_success_2",
+      "text": "Nobody burned. My barbecue is ruined."
+    },
+    {
+      "id": "sabotage_fireFloor_success_3",
+      "text": "You ran from the fire. First good decision all day."
+    },
+    {
+      "id": "sabotage_fireFloor_success_4",
+      "text": "An empty floor. I set it on fire for nothing. Rude."
+    },
+    {
+      "id": "sabotage_fireFloor_success_5",
+      "text": "All safe. The fire is disappointed in you. So am I."
+    }
+  ],
+  "sabotage_fireFloor_fail": [
+    {
+      "id": "sabotage_fireFloor_fail_1",
+      "text": "Some of you stayed on the burning floor. Crispy. Gauge up."
+    },
+    {
+      "id": "sabotage_fireFloor_fail_2",
+      "text": "Smells like roasted engineer. The reactor felt that."
+    },
+    {
+      "id": "sabotage_fireFloor_fail_3",
+      "text": "You stood in the fire. I'm not even mad. I'm delighted."
+    },
+    {
+      "id": "sabotage_fireFloor_fail_4",
+      "text": "Still on the hot floor? That's not bravery, that's sludge for brains."
+    },
+    {
+      "id": "sabotage_fireFloor_fail_5",
+      "text": "Burned feet, worse core. Lovely trade for me."
+    }
   ]
 }
