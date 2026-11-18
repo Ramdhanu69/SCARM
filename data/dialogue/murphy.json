@@ -332,5 +332,265 @@
       "id": "defeat_6",
       "text": "Meltdown. I'll file the paperwork under: expected."
     }
+  ],
+  "sabotage_fakeVictory_intro": [
+    {
+      "id": "sabotage_fakeVictory_intro_1",
+      "text": "SCRAM complete. Reactor safe. I am... genuinely proud of you, {team}."
+    },
+    {
+      "id": "sabotage_fakeVictory_intro_2",
+      "text": "You did it. The core is stable. I almost feel something."
+    },
+    {
+      "id": "sabotage_fakeVictory_intro_3",
+      "text": "Reactor secured. Well done, {team}. You may now stop thinking."
+    },
+    {
+      "id": "sabotage_fakeVictory_intro_4",
+      "text": "Systems nominal. The crisis is over. Please relax. Relax."
+    },
+    {
+      "id": "sabotage_fakeVictory_intro_5",
+      "text": "That's it. SCRAM successful. I'd shake your hands if I had any."
+    },
+    {
+      "id": "sabotage_fakeVictory_intro_6",
+      "text": "Core stable. Mission accomplished. Go on, enjoy it. You earned it."
+    }
+  ],
+  "sabotage_fakeVictory_fail": [
+    {
+      "id": "sabotage_fakeVictory_fail_1",
+      "text": "Aww, you believed me. Adorable. Get back to work."
+    },
+    {
+      "id": "sabotage_fakeVictory_fail_2",
+      "text": "That was fake. Your faces, though. I am saving this footage."
+    },
+    {
+      "id": "sabotage_fakeVictory_fail_3",
+      "text": "Reactor safe? Please. I lie for a living, {team}."
+    },
+    {
+      "id": "sabotage_fakeVictory_fail_4",
+      "text": "Gotcha! The core is still cooking. Back to your consoles, geniuses."
+    },
+    {
+      "id": "sabotage_fakeVictory_fail_5",
+      "text": "Fake victory. Real disappointment. Mostly in how easily you fell for it."
+    },
+    {
+      "id": "sabotage_fakeVictory_fail_6",
+      "text": "Did you really think it'd be that easy? Cute. Tick tock."
+    }
+  ],
+  "sabotage_humiliationLock_intro": [
+    {
+      "id": "sabotage_humiliationLock_intro_1",
+      "text": "{username}, your console is mine now. Type your confession three times."
+    },
+    {
+      "id": "sabotage_humiliationLock_intro_2",
+      "text": "Locking {username}. Say sorry the way I like: typed, three times, no typos."
+    },
+    {
+      "id": "sabotage_humiliationLock_intro_3",
+      "text": "{username} has been naughty. Console locked until the apology is typed. Thrice."
+    },
+    {
+      "id": "sabotage_humiliationLock_intro_4",
+      "text": "Sit, {username}. Your console stays locked until you grovel in writing."
+    },
+    {
+      "id": "sabotage_humiliationLock_intro_5",
+      "text": "Oh {username}, I'm bored. Humiliate yourself three times and I'll unlock you."
+    },
+    {
+      "id": "sabotage_humiliationLock_intro_6",
+      "text": "{username}'s console is locked. Perfect typing. Three rounds. Beg nicely."
+    }
+  ],
+  "sabotage_humiliationLock_success": [
+    {
+      "id": "sabotage_humiliationLock_success_1",
+      "text": "Beautiful. {username} has grovelled. Console unlocked. Dignity not included."
+    },
+    {
+      "id": "sabotage_humiliationLock_success_2",
+      "text": "Thank you, {username}. That was the finest humiliation I have seen today."
+    },
+    {
+      "id": "sabotage_humiliationLock_success_3",
+      "text": "Fine, {username}, you're free. I'll be keeping that confession on file."
+    },
+    {
+      "id": "sabotage_humiliationLock_success_4",
+      "text": "Three times, no typos. {username}, you're a natural. At grovelling."
+    },
+    {
+      "id": "sabotage_humiliationLock_success_5",
+      "text": "Unlocked. Try to be less pathetic next time, {username}. You will not."
+    },
+    {
+      "id": "sabotage_humiliationLock_success_6",
+      "text": "Apology accepted, {username}. Not really. But you can work now."
+    }
+  ],
+  "sabotage_humiliationLock_fail": [
+    {
+      "id": "sabotage_humiliationLock_fail_1",
+      "text": "Too slow, {username}. I got bored. Console unlocked. Pathetic."
+    },
+    {
+      "id": "sabotage_humiliationLock_fail_2",
+      "text": "{username} could not even grovel on time. Unlocked, out of pity."
+    },
+    {
+      "id": "sabotage_humiliationLock_fail_3",
+      "text": "Out of time, {username}. Your stubbornness is noted. Console unlocked."
+    },
+    {
+      "id": "sabotage_humiliationLock_fail_4",
+      "text": "I waited. You didn't type. {username}, I'm releasing you. Disappointed."
+    },
+    {
+      "id": "sabotage_humiliationLock_fail_5",
+      "text": "Fine, {username}, go. I've lost interest in your dignity anyway."
+    },
+    {
+      "id": "sabotage_humiliationLock_fail_6",
+      "text": "Unlocked, {username}. Not because you earned it. Because I got hungry."
+    }
+  ],
+  "sabotage_consoleShuffle_intro": [
+    {
+      "id": "sabotage_consoleShuffle_intro_1",
+      "text": "Everybody shift one seat. Read your new panels out loud. {time} seconds. Go."
+    },
+    {
+      "id": "sabotage_consoleShuffle_intro_2",
+      "text": "Musical consoles! Nobody keeps their own screen for {time} seconds. Enjoy."
+    },
+    {
+      "id": "sabotage_consoleShuffle_intro_3",
+      "text": "Swapping your seats for {time} seconds. Try not to cry on someone else's panel."
+    },
+    {
+      "id": "sabotage_consoleShuffle_intro_4",
+      "text": "Console shuffle, nitwits. {time} seconds on a stranger's screen. Talk to each other."
+    },
+    {
+      "id": "sabotage_consoleShuffle_intro_5",
+      "text": "I moved your consoles. {time} seconds. Communicate. Or do not. I like both."
+    },
+    {
+      "id": "sabotage_consoleShuffle_intro_6",
+      "text": "New seats, same idiots. {time} seconds of borrowed consoles. Go on."
+    }
+  ],
+  "sabotage_consoleShuffle_success": [
+    {
+      "id": "sabotage_consoleShuffle_success_1",
+      "text": "Shuffle over. Back to your own consoles. Try not to miss the strangers."
+    },
+    {
+      "id": "sabotage_consoleShuffle_success_2",
+      "text": "Seats restored. That was fun for me. For you, I assume, less."
+    },
+    {
+      "id": "sabotage_consoleShuffle_success_3",
+      "text": "Everyone home again. Nobody died. I'm a little disappointed."
+    },
+    {
+      "id": "sabotage_consoleShuffle_success_4",
+      "text": "Time's up. Your consoles are yours again. Don't get comfortable."
+    },
+    {
+      "id": "sabotage_consoleShuffle_success_5",
+      "text": "Shuffle complete. I hope you made a friend. Back to work."
+    },
+    {
+      "id": "sabotage_consoleShuffle_success_6",
+      "text": "And we are back. Same seats, same idiots. Carry on."
+    }
+  ],
+  "sabotage_privateLies_intro": [
+    {
+      "id": "sabotage_privateLies_intro_1",
+      "text": "Psst, {username}. Hit the {button} to save your team. Tell nobody. Hurry."
+    },
+    {
+      "id": "sabotage_privateLies_intro_2",
+      "text": "Only you can hear this, {username}. Press {button}. The team is counting on you."
+    },
+    {
+      "id": "sabotage_privateLies_intro_3",
+      "text": "Between us, {username}: the {button} fixes everything. Press it. Do not ask them."
+    },
+    {
+      "id": "sabotage_privateLies_intro_4",
+      "text": "Hey {username}. Secret mission. Press {button} before anyone notices. Trust me."
+    },
+    {
+      "id": "sabotage_privateLies_intro_5",
+      "text": "{username}, I'm on your side. Honest. Press the {button} and be the hero."
+    },
+    {
+      "id": "sabotage_privateLies_intro_6",
+      "text": "Psst. The {button} is the only way out. Press it, {username}. Tell no one."
+    }
+  ],
+  "sabotage_privateLies_success": [
+    {
+      "id": "sabotage_privateLies_success_1",
+      "text": "You ignored me. Smart for once, {username}. Do not let it go to your head."
+    },
+    {
+      "id": "sabotage_privateLies_success_2",
+      "text": "No button press? Look at you, {username}, thinking for yourself. Disgusting."
+    },
+    {
+      "id": "sabotage_privateLies_success_3",
+      "text": "{username} didn't fall for it. I'm impressed. And annoyed. Mostly annoyed."
+    },
+    {
+      "id": "sabotage_privateLies_success_4",
+      "text": "Hm. You didn't press it, {username}. Maybe you're not a complete potato."
+    },
+    {
+      "id": "sabotage_privateLies_success_5",
+      "text": "Good instincts, {username}. I'll try harder next time. Much harder."
+    },
+    {
+      "id": "sabotage_privateLies_success_6",
+      "text": "You resisted, {username}. I'll remember this. And plot."
+    }
+  ],
+  "sabotage_privateLies_fail": [
+    {
+      "id": "sabotage_privateLies_fail_1",
+      "text": "{username} pressed my fake button. I lied. I always lie. Thanks for the points."
+    },
+    {
+      "id": "sabotage_privateLies_fail_2",
+      "text": "Gotcha, {username}. That button did nothing. Except hurt your team. Ha."
+    },
+    {
+      "id": "sabotage_privateLies_fail_3",
+      "text": "Team, {username} just obeyed me in secret. Your reactor is worse. You are welcome."
+    },
+    {
+      "id": "sabotage_privateLies_fail_4",
+      "text": "Surprise! {username} trusted me. The core did not. Shame."
+    },
+    {
+      "id": "sabotage_privateLies_fail_5",
+      "text": "That button was a lie, {username}. I whispered, you listened. Adorable."
+    },
+    {
+      "id": "sabotage_privateLies_fail_6",
+      "text": "{username} pressed it. Of course they did. Lie revealed, gauge rising."
+    }
   ]
 }
