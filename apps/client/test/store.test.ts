@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PlayerView } from '@scram/shared';
-import { ConsoleStore, consoleStoreKey } from '../src/console/store';
+import { clearBorrowed, ConsoleStore, consoleStoreKey } from '../src/console/store';
 import { statusText, teamStatus } from '../src/console/team';
 
 function box(initial: Record<string, string> = {}) {
@@ -9,6 +9,7 @@ function box(initial: Record<string, string> = {}) {
     data,
     getItem: (k: string) => data.get(k) ?? null,
     setItem: (k: string, v: string) => void data.set(k, v),
+    removeItem: (k: string) => void data.delete(k),
   };
 }
 
@@ -75,6 +76,33 @@ describe('ConsoleStore', () => {
     });
     expect(() => full.set('notes', 'x')).not.toThrow();
     expect(full.get('notes')).toBe('x');
+  });
+});
+
+describe('clearBorrowed', () => {
+  it("forgets the notes kept on every console but the player's own, in this team only", () => {
+    const b = box();
+    for (const role of ['ENGINEER', 'OPERATOR', 'HACKER']) new ConsoleStore(consoleStoreKey('team-01', role), b).set('notes', role);
+    new ConsoleStore(consoleStoreKey('team-02', 'HACKER'), b).set('notes', 'other team');
+    clearBorrowed('team-01', 'ENGINEER', b);
+    expect(new ConsoleStore(consoleStoreKey('team-01', 'ENGINEER'), b).get('notes')).toBe('ENGINEER');
+    expect(new ConsoleStore(consoleStoreKey('team-01', 'OPERATOR'), b).get('notes')).toBeUndefined();
+    expect(new ConsoleStore(consoleStoreKey('team-01', 'HACKER'), b).get('notes')).toBeUndefined();
+    expect(new ConsoleStore(consoleStoreKey('team-02', 'HACKER'), b).get('notes')).toBe('other team');
+  });
+
+  it('clears every console for a player with no role, and copes with missing or blocked storage', () => {
+    const b = box();
+    new ConsoleStore(consoleStoreKey('team-01', 'ENGINEER'), b).set('notes', 'x');
+    clearBorrowed('team-01', null, b);
+    expect(b.data.size).toBe(0);
+    expect(() => clearBorrowed('team-01', 'ENGINEER', null)).not.toThrow();
+    const blocked = {
+      removeItem: () => {
+        throw new Error('SecurityError');
+      },
+    };
+    expect(() => clearBorrowed('team-01', 'ENGINEER', blocked)).not.toThrow();
   });
 });
 
