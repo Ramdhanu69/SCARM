@@ -25,6 +25,7 @@ type Handler<T> = (payload: T) => void;
 const FORWARDED = [
   'lobby:countdown',
   'murphy:say',
+  'murphy:whisper',
   'director:telegraph',
   'director:event',
   'puzzle:result',
