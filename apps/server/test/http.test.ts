@@ -103,6 +103,16 @@ describe('REST surface', () => {
     });
     expect((await admin('POST', '/api/admin/director', { enabled: false, intensity: 2 })).json).toEqual({ ok: true });
     expect((await admin('GET', '/api/admin/settings')).json).toMatchObject({ directorEnabled: false, directorIntensity: 2 });
+    expect((await admin('GET', '/api/admin/sabotage')).json).toMatchObject({
+      enabled: { fakeVictory: true, humiliationLock: true, consoleShuffle: true, privateLies: true }, shedding: expect.any(Boolean), running: [],
+    });
+    expect((await admin('POST', '/api/admin/sabotage', { action: 'maybe' })).status).toBe(400);
+    expect((await admin('POST', '/api/admin/sabotage', { action: 'off', id: 'nope' })).status).toBe(400);
+    expect((await admin('POST', '/api/admin/sabotage', { action: 'off', id: 'privateLies' })).json).toEqual({ ok: true, cancelled: 0 });
+    expect((await admin('GET', '/api/admin/sabotage')).json.enabled).toMatchObject({ privateLies: false, consoleShuffle: true });
+    expect((await admin('POST', '/api/admin/sabotage', { action: 'on' })).json).toEqual({ ok: true, cancelled: 0 });
+    expect((await admin('GET', '/api/admin/sabotage')).json.enabled.privateLies).toBe(true);
+    expect((await admin('POST', '/api/admin/sabotage', { action: 'cancel-all', id: 'consoleShuffle' })).json).toEqual({ ok: true, cancelled: 0 });
     expect((await admin('POST', '/api/admin/teams/nope/reset')).status).toBe(404);
     expect((await admin('POST', '/api/admin/teams/nope/hints', { add: 1 })).status).toBe(404);
     expect((await admin('POST', '/api/admin/teams/team-2/hints', { add: 0 })).status).toBe(400);

@@ -170,6 +170,19 @@ describe('command-line scripts', () => {
 
         const exportsBase = path.join(process.cwd(), 'data', 'exports');
         expect(fs.existsSync(exportsBase)).toBe(true);
+
+        // 5. sabotage kill switch
+        const offRes = await runAsync('admin.ts', ['sabotage', 'off', 'privateLies'], env);
+        expect(offRes.status, offRes.stderr).toBe(0);
+        const sabRes = await runAsync('admin.ts', ['sabotage', 'status'], env);
+        expect(sabRes.status, sabRes.stderr).toBe(0);
+        expect(sabRes.stdout).toContain('privateLies OFF');
+        expect(sabRes.stdout).toContain('humiliationLock on');
+        expect(sabRes.stdout).toContain('none running');
+        expect((await runAsync('admin.ts', ['sabotage', 'off', 'nope'], env)).status).not.toBe(0);
+        const cancelRes = await runAsync('admin.ts', ['sabotage', 'cancel-all'], env);
+        expect(cancelRes.status, cancelRes.stderr).toBe(0);
+        expect(cancelRes.stdout).toContain('"cancelled": 0');
       } finally {
         await app.close();
       }
