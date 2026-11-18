@@ -3,7 +3,7 @@
  * its object (corner, cell, plates, fire) into the run, so it exists only while the run does, and every one of them
  * is cancelled by a pause or a restart. Registered in sabotage.ts; the room is reached only through `SabotageHost`.
  */
-import { FLOOR_Y, type Ack } from '@scram/shared';
+import { FLOOR_Y, type Ack, type Role } from '@scram/shared';
 import type { ActiveEvent } from './director';
 import { floorZone, holdDoneAt, holdMark, holdNeedMs, holdProgress, holdSet, inZone, newHold, type Hold, type Spot, type Zone } from './hold';
 import type { MemberState } from './room';
@@ -238,5 +238,136 @@ export const detained: SabotageHandler<Run<'detained'>> = {
     if (!rescuers(h, run).need) return;
     h.bump(SABOTAGE.detained.instability);
     h.say('sabotage_detained_fail', 'glitch', now, vars);
+  },
+};
+
+// ---------------------------------------------------------------- Plate Order
+
+type Plate = { role: Role; x: number; y: number };
+
+export type PlateOrderRun = {
+  id: 'plateOrder';
+  eventId: number;
+  startedAt: number;
+  endsAt: number;
+  plates: Plate[];
+  sequence: Role[];
+  /** Roles that stepped on their plate in turn and are still on it. */
+  done: Role[];
+  wrongs: number;
+  /** Members standing on a plate at the last position seen: a step counts when one gets on, not while one stays. */
+  on: string[];
+  /** The zone's numbers, fixed when it starts. */
+  wrongPoints: number;
+  timeoutPoints: number;
+};
+
+const ROLE_SET: readonly Role[] = ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'];
+
+function shuffle<T>(h: SabotageHost, list: readonly T[]): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(h.rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+const plateZone = (p: Plate): Zone => ({ x0: p.x - SABOTAGE.plateOrder.plateHalfW, x1: p.x + SABOTAGE.plateOrder.plateHalfW, y: p.y });
+const plateUnder = (h: SabotageHost, run: PlateOrderRun, key: string): Plate | null => {
+  const at = h.pos(key);
+  return run.plates.find((p) => inZone(at, plateZone(p))) ?? null;
+};
+const onlineRoles = (h: SabotageHost): Set<Role> => new Set(h.online().flatMap((m) => (m.role ? [m.role] : [])));
+/** Whose turn it is: the first role in the sequence that is online and not done. Null when every online role is done. */
+const nextRole = (h: SabotageHost, run: PlateOrderRun): Role | null => {
+  const roles = onlineRoles(h);
+  return run.sequence.find((r) => roles.has(r) && !run.done.includes(r)) ?? null;
+};
+
+/** Settle a step on or off a plate for one member. Returns true when the order is complete. */
+function plateStep(h: SabotageHost, run: PlateOrderRun, m: MemberState, now: number): boolean {
+  const plate = plateUnder(h, run, m.key);
+  const was = run.on.includes(m.key);
+  if (!plate && was) {
+    run.on = run.on.filter((k) => k !== m.key);
+    // Stepping off one's own plate before the end starts the order over, with no penalty.
+    if (m.role && run.done.includes(m.role)) run.done = [];
+    h.commit(now);
+    return false;
+  }
+  if (!plate || was) return false;
+  run.on.push(m.key);
+  // Only one's own plate counts; walking over someone else's is fine.
+  if (plate.role !== m.role) return false;
+  if (nextRole(h, run) === m.role) {
+    run.done.push(m.role);
+  } else if (!run.done.includes(m.role)) {
+    run.done = [];
+    run.wrongs++;
+    h.bump(run.wrongPoints);
+  }
+  h.commit(now);
+  return run.done.length > 0 && nextRole(h, run) === null;
+}
+
+export const plateOrder: SabotageHandler<Run<'plateOrder'>> = {
+  resumes: false,
+  endsOnPause: true,
+  weight(h) {
+    const c = SABOTAGE.plateOrder;
+    return c.zones.includes(h.zone()) && h.online().length >= c.minOnline && onlineRoles(h).size === ROLE_SET.length ? 1 : 0;
+  },
+  start(h, ev, g, now) {
+    const c = SABOTAGE.plateOrder;
+    if (onlineRoles(h).size < ROLE_SET.length || h.online().length < c.minOnline) return null;
+    const zone = h.zone();
+    const windowSec = c.windowSec[zone] ?? Math.min(...Object.values(c.windowSec));
+    const rooms = [...new Set(c.spots.map((s) => s.room))];
+    // Clustered: four spots of one room. Spread: one spot in each room.
+    const spots = h.rand() < c.clusterChance
+      ? c.spots.filter((s) => s.room === pick(h, rooms)).slice(0, ROLE_SET.length)
+      : rooms.slice(0, ROLE_SET.length).map((r) => pick(h, c.spots.filter((s) => s.room === r)));
+    const roles = shuffle(h, ROLE_SET);
+    const run: PlateOrderRun = {
+      id: 'plateOrder', eventId: ev.id, startedAt: g, endsAt: (ev.endsAt = g + windowSec * 1000),
+      plates: spots.map((s, i) => ({ role: roles[i], x: s.x, y: FLOOR_Y[s.floor] })),
+      sequence: [...pick(h, c.sequences)],
+      done: [], wrongs: 0, on: [],
+      wrongPoints: c.wrongStepInstability[zone] ?? 0,
+      timeoutPoints: c.timeoutInstability[zone] ?? 0,
+    };
+    // Already standing on a plate is not a step: one must get on.
+    run.on = h.online().filter((m) => plateUnder(h, run, m.key)).map((m) => m.key);
+    h.say('sabotage_plateOrder_intro', 'angry', now, { time: String(windowSec) });
+    return run;
+  },
+  // Steps come from positions the room believes (presence and sabotage:pos), never from a separate input.
+  moved(h, run, m, _g, now) {
+    if (plateStep(h, run, m, now)) h.endEarly(now);
+  },
+  disconnected(_h, run, m) {
+    // Gone: off the plates. The role is skipped while offline, so what was done still stands.
+    run.on = run.on.filter((k) => k !== m.key);
+  },
+  tick(h, run, _g, now) {
+    // A role that dropped out may have been the last one missing.
+    if (run.done.length > 0 && nextRole(h, run) === null) h.endEarly(now);
+  },
+  view(_h, run, g, now) {
+    return {
+      plates: {
+        id: run.eventId, plates: run.plates, sequence: run.sequence, done: run.done, wrongs: run.wrongs,
+        endsAt: wallOf(g, now)(run.endsAt),
+      },
+    };
+  },
+  finish(h, run, outcome, now) {
+    h.record('sabotage', { id: run.id, outcome, done: run.done.length, wrongs: run.wrongs });
+    if (outcome === 'cancelled') return;
+    if (outcome === 'early') return h.say('sabotage_plateOrder_success', 'talk', now);
+    if (!h.online().length) return;
+    h.bump(run.timeoutPoints);
+    h.say('sabotage_plateOrder_fail', 'glitch', now);
   },
 };

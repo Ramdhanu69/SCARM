@@ -73,6 +73,12 @@ export const DIRECTOR = {
       get harsh() { return SABOTAGE.detained.harsh; },
       get durationMs() { return SABOTAGE.detained.durationSec * 1000; },
     },
+    // Like corner_huddle: the longest window, shortened per zone when it starts.
+    plate_order: {
+      get weight() { return SABOTAGE.plateOrder.weight; },
+      get harsh() { return SABOTAGE.plateOrder.harsh; },
+      get durationMs() { return Math.max(...Object.values(SABOTAGE.plateOrder.windowSec)) * 1000; },
+    },
   },
 };
 export type DirectorConfig = typeof DIRECTOR;

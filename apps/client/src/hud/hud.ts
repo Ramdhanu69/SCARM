@@ -30,6 +30,7 @@ export const EVENT_LABEL: Record<DirectorEventType, string> = {
   private_lies: 'Whisper',
   corner_huddle: 'Corner huddle',
   detained: 'Detained',
+  plate_order: 'Plate order',
 };
 
 export type ToastKind = 'info' | 'good' | 'warn' | 'bad';
