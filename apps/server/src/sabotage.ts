@@ -3,9 +3,10 @@
  * (a sabotage is a Director event type); a handler decides WHAT happens to the room. A handler only touches the room
  * through `SabotageHost`, and `finish` must undo everything `start` did. Times are game time (pause-excluded).
  */
-import { ROLES, SABOTAGE_EVENT, type Ack, type AvatarState, type DirectorEventType, type MurphyCategory, type PlayC2SEvent, type Role, type SabotageId } from '@scram/shared';
+import { ROLES, SABOTAGE_EVENT, type Ack, type AvatarState, type DirectorEventType, type MurphyCategory, type PlayC2SEvent, type PlayerView, type Role, type SabotageId } from '@scram/shared';
 import type { LineContext } from './dialogue';
 import type { ActiveEvent } from './director';
+import type { Spot } from './hold';
 import type { MemberState, RoomState } from './room';
 import { SABOTAGE } from './sabotage.config';
 
@@ -21,11 +22,19 @@ type Run<K extends SabotageId> = Extract<SabotageRun, { id: K }>;
 /** How a sabotage ended. `cancelled` is a stop without a verdict: no line, no penalty. */
 export type SabotageOutcome = 'expired' | 'early' | 'cancelled';
 
+/** The team-wide world objects of a view (`room:view.sabotage`). */
+export type WorldView = Pick<PlayerView['sabotage'], 'huddle' | 'detained' | 'plates' | 'fire'>;
+
 /** What a handler may do to the room it runs in. */
 export interface SabotageHost {
   readonly s: RoomState;
   /** Members that are connected and hold a role. */
   online(): MemberState[];
+  isOnline(key: string): boolean;
+  /** Where the server believes the member stands (hold.ts `Positions`), or null if it has not been told. */
+  pos(key: string): Spot | null;
+  /** Put a member somewhere (a cell): the server believes it and tells the team through presence. */
+  place(key: string, at: Spot, now: number): void;
   /** Zone as the players count it (1-based); one past the last zone once the SCRAM is open. */
   zone(): number;
   /** The next draw of the Director's seeded RNG. */
@@ -54,6 +63,20 @@ export interface SabotageHandler<R extends SabotageRun> {
   input?(h: SabotageHost, run: R, m: MemberState, event: PlayC2SEvent, data: any, g: number, now: number): Ack | null;
   /** A member (re)connected while it runs. */
   connected?(h: SabotageHost, run: R, m: MemberState): void;
+  /** Ends (cancelled, no verdict) when the game is paused, instead of stopping its clock. */
+  readonly endsOnPause?: boolean;
+  /** The believed position of a member changed. Only called while it runs and the game is on. */
+  moved?(h: SabotageHost, run: R, m: MemberState, g: number, now: number): void;
+  /** A member went offline while it runs. */
+  disconnected?(h: SabotageHost, run: R, m: MemberState, g: number, now: number): void;
+  /** Each room tick while it runs: deadline checks only, no scans. */
+  tick?(h: SabotageHost, run: R, g: number, now: number): void;
+  /** Where the server holds this member (a cell), or null: their own position reports are then ignored. */
+  pinned?(run: R, m: MemberState): Spot | null;
+  /** An error code when this member may not work a console now, else null. */
+  blocks?(run: R, m: MemberState): string | null;
+  /** The team-wide world objects in every view. `wall` turns game time into wall time. */
+  view?(h: SabotageHost, run: R, wall: (g: number) => number): Partial<WorldView>;
   /** The end. Undo everything `start` did, then react. */
   finish(h: SabotageHost, run: R, outcome: SabotageOutcome, now: number): void;
 }
@@ -123,6 +146,7 @@ const humiliationLock: SabotageHandler<Run<'humiliationLock'>> = {
 const consoleShuffle: SabotageHandler<Run<'consoleShuffle'>> = {
   // Everybody's console was reset by the restart, so the rotation cannot carry on.
   resumes: false,
+  endsOnPause: true,
   weight(h) {
     const c = SABOTAGE.consoleShuffle;
     return c.zones.includes(h.zone()) && h.online().length >= c.minOnline ? 1 : 0;
@@ -210,3 +234,13 @@ export const sabotageInput = (h: SabotageHost, run: SabotageRun, m: MemberState,
 export const sabotageConnected = (h: SabotageHost, run: SabotageRun, m: MemberState): void => handler(run.id).connected?.(h, run, m);
 export const sabotageFinish = (h: SabotageHost, run: SabotageRun, outcome: SabotageOutcome, now: number): void => handler(run.id).finish(h, run, outcome, now);
 export const sabotageResumes = (run: SabotageRun): boolean => HANDLERS[run.id].resumes;
+export const sabotageEndsOnPause = (run: SabotageRun): boolean => handler(run.id).endsOnPause === true;
+export const sabotageMoved = (h: SabotageHost, run: SabotageRun, m: MemberState, g: number, now: number): void => handler(run.id).moved?.(h, run, m, g, now);
+export const sabotageDisconnected = (h: SabotageHost, run: SabotageRun, m: MemberState, g: number, now: number): void =>
+  handler(run.id).disconnected?.(h, run, m, g, now);
+export const sabotageTick = (h: SabotageHost, run: SabotageRun, g: number, now: number): void => handler(run.id).tick?.(h, run, g, now);
+export const sabotagePinned = (run: SabotageRun, m: MemberState): Spot | null => handler(run.id).pinned?.(run, m) ?? null;
+export const sabotageBlocks = (run: SabotageRun, m: MemberState): string | null => handler(run.id).blocks?.(run, m) ?? null;
+const NO_WORLD: WorldView = { huddle: null, detained: null, plates: null, fire: null };
+export const sabotageView = (h: SabotageHost, run: SabotageRun | null, wall: (g: number) => number): WorldView =>
+  run ? { ...NO_WORLD, ...handler(run.id).view?.(h, run, wall) } : NO_WORLD;
