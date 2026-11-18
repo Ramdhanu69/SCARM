@@ -75,6 +75,7 @@ export class Game {
     this.stage = new Stage(this.el);
     this.hud = new Hud(this.stage.el, {
       ability: (id) => void this.useAbility(id),
+      lie: () => void this.pressLie(),
       toggleMute: () => sfx.toggleMute(),
       help: () => this.showHelp(),
       logout: () => this.onExit(null),
@@ -303,6 +304,12 @@ export class Game {
   private fail(code: string | undefined): void {
     this.hud.toast(errorText(code), 'bad');
     sfx.play('bad');
+  }
+
+  /** The player pressed MURPHY's fake red button. The server decides what it costs; this only sends the press. */
+  private async pressLie(): Promise<void> {
+    const ack = await this.client.send('sabotage:press', {});
+    if (!ack.ok) this.fail(ack.error);
   }
 
   private async useConsole(role: Role): Promise<void> {

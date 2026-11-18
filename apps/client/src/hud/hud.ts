@@ -41,6 +41,8 @@ export interface HudTick {
 
 export interface HudHandlers {
   ability(id: AbilityId): void;
+  /** The player pressed MURPHY's fake emergency button. */
+  lie(): void;
   toggleMute(): boolean;
   help(): void;
   logout(): void;
@@ -98,6 +100,11 @@ export class Hud {
   private readonly murphyPop = el('div', { class: 'murphy-pop', hidden: true, 'aria-hidden': 'true' });
   private readonly murphyLog = el('div', { class: 'sr-only', role: 'log', 'aria-live': 'polite' });
   private readonly hotbar = el('div', { class: 'hud-hotbar', role: 'toolbar', 'aria-label': 'Abilities' });
+  /** MURPHY's fake emergency button: shown only to the one player he whispered to. */
+  private readonly lieText = el('span', { class: 'lie-text' });
+  private readonly lieTime = el('span', { class: 'lie-time' });
+  private readonly lieBtn = el('button', { class: 'hud-lie', type: 'button', hidden: true }, this.lieText, this.lieTime);
+  private lieEndsAt = 0;
   private readonly debug = el('pre', { class: 'hud-debug', hidden: true });
   private readonly core = el('div', { class: 'hud-core' });
   private readonly slots = new Map<AbilityId, AbilitySlot>();
@@ -119,6 +126,7 @@ export class Hud {
     this.muteBtn = el('button', { class: 'hud-btn', type: 'button', title: 'Mute (M)', on: { click: () => this.setMuted(on.toggleMute()) } });
     const help = el('button', { class: 'hud-btn', type: 'button', text: '?', title: 'Controls (H)', 'aria-label': 'Controls', on: { click: () => on.help() } });
     const out = el('button', { class: 'hud-btn', type: 'button', text: 'Exit', title: 'Log out', on: { click: () => on.logout() } });
+    this.lieBtn.addEventListener('click', () => on.lie());
     this.gauge.append(el('div', { class: 'gauge-fill' }), this.gaugeNum);
     this.core.append(this.timer, this.gauge);
     this.murphyFace = spriteCanvas(skullSprite('idle', false), 'pix murphy-face');
@@ -146,6 +154,7 @@ export class Hud {
       this.toasts,
       this.murphyLog,
       this.hotbar,
+      this.lieBtn,
       this.debug,
     );
     parent.append(this.root);
@@ -205,12 +214,19 @@ export class Hud {
     if (esig !== this.effectsSig) {
       this.effectsSig = esig;
       this.effectChips.forEach((c) => c.node.remove());
-      this.effectChips = v.effects.map((e) => {
+      // The Fake Victory is a cinematic, not a crisis: a chip for it would give it away.
+      this.effectChips = v.effects.filter((e) => e.type !== 'fake_victory').map((e) => {
         const label = `${EVENT_LABEL[e.type] ?? e.type}${e.targetRole ? `: ${ROLE_LABEL[e.targetRole]}` : ''}`;
         const node = el('div', { class: `chip ${e.type === 'flicker' ? 'chip-warn' : 'chip-bad'}`, role: 'status' });
         this.effects.append(node);
         return { node, label, endsAt: e.endsAt };
       });
+    }
+    const lie = v.sabotage.lie;
+    this.lieBtn.hidden = !lie;
+    if (lie) {
+      set(this.lieText, lie.button);
+      this.lieEndsAt = lie.endsAt;
     }
     this.paused = v.alerts.paused;
   }
@@ -245,6 +261,7 @@ export class Hud {
     }
 
     for (const c of this.effectChips) set(c.node, `${c.label} ${Math.max(0, Math.ceil((c.endsAt - t.serverNow) / 1000))}s`);
+    if (!this.lieBtn.hidden) set(this.lieTime, `${Math.max(0, Math.ceil((this.lieEndsAt - t.serverNow) / 1000))}s`);
     const auxLeft = Math.ceil((this.auxReadyAt - t.serverNow) / 1000);
     this.aux.hidden = auxLeft <= 0;
     if (auxLeft > 0) set(this.aux, `Aux switch ${auxLeft}s`);
