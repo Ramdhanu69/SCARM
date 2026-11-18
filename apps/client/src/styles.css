@@ -796,6 +796,45 @@ textarea {
   visibility: hidden;
 }
 
+/* MURPHY's fake emergency button: bottom left, red, blinking. Only the player he whispered to ever sees it. */
+.hud-lie {
+  position: absolute;
+  left: calc(var(--px) * 3);
+  bottom: calc(var(--px) * 3);
+  display: grid;
+  gap: calc(var(--px) * 1);
+  justify-items: center;
+  min-width: calc(var(--px) * 36);
+  padding: calc(var(--px) * 2) calc(var(--px) * 5);
+  background: var(--red);
+  border: 2px solid var(--white);
+  box-shadow: 0 calc(var(--px) * 1) 0 var(--red-dark);
+  color: var(--white);
+  font-family: var(--pixel);
+  font-size: calc(var(--fpx) * 10);
+  line-height: calc(var(--fpx) * 12);
+  text-transform: uppercase;
+  cursor: pointer;
+  animation: lie-blink 800ms steps(2) infinite;
+}
+
+.hud-lie:hover {
+  background: var(--white);
+  color: var(--red-dark);
+  animation: none;
+}
+
+.lie-time {
+  font-size: calc(var(--fpx) * 8);
+  line-height: calc(var(--fpx) * 10);
+}
+
+@keyframes lie-blink {
+  50% {
+    background: var(--red-dark);
+  }
+}
+
 .hud-hotbar {
   position: absolute;
   right: calc(var(--px) * 3);
@@ -962,6 +1001,49 @@ textarea {
   line-height: 18px;
   color: var(--white);
   background: var(--ink0);
+}
+
+/* ------------------------------------------------------------------ humiliation lock */
+
+.panel-lock {
+  width: min(560px, 94vw);
+}
+
+.panel-lock .panel-body {
+  display: grid;
+  gap: 12px;
+}
+
+.lock-sentence {
+  padding: 12px 14px;
+  background: var(--ink0);
+  border: 1px solid var(--red);
+  color: var(--white);
+  font-family: var(--pixel);
+  font-size: 24px;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+  /* It has to be typed, not copied. */
+  user-select: none;
+}
+
+.lock-count {
+  color: var(--ice);
+}
+
+.lock-row {
+  display: flex;
+  gap: 8px;
+}
+
+.lock-row .input {
+  flex: 1;
+  min-width: 0;
+}
+
+.lock-status {
+  min-height: 20px;
+  color: var(--red);
 }
 
 /* ------------------------------------------------------------------ help + wardrobe */
