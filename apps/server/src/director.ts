@@ -1,6 +1,24 @@
-import { DIRECTOR_EVENTS, type AvatarState, type DirectorEventType, type MurphyCategory, type Role } from '@scram/shared';
+import { DIRECTOR_EVENTS, SABOTAGE_EVENT, type AvatarState, type DirectorEventType, type MurphyCategory, type Role } from '@scram/shared';
 import { rand01 } from './dialogue';
 import { DIRECTOR, type DirectorConfig } from './director.config';
+
+const SABOTAGE_TYPES = new Set<DirectorEventType>(Object.values(SABOTAGE_EVENT));
+/** True for the four sabotage event types (docs/SABOTAGE_SPEC.md). */
+export const isSabotageEvent = (t: DirectorEventType): boolean => SABOTAGE_TYPES.has(t);
+
+/** What the room tells the Director about sabotages this tick. Without it no sabotage is ever dealt. */
+export interface SabotageGate {
+  /** Weight multiplier per sabotage event type. 0 or missing: not now (wrong zone, too few players online, kill switch, load shed). */
+  weight: Partial<Record<DirectorEventType, number>>;
+  /** The global start cap has room for one more sabotage this second. */
+  slot: boolean;
+  /** The room runs a sabotage of its own (the fake victory): nothing is said, scheduled or fired until it is over. */
+  hold: boolean;
+  /** A dealt sabotage waits a random 0..jitterMs before its line and telegraph. */
+  jitterMs: number;
+  /** A start refused by the global cap is tried again after this long. */
+  retryMs: number;
+}
 
 /** Per-room telemetry the Director reads. All times are game time (ms, pause-excluded). */
 export interface DirectorInputs {
@@ -21,6 +39,7 @@ export interface DirectorInputs {
   roles: Role[];
   enabled: boolean;
   intensity: number;
+  sabotage?: SabotageGate;
 }
 
 export interface ActiveEvent {
@@ -42,6 +61,8 @@ export interface ScheduledEvent {
   lockSeconds: number;
   said: boolean;
   telegraphed: boolean;
+  /** Random extra delay already added to `at` (sabotages only); set once, when the event is first looked at. */
+  jitter?: number;
 }
 
 export interface DirectorState {
@@ -68,7 +89,10 @@ export type Decision =
   | { kind: 'say'; category: MurphyCategory; avatar: AvatarState; reveal?: 'fake_alarm' | 'bad_advice' }
   | { kind: 'telegraph'; eventType: DirectorEventType; inMs: number }
   | { kind: 'start'; event: ActiveEvent }
-  | { kind: 'end'; event: ActiveEvent; reason: 'expired' | 'repaired' | 'overridden' | 'instant' };
+  | { kind: 'end'; event: ActiveEvent; reason: EndReason };
+
+/** `cleared`: the team beat a sabotage early. `cancelled`: it was stopped without a verdict (game end, pause, operator). */
+export type EndReason = 'expired' | 'repaired' | 'overridden' | 'instant' | 'cleared' | 'cancelled';
 
 export function newDirectorState(seed: number, cfg: DirectorConfig = DIRECTOR): DirectorState {
   return {
@@ -92,6 +116,8 @@ export function newDirectorState(seed: number, cfg: DirectorConfig = DIRECTOR): 
 }
 
 const rnd = (st: DirectorState): number => rand01(st.seed, st.counter++);
+/** One more draw from the Director's RNG, for sabotage targets and picks: the whole game stays replayable from its seed. */
+export const directorRand = (st: DirectorState): number => rnd(st);
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
 export function rawStress(inp: DirectorInputs, cfg: DirectorConfig = DIRECTOR): number {
@@ -114,6 +140,8 @@ const mercy = (inp: DirectorInputs, cfg: DirectorConfig): boolean =>
 function schedule(inp: DirectorInputs, st: DirectorState, now: number, cfg: DirectorConfig): ScheduledEvent {
   const e = cfg.events;
   const b = st.budget;
+  const sab = inp.sabotage;
+  const allowed = (t: DirectorEventType): boolean => (sab?.weight[t] ?? 0) > 0;
   const affordable: Record<DirectorEventType, boolean> = {
     aftershock: b.points >= e.aftershock.minPoints,
     pipe_burst: b.lockSeconds >= e.pipe_burst.durationMs / 1000,
@@ -122,9 +150,13 @@ function schedule(inp: DirectorInputs, st: DirectorState, now: number, cfg: Dire
     flicker: true,
     fake_alarm: true,
     bad_mother_advice: b.points >= e.bad_mother_advice.points && !st.badHintArmed,
+    fake_victory: false,
+    humiliation_lock: allowed('humiliation_lock'),
+    console_shuffle: allowed('console_shuffle'),
+    private_lies: allowed('private_lies'),
   };
   const cands = DIRECTOR_EVENTS.filter((t) => affordable[t]);
-  const weights = cands.map((t) => e[t].weight * (e[t].harsh ? 1.5 - st.stress : 0.5 + st.stress));
+  const weights = cands.map((t) => e[t].weight * (sab?.weight[t] ?? 1) * (e[t].harsh ? 1.5 - st.stress : 0.5 + st.stress));
   let roll = rnd(st) * weights.reduce((a, x) => a + x, 0);
   let type = cands[cands.length - 1];
   for (let i = 0; i < cands.length; i++) {
@@ -162,6 +194,8 @@ function schedule(inp: DirectorInputs, st: DirectorState, now: number, cfg: Dire
     ev.durationMs = e.flicker.durationMs;
   } else if (type === 'bad_mother_advice') {
     ev.points = e.bad_mother_advice.points;
+  } else if (type === 'humiliation_lock' || type === 'console_shuffle' || type === 'private_lies') {
+    ev.durationMs = e[type].durationMs;
   }
   return ev;
 }
@@ -192,6 +226,12 @@ export function directorTick(inp: DirectorInputs, st: DirectorState, now: number
   }
   if (st.phase === 'RELAX' && now >= st.lastCrisisEndAt + cfg.relaxHoldMs) st.phase = 'BUILD_UP';
 
+  if (inp.sabotage?.hold) {
+    // The room runs a sabotage of its own (the fake victory): the schedule slides by the time it takes.
+    if (st.next) st.next.at += dt;
+    return out;
+  }
+
   const busy = st.active !== null || st.next?.said === true;
   if (!busy) {
     const due = st.reveals.findIndex((r) => r.at <= now);
@@ -212,6 +252,11 @@ export function directorTick(inp: DirectorInputs, st: DirectorState, now: number
 
   const n = st.next;
   if (!n) return out;
+  if (n.jitter === undefined && isSabotageEvent(n.type)) {
+    // Spread a burst of sabotages: each room waits a random extra moment before its line and its telegraph.
+    n.jitter = rnd(st) * (inp.sabotage?.jitterMs ?? 0);
+    n.at += n.jitter;
+  }
   if (!n.said && now >= n.at - cfg.lineLeadMs) {
     if (mercy(inp, cfg)) {
       // Deferred, never converted: the same event keeps its type and cost and simply moves later.
@@ -229,8 +274,21 @@ export function directorTick(inp: DirectorInputs, st: DirectorState, now: number
     out.push({ kind: 'telegraph', eventType: n.type, inMs: Math.max(0, n.at - now) });
   }
   if (n.telegraphed && now >= n.at) {
-    st.next = null;
     let { type, durationMs, points, lockSeconds } = n;
+    if (isSabotageEvent(type)) {
+      if ((inp.sabotage?.weight[type] ?? 0) <= 0) {
+        // Not allowed any more (players left, kill switch, load shed): the cosmetic flicker takes its place and costs nothing.
+        type = 'flicker';
+        durationMs = cfg.events.flicker.durationMs;
+        points = 0;
+        lockSeconds = 0;
+      } else if (!inp.sabotage!.slot) {
+        // The global start cap is full this second: the same event tries again shortly.
+        n.at = now + inp.sabotage!.retryMs;
+        return out;
+      }
+    }
+    st.next = null;
     let targetPuzzleId: string | null = null;
     let targetRole: Role | null = null;
     if (type === 'pipe_burst' && inp.openPuzzles.length === 0) {
@@ -270,8 +328,8 @@ export function directorTick(inp: DirectorInputs, st: DirectorState, now: number
   return out;
 }
 
-/** Field Repair / Override: end the active effect early. The spent budget is not refunded. */
-export function directorCancel(st: DirectorState, now: number, reason: 'repaired' | 'overridden'): Decision | null {
+/** Field Repair / Override / a beaten or cancelled sabotage: end the active effect early. The spent budget is not refunded. */
+export function directorCancel(st: DirectorState, now: number, reason: 'repaired' | 'overridden' | 'cleared' | 'cancelled'): Decision | null {
   if (!st.active) return null;
   const event = st.active;
   finish(st, now);

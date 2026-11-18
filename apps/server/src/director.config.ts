@@ -1,3 +1,5 @@
+import { SABOTAGE } from './sabotage.config';
+
 /** All Director tuning lives here. Tune with `npm run sim:director`. */
 export const DIRECTOR = {
   // Fairness: the same punishment budget for every team. Intensity never changes these.
@@ -42,6 +44,24 @@ export const DIRECTOR = {
     flicker: { weight: 1.5, harsh: false, durationMs: 20000 },
     fake_alarm: { weight: 1.5, harsh: false },
     bad_mother_advice: { weight: 1, harsh: true, points: 3 },
+    // Sabotages: the numbers live in sabotage.config.ts (getters, so a changed value is picked up at once). They spend
+    // one event but no points and no lock seconds. fake_victory is started by the room, so it is never dealt.
+    fake_victory: { weight: 0, harsh: false, durationMs: 0 },
+    humiliation_lock: {
+      get weight() { return SABOTAGE.humiliationLock.weight; },
+      get harsh() { return SABOTAGE.humiliationLock.harsh; },
+      get durationMs() { return SABOTAGE.humiliationLock.maxLockSec * 1000; },
+    },
+    console_shuffle: {
+      get weight() { return SABOTAGE.consoleShuffle.weight; },
+      get harsh() { return SABOTAGE.consoleShuffle.harsh; },
+      get durationMs() { return SABOTAGE.consoleShuffle.durationSec * 1000; },
+    },
+    private_lies: {
+      get weight() { return SABOTAGE.privateLies.weight; },
+      get harsh() { return SABOTAGE.privateLies.harsh; },
+      get durationMs() { return SABOTAGE.privateLies.expireSec * 1000; },
+    },
   },
 };
 export type DirectorConfig = typeof DIRECTOR;
