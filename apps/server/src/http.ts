@@ -192,6 +192,13 @@ export function buildHttp(
     mgr.logAdminAudit('director', null, body, req.ip, 'rest');
     return { ok: true };
   });
+  route('GET', '/api/admin/sabotage', () => mgr.sabotageStatus());
+  route('POST', '/api/admin/sabotage', ({ req, body }) => {
+    const cancelled = body.action === 'cancel-all' ? mgr.cancelSabotages(body.id) : 0;
+    if (body.action !== 'cancel-all') mgr.setSabotage(body.action === 'on', body.id);
+    mgr.logAdminAudit('sabotage', body.id ?? null, { ...body, cancelled }, req.ip, 'rest');
+    return { ok: true, cancelled };
+  });
   route('POST', '/api/admin/announce', ({ req, body }) => {
     mgr.announce(body.message);
     mgr.logAdminAudit('announce', null, body, req.ip, 'rest');

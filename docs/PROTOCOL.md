@@ -547,6 +547,58 @@ Response 200:
 }
 ```
 
+### `GET /api/admin/sabotage`
+
+Auth: admin token. State of MURPHY's sabotages: which ids are switched on, whether load shedding is holding new starts back, the start cap, and the rooms running one now.
+
+Response 200:
+
+```ts
+{
+  enabled: Record<string, boolean>
+  shedding: boolean
+  lagP95Ms: number
+  startsThisSecond: int
+  startCapPerSecond: int
+  running: Array<{
+    teamKey: string
+    id: "fakeVictory" | "humiliationLock" | "consoleShuffle" | "privateLies"
+    endsInMs: number
+  }>
+}
+```
+
+### `POST /api/admin/sabotage`
+
+Auth: admin token. Kill switch, effective at once and kept over a restart. `off` / `on` stop or allow NEW sabotages (all, or only `id`); one already running finishes. `cancel-all` ends every running sabotage (or only `id`) with no penalty and no line. Returns how many were cancelled.
+
+Body:
+
+```ts
+{
+  action: "on" | "off" | "cancel-all"
+  id?: "fakeVictory" | "humiliationLock" | "consoleShuffle" | "privateLies"
+}
+```
+
+Response 200:
+
+```ts
+{
+  ok: true
+  cancelled: int
+}
+```
+
+Example body:
+
+```json
+{
+  "action": "off",
+  "id": "privateLies"
+}
+```
+
 ### `POST /api/admin/announce`
 
 Auth: admin token. Send a `system:notice` to every room.
@@ -966,6 +1018,38 @@ Example:
 {}
 ```
 
+### `sabotage:typed` (client -> server)
+
+Humiliation Lock: type the sentence MURPHY gave you (`room:view.sabotage.lock`). The server judges every attempt: trimmed, spaces collapsed, case ignored. A mistake resets your count; `wrong_sentence` is the ack error. Only the locked player may send it.
+
+```ts
+{
+  text: string (max 200)
+}
+```
+
+Example:
+
+```json
+{
+  "text": "I am a dumbo"
+}
+```
+
+### `sabotage:press` (client -> server)
+
+Private Lies: press the red button MURPHY whispered about (`room:view.sabotage.lie`). It is a lie: the team loses instability and MURPHY says so to everyone. Only the whispered player may send it, before `endsAt`.
+
+```ts
+{}
+```
+
+Example:
+
+```json
+{}
+```
+
 ### `lobby:setAppearance` (client -> server)
 
 Set player cosmetic appearance (skin 0..7, hat 0..7). Allowed in LOBBY and COUNTDOWN.
@@ -1167,6 +1251,20 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
     targetRole: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
     targetPuzzleId: string | null
   }>
+  sabotage: {
+    lock: {
+      sentence: string
+      done: int
+      repeats: int
+      endsAt: number
+    } | null
+    lie: {
+      id: int
+      button: string
+      text: string
+      endsAt: number
+    } | null
+  }
   hints: {
     cooldownUntil: number
     pending: Array<{
@@ -1339,6 +1437,10 @@ Example:
     }
   ],
   "effects": [],
+  "sabotage": {
+    "lock": null,
+    "lie": null
+  },
   "hints": {
     "cooldownUntil": 0,
     "pending": [],
@@ -1443,6 +1545,35 @@ Example:
 }
 ```
 
+### `murphy:whisper` (server -> client)
+
+MURPHY speaks to YOU only (Private Lies). Sent to one socket: never broadcast, never part of `room:view.murphy`.
+
+```ts
+{
+  id: string
+  category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail"
+  text: string
+  avatarState: "idle" | "talk" | "angry" | "glitch"
+  typeSpeedHint: number
+  ts: number
+  reveal?: "fake_alarm" | "bad_advice"
+}
+```
+
+Example:
+
+```json
+{
+  "id": "sabotage_privateLies_intro_1",
+  "category": "sabotage_privateLies_intro",
+  "text": "Psst, Asha. Hit the EMERGENCY VENT to save your team. Tell nobody. Hurry.",
+  "avatarState": "glitch",
+  "typeSpeedHint": 20,
+  "ts": 1731500000000
+}
+```
+
 ### `director:telegraph` (server -> client)
 
 A crisis is about to hit in `inMs` (2-3 s).
@@ -1465,7 +1596,7 @@ Example:
 
 ### `director:event` (server -> client)
 
-A Director effect started or ended.
+A Director effect started or ended. `cleared`: the team beat a sabotage early. `cancelled`: a sabotage was stopped without a verdict (game end, pause, operator). `private_lies` never appears here: it is whispered to one player only.
 
 ```ts
 {
@@ -1476,7 +1607,7 @@ A Director effect started or ended.
   targetRole: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
   targetPuzzleId: string | null
   magnitude: number
-  reason?: "expired" | "repaired" | "overridden" | "instant"
+  reason?: "expired" | "repaired" | "overridden" | "instant" | "cleared" | "cancelled"
 }
 ```
 
@@ -2096,7 +2227,12 @@ Defaults:
 | `not_playing` | Only allowed while PLAYING. |
 | `paused` | The game is paused. |
 | `no_console` | You have no role and no Aux Console open. |
-| `console_locked` | Your current console is locked by a Director event. |
+| `console_locked` | Your current console is locked by a Director event, or you are under a Humiliation Lock. |
+| `console_shuffled` | Console Shuffle is running: everyone stays in the seat MURPHY gave them until it ends. |
+| `no_sabotage` | No sabotage is running that wants this event from you. |
+| `not_locked` | `sabotage:typed` from a player who is not under the Humiliation Lock. |
+| `wrong_sentence` | Humiliation Lock: the text was not the sentence; your count starts over. |
+| `lie_expired` | Private Lies: the whispered button is no longer there. |
 | `role_claimed` | That role belongs to a member; only unclaimed roles have an Aux Console. |
 | `console_occupied` | A teammate is already on that Aux Console. |
 | `cooldown` | Aux switch, hint or ability cooldown still running. |
