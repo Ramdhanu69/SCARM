@@ -558,3 +558,206 @@ describe('Private Lies', () => {
     expect(r2.s.director!.active).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------- Fake Victory
+
+describe('Fake Victory', () => {
+  /** A team that has completed Zone 2, with the Director on and nothing else dealt; the fake is due after one more correct answer. */
+  const ready = async () => {
+    const h = harness();
+    const p = await h.startGame();
+    h.solveZone(p.ENGINEER, 0);
+    h.solveZone(p.ENGINEER, 1);
+    h.mgr.patchSettings({ directorEnabled: true });
+    h.room().s.director!.budget.events = 0;
+    h.room().s.fakeVictory = { count: 0, need: 1, fireAt: null };
+    return { h, p };
+  };
+  const doneAt = (h: H): number | null => h.db.get<{ fake_victory_at: number | null }>('SELECT fake_victory_at FROM team_state WHERE team_id = ?', h.room().team.id)!.fake_victory_at;
+  const fv = SABOTAGE.fakeVictory;
+
+  it('fires a moment after the Nth correct answer past Zone 2: a team-wide cinematic, then MURPHY takes it back, once per team ever', async () => {
+    const { h, p } = await ready();
+    expect(doneAt(h)).toBeNull();
+    h.solve(p.ENGINEER, 'z4p1');
+    const wait = h.room().s.fakeVictory.fireAt! - h.room().gt();
+    expect(wait).toBeGreaterThanOrEqual(fv.delayMinMs);
+    expect(wait).toBeLessThanOrEqual(fv.delayMaxMs);
+    expect(h.room().s.sabotage).toBeNull();
+
+    h.run(fv.delayMaxMs + 500);
+    expect(h.room().s.sabotage).toMatchObject({ id: 'fakeVictory' });
+    for (const k of Object.values(p)) expect(h.view(k).effects.map((e) => e.type)).toContain('fake_victory');
+    expect(h.sent.filter((s) => s.event === 'director:event' && s.payload.type === 'fake_victory' && s.payload.state === 'start')).toHaveLength(1);
+    expect(h.last('murphy:say')).toMatchObject({ category: 'sabotage_fakeVictory_intro' });
+    expect(doneAt(h)).not.toBeNull();
+
+    h.run(fv.cinematicSec * 1000, 250);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.room().s.phase).toBe('PLAYING');
+    expect(h.last('director:event')).toMatchObject({ type: 'fake_victory', state: 'end', reason: 'expired' });
+    expect(h.last('murphy:say')).toMatchObject({ category: 'sabotage_fakeVictory_fail' });
+    for (const k of Object.values(p)) expect(h.view(k).effects.map((e) => e.type)).not.toContain('fake_victory');
+
+    // Once per team, ever.
+    h.room().s.fakeVictory = { count: 0, need: 1, fireAt: null };
+    h.solve(p.ENGINEER, 'z4p2');
+    expect(h.room().s.fakeVictory.fireAt).toBeNull();
+    h.run(10_000);
+    expect(h.room().s.sabotage).toBeNull();
+  });
+
+  it('never fires before Zone 2 is complete', async () => {
+    const h = harness();
+    const p = await h.startGame();
+    h.mgr.patchSettings({ directorEnabled: true });
+    h.room().s.director!.budget.events = 0;
+    h.room().s.fakeVictory = { count: 0, need: 1, fireAt: null };
+    h.solveZone(p.ENGINEER, 0);
+    expect(h.room().s.zoneIdx).toBe(1);
+    expect(h.room().s.fakeVictory).toMatchObject({ count: 0, fireAt: null });
+    h.run(10_000);
+    expect(h.room().s.sabotage).toBeNull();
+  });
+
+  it('never fires on the answer that completes the last zone', async () => {
+    const h = harness();
+    const p = await h.startGame();
+    for (const n of [0, 1, 2]) h.solveZone(p.ENGINEER, n);
+    h.solve(p.ENGINEER, 'z2p1');
+    h.solve(p.ENGINEER, 'z2p2');
+    h.mgr.patchSettings({ directorEnabled: true });
+    h.room().s.director!.budget.events = 0;
+    h.room().s.fakeVictory = { count: 0, need: 1, fireAt: null };
+    h.solve(p.ENGINEER, 'z2m');
+    expect(h.room().s.zoneIdx).toBe(4);
+    expect(h.room().s.fakeVictory.fireAt).toBeNull();
+    h.run(10_000);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(doneAt(h)).toBeNull();
+  });
+
+  it('does not happen while the Director is switched off', async () => {
+    const { h, p } = await ready();
+    h.mgr.patchSettings({ directorEnabled: false });
+    h.solve(p.ENGINEER, 'z4p1');
+    expect(h.room().s.fakeVictory.fireAt).toBeNull();
+    h.run(10_000);
+    expect(h.room().s.sabotage).toBeNull();
+  });
+
+  it('is dropped if the kill switch is flipped before it fires, and happens later once allowed', async () => {
+    const { h, p } = await ready();
+    h.solve(p.ENGINEER, 'z4p1');
+    expect(h.room().s.fakeVictory.fireAt).not.toBeNull();
+    h.mgr.setSabotage(false, 'fakeVictory');
+    h.run(fv.delayMaxMs + 500);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.room().s.fakeVictory.fireAt).toBeNull();
+    expect(doneAt(h)).toBeNull();
+    h.mgr.setSabotage(true, 'fakeVictory');
+    h.solve(p.ENGINEER, 'z4p2');
+    h.run(fv.delayMaxMs + 500);
+    expect(h.room().s.sabotage).toMatchObject({ id: 'fakeVictory' });
+  });
+
+  it('waits while the game is paused and fires afterwards', async () => {
+    const { h, p } = await ready();
+    h.solve(p.ENGINEER, 'z4p1');
+    h.mgr.pause(true);
+    h.run(60_000, 1000);
+    expect(h.room().s.sabotage).toBeNull();
+    h.mgr.pause(false);
+    h.run(fv.delayMaxMs + 500);
+    expect(h.room().s.sabotage).toMatchObject({ id: 'fakeVictory' });
+  });
+
+  it('is cancelled quietly by a restart, and still counts as done', async () => {
+    const { h, p } = await ready();
+    h.solve(p.ENGINEER, 'z4p1');
+    h.run(fv.delayMaxMs + 500);
+    expect(h.room().s.sabotage).toMatchObject({ id: 'fakeVictory' });
+    h.mgr.persist();
+    const m2 = new RoomManager(h.db, h.clock, h.cfg);
+    m2.init();
+    const r2 = m2.byKey.get('team-1')!;
+    expect(r2.s.sabotage).toBeNull();
+    expect(r2.s.fakeVictory.fireAt).toBeNull();
+    expect(r2.s.murphy.recent.some((l) => l.category === 'sabotage_fakeVictory_fail')).toBe(false);
+    expect(doneAt(h)).not.toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- operator valves in a room
+
+describe('operator valves in a room', () => {
+  const capWas = SABOTAGE.startCapPerSecond;
+  afterEach(() => {
+    SABOTAGE.startCapPerSecond = capWas;
+  });
+
+  it('the kill switch stops new starts at once, leaves a running one alone and survives a restart; cancel-all ends it with no verdict', async () => {
+    const h = harness();
+    await h.startGame();
+    h.mgr.patchSettings({ directorEnabled: true });
+    h.mgr.setSabotage(false, 'humiliationLock');
+    arm(h, 'humiliation_lock');
+    h.run(3000);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.last('director:event')).toMatchObject({ type: 'flicker', state: 'start' });
+
+    h.mgr.setSabotage(true, 'humiliationLock');
+    h.run(25_000, 1000);
+    arm(h, 'humiliation_lock');
+    h.run(3000);
+    const run = h.room().s.sabotage as Extract<SabotageRun, { id: 'humiliationLock' }>;
+    expect(run).toMatchObject({ id: 'humiliationLock' });
+    expect(h.mgr.sabotageStatus().running).toEqual([{ teamKey: 'team-1', id: 'humiliationLock', endsInMs: expect.any(Number) }]);
+
+    // Switching everything off does not touch the one that is running, and the switch is kept over a restart.
+    h.mgr.setSabotage(false);
+    expect(h.room().s.sabotage).not.toBeNull();
+    expect(h.mgr.sabotageStatus().enabled).toEqual({ fakeVictory: false, humiliationLock: false, consoleShuffle: false, privateLies: false });
+    const m2 = new RoomManager(h.db, h.clock, h.cfg);
+    m2.init();
+    expect(m2.sabotageGate.disabled()).toHaveLength(4);
+
+    // cancel-all: only the named kind, then everything; no verdict is spoken and the player is free.
+    expect(h.mgr.cancelSabotages('privateLies')).toBe(0);
+    expect(h.room().s.sabotage).not.toBeNull();
+    expect(h.mgr.cancelSabotages()).toBe(1);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.room().s.director!.active).toBeNull();
+    expect(h.last('director:event')).toMatchObject({ type: 'humiliation_lock', state: 'end', reason: 'cancelled' });
+    expect(says(h, /^sabotage_humiliationLock_(success|fail)$/)).toBe(0);
+    expect(h.view(run.target).consoleLocked).toBe(false);
+    expect(h.mgr.cancelSabotages()).toBe(0);
+  });
+
+  it('load shedding turns a due sabotage into the free flicker, like the kill switch', async () => {
+    const h = harness();
+    await h.startGame();
+    h.mgr.patchSettings({ directorEnabled: true });
+    h.mgr.sabotageGate.recordLag(SABOTAGE.loadShed.lagMs + 50, performance.now());
+    expect(h.mgr.sabotageStatus().shedding).toBe(true);
+    arm(h, 'humiliation_lock');
+    h.run(3000);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.last('director:event')).toMatchObject({ type: 'flicker', state: 'start' });
+  });
+
+  it('the start cap lets only startCapPerSecond rooms begin in one second; the others follow a second apart', async () => {
+    SABOTAGE.startCapPerSecond = 1;
+    const h = harness(3);
+    for (const i of [0, 1, 2]) await h.startGame([...ROLES], i);
+    h.mgr.patchSettings({ directorEnabled: true });
+    for (const i of [0, 1, 2]) arm(h, 'humiliation_lock', i);
+    const running = (): number => [0, 1, 2].filter((i) => h.room(i).s.sabotage !== null).length;
+    h.run(1250);
+    expect(running()).toBe(1);
+    h.run(1000);
+    expect(running()).toBe(2);
+    h.run(1000);
+    expect(running()).toBe(3);
+  });
+});
