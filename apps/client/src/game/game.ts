@@ -16,6 +16,7 @@ import { formatClock, Stepper } from '../net/sync';
 import { Fx } from './fx';
 import { newPlayer, NO_CONTROLS, stepPlayer, type Controls, type Player } from './player';
 import { Renderer, type Actor, type ConsoleMark, type Frame } from './render';
+import { holdZone, inZone, isPrisoner, markerAt, worldFrame } from './sabotageWorld';
 import { FAC, facilityScene, homeSpot, LOBBY, lobbyScene, nearestInteractable, onReadyPad, ROLE_LABEL, sceneOfArea, type Interactable, type Scene } from './world';
 
 interface Open {
@@ -35,6 +36,8 @@ const GONE_TEXT: Record<string, string> = {
 
 /** Director events MURPHY laughs at. A fake alarm arrives as `aftershock`, so it laughs too. */
 const CRISES: ReadonlySet<string> = new Set(['aftershock', 'pipe_burst', 'panic_mode', 'locked_console']);
+/** MURPHY's world sabotages: beating one is worth a toast. */
+const WORLD_EVENTS: ReadonlySet<string> = new Set(['corner_huddle', 'detained', 'plate_order', 'fire_floor']);
 
 export class Game {
   private readonly el: HTMLDivElement;
@@ -63,6 +66,16 @@ export class Game {
   private shuffling = false;
   /** The Fake Victory cinematic that is playing, by its effect id. */
   private fakeVictoryId: number | null = null;
+  /** The world sabotage seen last, so its start is noticed once. */
+  private worldId: string | null = null;
+  /** Where this player's cell is while detained: the character stands there and cannot move. */
+  private cellAt: { x: number; y: number } | null = null;
+  /** Hold input: whether a hold is on at the server as far as this client knows, and the mouse held on the game. */
+  private holdSent = false;
+  private holdRetryAt = 0;
+  private pointerHeld = false;
+  /** The world marker (hold zone or plate) the player stood on at the last position report. */
+  private marker = '';
   private lastCountdownSec = -1;
   private beaconWarnUntil = 0;
   private endingAt = 0;
@@ -93,9 +106,20 @@ export class Game {
     const unlock = (): void => sfx.unlock();
     window.addEventListener('pointerdown', unlock);
     window.addEventListener('keydown', unlock);
+    // The mouse held down on the game holds too; letting go anywhere, or losing focus, lets go.
+    const press = (): void => void (this.pointerHeld = true);
+    const release = (): void => void (this.pointerHeld = false);
+    this.stage.canvas.addEventListener('pointerdown', press);
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    window.addEventListener('blur', release);
     this.offs.push(
       () => window.removeEventListener('pointerdown', unlock),
       () => window.removeEventListener('keydown', unlock),
+      () => this.stage.canvas.removeEventListener('pointerdown', press),
+      () => window.removeEventListener('pointerup', release),
+      () => window.removeEventListener('pointercancel', release),
+      () => window.removeEventListener('blur', release),
     );
     this.wire();
     if (client.view) this.onView(client.view, true);
@@ -219,6 +243,7 @@ export class Game {
     if (e.state === 'end') {
       if (e.reason === 'repaired') this.hud.toast(`${label} repaired.`, 'good');
       else if (e.reason === 'overridden') this.hud.toast(`${label} overridden.`, 'good');
+      else if (e.reason === 'cleared' && WORLD_EVENTS.has(e.type)) this.hud.toast(`${label} beaten.`, 'good');
       return;
     }
     this.hud.clearTelegraph();
@@ -253,6 +278,23 @@ export class Game {
         break;
       case 'fake_victory':
         // The cinematic comes from the view, and a toast here would give the game away.
+        break;
+      case 'corner_huddle':
+        this.fx.shake(0.6, 1.5);
+        sfx.play('bad');
+        this.hud.toast('Corner huddle! Everyone into the glowing corner and hold E together.', 'bad', 7000);
+        break;
+      case 'detained':
+        sfx.play('bad');
+        this.hud.toast(`${e.targetRole ? `The ${ROLE_LABEL[e.targetRole]}` : 'A player'} is detained! Two teammates hold E at the cell.`, 'bad', 7000);
+        break;
+      case 'plate_order':
+        sfx.play('bad');
+        this.hud.toast('Plate order! Step on your own plate in the order shown, then stay on it.', 'bad', 7000);
+        break;
+      case 'fire_floor':
+        sfx.alarm(1600);
+        this.hud.toast('Fire! A floor is about to burn. Get off it by the ladder or the lift.', 'bad', 7000);
         break;
       default:
         this.hud.toast(`${label}.`, 'warn');
@@ -340,6 +382,42 @@ export class Game {
       this.fakeVictoryId = null;
       this.endFakeVictory(v);
     }
+    // World sabotages: a hold sabotage that starts closes the console, so nobody sits through it unaware.
+    const w = v.sabotage;
+    const id = w.huddle ? `h${w.huddle.id}` : w.detained ? `d${w.detained.id}` : w.plates ? `p${w.plates.id}` : w.fire ? `f${w.fire.id}` : null;
+    if (id !== this.worldId) {
+      this.worldId = id;
+      if ((w.huddle || w.detained) && (this.open?.kind === 'console' || this.open?.kind === 'scram')) this.closeOverlay();
+    }
+    // Detained: the prisoner is moved into the cell and stays there until let go.
+    const cell = w.detained && isPrisoner(v) ? { x: w.detained.x, y: w.detained.y } : null;
+    if (cell && (this.cellAt?.x !== cell.x || this.cellAt?.y !== cell.y)) this.player = newPlayer(cell.x, cell.y);
+    this.cellAt = cell;
+  }
+
+  /**
+   * Hold E (or the mouse on the game) inside the zone to hold; stepping out, letting go or opening an overlay lets
+   * go. Standing on a world marker or stepping off it is reported at once and reliably, so the server never misses a
+   * step for a dropped presence update. Both only on change, well inside the server's input limit.
+   */
+  private worldInput(v: PlayerView, holdHere: boolean, frozen: boolean): void {
+    const p = this.player;
+    const marker = v.phase === 'PLAYING' ? markerAt(v, p.x, p.y) : '';
+    if (marker !== this.marker) {
+      this.marker = marker;
+      void this.client.send('sabotage:pos', { x: p.x, y: p.y });
+    }
+    const want = holdHere && !frozen && (this.input.isHeld('interact') || this.pointerHeld);
+    if (want === this.holdSent || (want && performance.now() < this.holdRetryAt)) return;
+    this.holdSent = want;
+    if (!want) return void this.client.send('hold:end', {});
+    void this.client.send('hold:start', { x: p.x, y: p.y }).then((ack) => {
+      if (ack.ok) return;
+      // Try again shortly while still held (the server may not have seen the step into the zone yet).
+      this.holdSent = false;
+      this.holdRetryAt = performance.now() + 600;
+      if (ack.error !== 'rate_limited' && ack.error !== 'not_in_zone') this.fail(ack.error);
+    });
   }
 
   private showLock(): void {
@@ -501,7 +579,7 @@ export class Game {
       if (inp.pressed(`ability${i + 1}` as 'ability1')) void this.useAbility(id);
     });
 
-    const frozen = this.open !== null || !!this.fx.cine || v?.phase === 'ENDED';
+    const frozen = this.open !== null || !!this.fx.cine || v?.phase === 'ENDED' || this.cellAt !== null;
     const controls: Controls = frozen
       ? NO_CONTROLS
       : {
@@ -519,8 +597,12 @@ export class Game {
     if (this.open?.kind === 'console' || this.open?.kind === 'scram') this.player.anim = 'interact';
 
     const p = this.player;
-    this.near = !frozen && p.onGround && p.mode === 'normal' ? nearestInteractable(this.scene, p.x, p.y) : null;
+    // Inside a hold zone E holds, so it opens nothing there.
+    const zone = v?.phase === 'PLAYING' ? holdZone(v) : null;
+    const holdHere = !!zone && inZone(p.x, p.y, zone);
+    this.near = !frozen && !holdHere && p.onGround && p.mode === 'normal' ? nearestInteractable(this.scene, p.x, p.y) : null;
     if (this.near && inp.pressed('interact')) this.interact(this.near);
+    if (v) this.worldInput(v, holdHere, frozen);
     // The debrief can be closed to look around; E brings it back.
     if (v?.phase === 'ENDED' && this.endingAt === Infinity && !this.open && inp.pressed('interact')) this.endingAt = 1;
     inp.endStep();
@@ -628,6 +710,8 @@ export class Game {
         const up = lift.levels.some((y) => y < p.y - 1);
         const down = lift.levels.some((y) => y > p.y + 1);
         prompt = { x: p.x, y: p.y - 44, text: up && down ? 'UP / DOWN  LIFT' : up ? 'UP  LIFT' : down ? 'DOWN  LIFT' : 'CHAMBER SEALED' };
+      } else if (v.phase === 'PLAYING' && holdZone(v) && inZone(p.x, p.y, holdZone(v)!)) {
+        prompt = { x: p.x, y: p.y - 44, text: this.holdSent ? 'HOLDING' : 'HOLD E' };
       } else if (this.scene.name === 'lobby' && onReadyPad(p.x, p.y) && v.you.role === null) {
         prompt = { x: p.x, y: p.y - 44, text: 'CLAIM A ROLE DOOR FIRST' };
       }
@@ -657,6 +741,7 @@ export class Game {
       murphy: this.hud.murphy,
       beacon: this.fx.alarmT > 0 || this.fx.panic || this.fx.nearMeltdown ? 'alarm' : performance.now() < this.beaconWarnUntil ? 'warn' : 'off',
       fx: this.fx,
+      world: v && inFacility ? worldFrame(v, serverNow) : null,
     };
     this.renderer.draw(this.stage.ctx, frame);
 
