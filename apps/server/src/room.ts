@@ -6,6 +6,7 @@ import {
   normalizeAnswer,
   ROLES,
   SABOTAGE_EVENT,
+  SABOTAGE_IDS,
   type AbilityId,
   type Ack,
   type AvatarState,
@@ -47,13 +48,21 @@ import {
 } from './director';
 import { DIRECTOR } from './director.config';
 import { hashAnswer, hashKey, type LoadedPack } from './packs';
+import { Positions, type Spot } from './hold';
 import {
+  sabotageBlocks,
   sabotageConnected,
+  sabotageDisconnected,
+  sabotageEndsOnPause,
   sabotageFinish,
   sabotageInput,
+  sabotageMoved,
   sabotageOfEvent,
+  sabotagePinned,
   sabotageResumes,
   sabotageStart,
+  sabotageTick,
+  sabotageView,
   sabotageWeight,
   type SabotageHost,
   type SabotageOutcome,
@@ -217,6 +226,10 @@ export class Room {
   private lastPresenceBatchAt = 0;
   private lastFullPresenceAt = 0;
   private ctx = { username: '', puzzle: '', role: '' };
+  /** Where the server believes each player stands (for the world sabotages). Fed by presence and position inputs. */
+  private readonly positions = new Positions();
+  /** Hold and position inputs per player in the current second: their own limiter, apart from puzzle submits. */
+  private readonly holdInputs = new Map<string, { start: number; count: number }>();
   /** The only door a sabotage handler gets into this room. */
   private readonly host: SabotageHost;
 
@@ -226,6 +239,9 @@ export class Room {
     this.host = {
       get s() { return self.s; },
       online: () => this.s.members.filter((m) => this.online.has(m.key) && m.role !== null),
+      isOnline: (key) => this.online.has(key),
+      pos: (key) => this.positions.get(key),
+      place: (key, at, now) => this.place(key, at, now),
       zone: () => this.s.zoneIdx + 1,
       rand: () => directorRand(this.s.director!),
       consoleOf: (m) => this.consoleOf(m),
@@ -473,9 +489,16 @@ export class Room {
     const now = this.d.clock.now();
     m.disconnectedAt = now;
     m.console = null;
+    this.positions.forget(key);
+    this.holdInputs.delete(key);
     if (this.s.phase === 'PLAYING') {
       this.s.telemetry.disconnects++;
       this.record('disconnect', { username: m.username });
+      // A player who drops out stops holding and is no longer needed by a hold.
+      if (this.s.sabotage && this.s.pausedAt === null) {
+        this.advance(now);
+        sabotageDisconnected(this.host, this.s.sabotage, m, this.gt(now), now);
+      }
     }
     const p = this.presence.get(key);
     if (p) {
@@ -672,7 +695,7 @@ export class Room {
     const a = s.director?.active;
     if (a?.type === 'locked_console' && a.targetRole === con) return 'console_locked';
     if (this.humiliated(m)) return 'console_locked';
-    return null;
+    return s.sabotage ? sabotageBlocks(s.sabotage, m) : null;
   }
 
   /** The Humiliation Lock follows the player, not the console: switching consoles does not get them out of it. */
@@ -687,6 +710,8 @@ export class Room {
     if (s.pausedAt !== null) return err('paused');
     // During a Console Shuffle everyone sits where MURPHY put them.
     if (s.sabotage?.id === 'consoleShuffle') return err('console_shuffled');
+    const held = s.sabotage ? sabotageBlocks(s.sabotage, m) : null;
+    if (held) return err(held);
     if (role === m.role) role = null;
     if (role === m.console) return OK;
     if (role !== null) {
@@ -850,6 +875,8 @@ export class Room {
     };
     if (s.phase !== 'PLAYING') return reply('not_playing');
     if (s.pausedAt !== null) return reply('paused');
+    const held = s.sabotage ? sabotageBlocks(s.sabotage, m) : null;
+    if (held) return reply(held);
     const role = ABILITY_ROLE[ability];
     if (this.consoleOf(m) !== role) return reply('wrong_console');
     if (st.usesLeft <= 0) return reply('no_uses');
@@ -1031,8 +1058,9 @@ export class Room {
   private sabotageWeights(): SabotageGate['weight'] {
     const weight: SabotageGate['weight'] = {};
     if (this.closed || this.s.pausedAt !== null) return weight;
-    for (const id of ['humiliationLock', 'consoleShuffle', 'privateLies'] as const) {
-      if (!this.d.sabotage.allowed(id)) continue;
+    for (const id of SABOTAGE_IDS) {
+      // The fake victory is started by the room after a correct submit, never dealt.
+      if (id === 'fakeVictory' || !this.d.sabotage.allowed(id)) continue;
       const w = sabotageWeight(id, this.host);
       if (w > 0) weight[SABOTAGE_EVENT[id]] = w;
     }
@@ -1095,7 +1123,47 @@ export class Room {
     if (s.phase !== 'PLAYING' || !run) return err('no_sabotage');
     if (s.pausedAt !== null) return err('paused');
     if (event === 'sabotage:typed' && this.rateLimited(m, now)) return err('rate_limited');
-    return sabotageInput(this.host, run, m, event, data, g, now) ?? err('no_sabotage');
+    if (event === 'hold:start' || event === 'hold:end' || event === 'sabotage:pos') {
+      if (this.inputLimited(m, now)) return err('rate_limited');
+      // A position input is judged like presence: believed only if the player could have walked there.
+      if (event !== 'hold:end' && !sabotagePinned(run, m)) {
+        const p = data as { x: number; y: number };
+        this.offerPos(m, p.x, p.y, now);
+      }
+      if (event === 'sabotage:pos') return OK;
+    }
+    // The position report above may have ended the sabotage (the last plate).
+    const cur = s.sabotage;
+    if (!cur) return err('no_sabotage');
+    return sabotageInput(this.host, cur, m, event, data, g, now) ?? err('no_sabotage');
+  }
+
+  /** At most `hold.inputsPerSec` hold and position inputs per player and second. */
+  private inputLimited(m: MemberState, now: number): boolean {
+    const b = this.holdInputs.get(m.key);
+    if (!b || now - b.start >= 1000) {
+      this.holdInputs.set(m.key, { start: now, count: 1 });
+      return false;
+    }
+    return ++b.count > SABOTAGE.hold.inputsPerSec;
+  }
+
+  /** A reported position. If the server believes it and a sabotage is running, its handler hears about it. */
+  private offerPos(m: MemberState, x: number, y: number, now: number): void {
+    if (!this.positions.offer(m.key, x, y, now)) return;
+    const s = this.s;
+    if (!s.sabotage || s.phase !== 'PLAYING' || s.pausedAt !== null) return;
+    this.advance(now);
+    sabotageMoved(this.host, s.sabotage, m, this.gt(now), now);
+  }
+
+  /** Put a player somewhere (a cell): believed by the server and shown to the team at once through presence. */
+  private place(key: string, at: Spot, now: number): void {
+    const m = this.member(key);
+    if (!m) return;
+    this.positions.place(key, at.x, at.y, now);
+    const p = this.presence.get(key);
+    this.presence.set(key, { username: m.username, x: at.x, y: at.y, facing: p?.facing ?? 'r', anim: 'idle', area: p?.area ?? 'shaft', dirty: true });
   }
 
   /**
@@ -1166,6 +1234,10 @@ export class Room {
   updatePresence(key: string, data: PresenceUpdate): void {
     const m = this.member(key);
     if (!m) return;
+    // A player MURPHY holds in a cell stays where the server put them, whatever their client says.
+    const run = this.s.phase === 'PLAYING' ? this.s.sabotage : null;
+    if (run && sabotagePinned(run, m)) return;
+    if (data.area !== 'lobby') this.offerPos(m, data.x, data.y, this.d.clock.now());
     this.presence.set(key, {
       username: m.username,
       x: data.x,
@@ -1254,6 +1326,8 @@ export class Room {
       this.applyDecision(dec, g, now);
       changed = true;
     }
+    // A running sabotage checks its own deadlines (a hold that has filled up, a fire that starts burning).
+    if (s.sabotage) sabotageTick(this.host, s.sabotage, g, now);
     // The fake victory is the one sabotage the Director does not run: its own deadline and its start are checked here.
     if (s.sabotage?.id === 'fakeVictory' && g >= s.sabotage.endsAt) this.endSabotage('expired', g, now);
     if (this.fakeVictoryTick(g, now)) changed = true;
@@ -1326,8 +1400,9 @@ export class Room {
     if (want) {
       this.advance(now);
       s.pausedAt = now;
-      // The clocks of the other sabotages simply stop with the game; a shuffled team goes back to its own consoles.
-      if (s.sabotage?.id === 'consoleShuffle') this.endSabotage('cancelled', this.gt(now), now);
+      // The clocks of most sabotages simply stop with the game. A shuffled team goes back to its own consoles, and the
+      // world sabotages (corner, cell, plates, fire) are taken away: a pause is no time to keep people standing still.
+      if (s.sabotage && sabotageEndsOnPause(s.sabotage)) this.endSabotage('cancelled', this.gt(now), now);
     } else {
       s.pausedTotal += now - s.pausedAt!;
       s.pausedAt = null;
@@ -1456,10 +1531,7 @@ export class Room {
           ? { sentence: run.sentence, done: run.done, repeats: SABOTAGE.humiliationLock.repeats, endsAt: wall(run.endsAt) }
           : null,
         lie: run?.id === 'privateLies' && run.target === m.key ? { id: run.eventId, button: run.button, text: run.text, endsAt: wall(run.endsAt) } : null,
-        huddle: null,
-        detained: null,
-        plates: null,
-        fire: null,
+        ...sabotageView(this.host, run, wall),
       },
       hints: {
         cooldownUntil: wall(s.hintCooldownUntil),
