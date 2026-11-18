@@ -410,7 +410,8 @@ export class Game {
     const want = holdHere && !frozen && (this.input.isHeld('interact') || this.pointerHeld);
     if (want === this.holdSent || (want && performance.now() < this.holdRetryAt)) return;
     this.holdSent = want;
-    if (!want) return void this.client.send('hold:end', {});
+    // Once the sabotage is over the server has let go already.
+    if (!want) return void (holdZone(v) && this.client.send('hold:end', {}));
     void this.client.send('hold:start', { x: p.x, y: p.y }).then((ack) => {
       if (ack.ok) return;
       // Try again shortly while still held (the server may not have seen the step into the zone yet).
