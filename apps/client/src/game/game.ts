@@ -7,6 +7,7 @@ import { Input } from '../engine/input';
 import { openConsole } from '../console/overlay';
 import { openScram } from '../console/scram';
 import { ABILITY_INFO, EVENT_LABEL, Hud } from '../hud/hud';
+import { openLock } from '../hud/lock';
 import { openEnding, openHelp, openWardrobe, type Overlay } from '../hud/panels';
 import { errorText } from '../net/api';
 import type { PlayClient, S2C } from '../net/play';
@@ -17,7 +18,7 @@ import { Renderer, type Actor, type ConsoleMark, type Frame } from './render';
 import { FAC, facilityScene, homeSpot, LOBBY, lobbyScene, nearestInteractable, onReadyPad, ROLE_LABEL, sceneOfArea, type Interactable, type Scene } from './world';
 
 interface Open {
-  kind: 'console' | 'scram' | 'wardrobe' | 'help' | 'ending';
+  kind: 'console' | 'scram' | 'wardrobe' | 'help' | 'ending' | 'lock';
   overlay: Overlay;
   update?: (v: PlayerView) => void;
 }
@@ -55,6 +56,8 @@ export class Game {
   private pendingConsole: { role: Role; until: number } | null = null;
   private readyBusy = false;
   private readyRetryAt = 0;
+  /** The Humiliation Lock prompt has been opened for the lock that is running: it opens by itself once. */
+  private lockShown = false;
   private lastCountdownSec = -1;
   private beaconWarnUntil = 0;
   private endingAt = 0;
@@ -186,7 +189,9 @@ export class Game {
     if (this.open?.kind === 'console' && (v.phase !== 'PLAYING' || !v.you.console)) this.closeOverlay();
     if (this.open?.kind === 'scram' && (v.phase !== 'PLAYING' || !v.scram.ready)) this.closeOverlay();
     if (this.open?.kind === 'wardrobe' && wantScene !== 'lobby') this.closeOverlay();
+    if (this.open?.kind === 'lock' && !v.sabotage.lock) this.closeOverlay();
     this.open?.update?.(v);
+    this.sabotageView(v);
 
     const p = this.pendingConsole;
     if (p && v.you.console === p.role && v.phase === 'PLAYING') {
@@ -231,6 +236,10 @@ export class Game {
       case 'locked_console':
         sfx.play('bad');
         this.hud.toast(`${e.targetRole ? ROLE_LABEL[e.targetRole] : 'A'} console locked by MURPHY.`, 'bad', 7000);
+        break;
+      case 'humiliation_lock':
+        sfx.play('bad');
+        this.hud.toast(`MURPHY locked ${e.targetRole ? `the ${ROLE_LABEL[e.targetRole]}` : 'a'} console until its player types his sentence.`, 'bad', 7000);
         break;
       default:
         this.hud.toast(`${label}.`, 'warn');
@@ -292,8 +301,27 @@ export class Game {
   private showConsole(): void {
     const v = this.client.view;
     if (!v || !v.you.console || this.open?.kind === 'console') return;
+    if (v.sabotage.lock) return this.showLock();
     const con = openConsole(this.client, (text, kind) => this.hud.toast(text, kind));
     this.setOverlay({ kind: 'console', overlay: con.overlay, update: con.update });
+  }
+
+  /** What MURPHY's sabotages change on this screen. Read from the view, so a reload in the middle of one looks the same. */
+  private sabotageView(v: PlayerView): void {
+    // Humiliation Lock: the prompt opens by itself once; E at the console brings it back if it was closed.
+    if (!v.sabotage.lock) this.lockShown = false;
+    else if (!this.lockShown) {
+      this.lockShown = true;
+      this.showLock();
+    }
+  }
+
+  private showLock(): void {
+    const v = this.client.view;
+    if (!v?.sabotage.lock || this.open?.kind === 'lock') return;
+    const lock = openLock(this.client);
+    this.setOverlay({ kind: 'lock', overlay: lock.overlay, update: lock.update });
+    lock.update(v);
   }
 
   private showHelp(): void {
@@ -383,6 +411,7 @@ export class Game {
     }
     if (v.phase !== 'PLAYING') return '';
     if (v.effects.some((e) => e.type === 'locked_console' && e.targetRole === role)) return 'LOCKED BY MURPHY';
+    if (v.sabotage.lock && v.you.console === role) return 'E  TYPE THE SENTENCE';
     if (v.you.console === role) return 'E  OPEN CONSOLE';
     if (owner && !mine) return `${owner.username.toUpperCase()}'S CONSOLE`;
     const wait = Math.ceil((v.you.auxSwitchReadyAt - serverNow) / 1000);
