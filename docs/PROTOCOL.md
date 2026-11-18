@@ -39,8 +39,8 @@ TypeScript types, so a client never has to copy a shape from this page.
 | Phase | `LOBBY`, `COUNTDOWN`, `PLAYING`, `ENDED` |
 | Ending | `WIN`, `MELTDOWN_TIMER`, `MELTDOWN_GAUGE`, `ADMIN_ABORT` |
 | Ability (owner role) | `hold_the_line` (OPERATOR), `forecast` (SAFETY_OFFICER), `field_repair` (ENGINEER), `override` (HACKER) |
-| Director event | `aftershock`, `pipe_burst`, `panic_mode`, `locked_console`, `flicker`, `fake_alarm`, `bad_mother_advice` |
-| MURPHY category | `pre_disaster`, `post_mistake`, `mistake_then_crisis`, `fourth_wall`, `stalling`, `relax`, `near_meltdown`, `victory`, `defeat` |
+| Director event | `aftershock`, `pipe_burst`, `panic_mode`, `locked_console`, `flicker`, `fake_alarm`, `bad_mother_advice`, `fake_victory`, `humiliation_lock`, `console_shuffle`, `private_lies` |
+| MURPHY category | `pre_disaster`, `post_mistake`, `mistake_then_crisis`, `fourth_wall`, `stalling`, `relax`, `near_meltdown`, `victory`, `defeat`, `sabotage_fakeVictory_intro`, `sabotage_fakeVictory_fail`, `sabotage_humiliationLock_intro`, `sabotage_humiliationLock_success`, `sabotage_humiliationLock_fail`, `sabotage_consoleShuffle_intro`, `sabotage_consoleShuffle_success`, `sabotage_privateLies_intro`, `sabotage_privateLies_success`, `sabotage_privateLies_fail` |
 | Avatar state | `idle`, `talk`, `angry`, `glitch` |
 
 ## Block kinds
@@ -1162,7 +1162,7 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
   }>
   effects: Array<{
     id: int
-    type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice"
+    type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
     endsAt: number
     targetRole: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
     targetPuzzleId: string | null
@@ -1191,7 +1191,7 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
   }
   murphy: Array<{
     id: string
-    category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat"
+    category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail"
     text: string
     avatarState: "idle" | "talk" | "angry" | "glitch"
     typeSpeedHint: number
@@ -1421,7 +1421,7 @@ MURPHY speaks. A line always precedes a crisis.
 ```ts
 {
   id: string
-  category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat"
+  category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail"
   text: string
   avatarState: "idle" | "talk" | "angry" | "glitch"
   typeSpeedHint: number
@@ -1449,7 +1449,7 @@ A crisis is about to hit in `inMs` (2-3 s).
 
 ```ts
 {
-  type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice"
+  type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
   inMs: number
 }
 ```
@@ -1470,7 +1470,7 @@ A Director effect started or ended.
 ```ts
 {
   id: int
-  type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice"
+  type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
   state: "start" | "end"
   endsAt: number
   targetRole: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
@@ -1586,10 +1586,10 @@ Outcome of your `ability:use` (sent to the user only; the team gets a `system:no
   cooldownUntil: number
   forecast?: {
     quiet: boolean
-    type?: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice"
+    type?: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
     etaMs?: number
   }
-  cancelled?: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice"
+  cancelled?: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
 }
 ```
 
