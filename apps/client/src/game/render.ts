@@ -6,6 +6,7 @@ import { gaugeColor, PAL } from '../gfx/palette';
 import { drawCharacter, iconSprite, skullSprite } from '../gfx/sprites';
 import type { Anim, Facing } from '../net/sync';
 import type { Fx } from './fx';
+import type { WorldFrame } from './sabotageWorld';
 import { FAC, LOBBY, ROLE_LABEL, ROLE_ROOM, type SceneName } from './world';
 
 type C2D = CanvasRenderingContext2D;
@@ -49,6 +50,8 @@ export interface Frame {
   murphy: { state: AvatarState; talking: boolean };
   beacon: 'off' | 'warn' | 'alarm';
   fx: Fx;
+  /** MURPHY's world sabotage on this team right now, if any. */
+  world: WorldFrame | null;
 }
 
 const R = (c: C2D, x: number, y: number, w: number, h: number, color: string): void => {
@@ -347,7 +350,9 @@ export class Renderer {
     if (f.scene === 'lobby') this.lobby(c, f);
     else this.facility(c, f);
     this.monitors(c, f);
+    if (f.world && f.scene === 'facility') this.worldUnder(c, f.world, f.t);
     this.actors(c, f);
+    if (f.world?.cell && f.scene === 'facility') this.cell(c, f.world.cell);
     for (const p of f.fx.particles) {
       c.globalAlpha = Math.max(0, 1 - p.life / p.max);
       R(c, Math.round(p.x), Math.round(p.y), p.size, p.size, p.color);
@@ -630,6 +635,78 @@ export class Renderer {
     drawText(c, p.text, x + 4, y + 2, PAL.white, { tiny: true });
   }
 
+  // ---------------------------------------------------------------- MURPHY's world sabotages
+
+  /** On the floor, under the actors: the fire, the hold zone with its ring, the plates. A few rects per frame. */
+  private worldUnder(c: C2D, w: WorldFrame, t: number): void {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5);
+    if (w.fire) {
+      const top = w.fire.y === FAC.Y1 ? FAC.ROOF : FAC.Y1 + FAC.SLAB;
+      const h = w.fire.y - top;
+      if (w.fire.burning) {
+        c.globalAlpha = 0.16 + 0.08 * pulse;
+        R(c, 0, top, FAC.W, h, PAL.red);
+        c.globalAlpha = 0.85;
+        for (let x = 0; x < FAC.W; x += 6) {
+          const fh = 4 + Math.round(5 * (0.5 + 0.5 * Math.sin(x * 0.7 + t * 9)));
+          R(c, x, w.fire.y - fh, 4, fh, (x / 6) % 2 ? PAL.amber : PAL.red);
+          R(c, x + 1, w.fire.y - Math.round(fh / 2), 2, Math.round(fh / 2), PAL.white);
+        }
+      } else if (pulse > 0.5) {
+        c.globalAlpha = 0.1;
+        R(c, 0, top, FAC.W, h, PAL.amber);
+        c.globalAlpha = 1;
+        for (let x = 0; x < FAC.W; x += 8) R(c, x, w.fire.y - 1, 4, 1, PAL.amber);
+      }
+      c.globalAlpha = 1;
+    }
+    if (w.zone) {
+      const z = w.zone;
+      const color = z.kind === 'huddle' ? PAL.cyan : PAL.amber;
+      const wd = z.x1 - z.x0;
+      c.globalAlpha = 0.1 + 0.12 * pulse;
+      R(c, z.x0, z.y - 24, wd, 24, color);
+      c.globalAlpha = 1;
+      R(c, z.x0, z.y, wd, 1, z.mine ? PAL.white : color);
+      glow(c, z.x0, z.y - 24, wd, 25, 0.3 + 0.4 * pulse);
+      // The hold ring: 24 dots, lit as far as the shared progress has come.
+      const cx = (z.x0 + z.x1) / 2;
+      const cy = z.y - 40;
+      const lit = Math.round(z.frac * 24);
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * Math.PI * 2 - Math.PI / 2;
+        R(c, Math.round(cx + Math.cos(a) * 8), Math.round(cy + Math.sin(a) * 8), 1, 1, i < lit ? PAL.white : PAL.steel);
+      }
+      drawText(c, `${z.holding}/${z.need}`, cx, cy - 2, z.holding >= z.need ? PAL.white : color, { tiny: true, align: 'center', shadow: PAL.ink0 });
+    }
+    for (const p of w.plates) {
+      const color = p.state === 'done' ? PAL.white : p.state === 'next' ? (pulse > 0.5 ? PAL.amber : PAL.white) : PAL.azure;
+      R(c, p.x - 6, p.y - 1, 12, 2, color);
+      if (p.state !== 'wait') glow(c, p.x - 7, p.y - 3, 14, 4, p.state === 'next' ? 0.4 + 0.5 * pulse : 0.6);
+      drawText(c, ROLE_LABEL[p.role].slice(0, 3), p.x, p.y - 10, color, { tiny: true, align: 'center', shadow: PAL.ink0 });
+    }
+  }
+
+  /** The cell bars, in front of the prisoner. */
+  private cell(c: C2D, cell: { x: number; y: number; name: string }): void {
+    R(c, cell.x - 9, cell.y - 28, 19, 2, PAL.steel);
+    for (let x = cell.x - 9; x <= cell.x + 9; x += 3) R(c, x, cell.y - 26, 1, 26, PAL.ice);
+    drawText(c, 'DETAINED', cell.x, cell.y - 36, PAL.amber, { tiny: true, align: 'center', shadow: PAL.ink0 });
+  }
+
+  /** What to do and how long is left, across the top of the screen. */
+  private worldBanner(c: C2D, b: NonNullable<WorldFrame['banner']>, t: number): void {
+    const y = 32;
+    c.globalAlpha = 0.8;
+    R(c, 0, y, VIEW_W, 19, PAL.ink0);
+    c.globalAlpha = 1;
+    const hot = b.urgent && Math.sin(t * 12) > 0;
+    R(c, 0, y, VIEW_W, 1, b.urgent ? PAL.red : PAL.amber);
+    R(c, 0, y + 18, VIEW_W, 1, b.urgent ? PAL.red : PAL.amber);
+    drawText(c, `${b.title}  ${b.secs}S`, VIEW_W / 2, y + 3, hot ? PAL.white : b.urgent ? PAL.red : PAL.amber, { tiny: true, align: 'center' });
+    drawText(c, b.line, VIEW_W / 2, y + 11, PAL.ice, { tiny: true, align: 'center' });
+  }
+
   private overlays(c: C2D, f: Frame): void {
     const fx = f.fx;
     if (fx.dark > 0.01) {
@@ -664,6 +741,7 @@ export class Renderer {
       c.restore();
       drawText(c, fx.alarmLabel, VIEW_W / 2, 91, PAL.white, { tiny: true, align: 'center' });
     }
+    if (f.world?.banner && !fx.cine && f.scene === 'facility') this.worldBanner(c, f.world.banner, f.t);
     if (fx.cine) this.cinematic(c, f);
     if (fx.flash > 0.01) {
       c.globalAlpha = Math.min(1, fx.flash);
