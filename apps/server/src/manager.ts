@@ -59,6 +59,7 @@ export class RoomManager {
   readonly sabotageGate = new SabotageGate();
   /** A second histogram that is reset every second, so load shedding sees recent lag; the one above stays cumulative for the metrics. */
   private lagHistogram: IntervalHistogram = monitorEventLoopDelay({ resolution: 20 });
+  private lagBase = Infinity;
   private last = { sync: 0, snapshot: 0, feed: 0 };
   private readonly bootAt = Date.now();
 
@@ -305,12 +306,19 @@ export class RoomManager {
 
   // ---------------------------------------------------------------- sabotage valves
 
-  /** Once a second: hand the load shedder the event-loop lag of the last second (its p95), then start a fresh reading. `at` is real time. */
+  /**
+   * Once a second: hand the load shedder the event-loop lag of the last second (its p95), then start a fresh reading.
+   * `at` is real time. The histogram reads the whole interval between its timer ticks, so an idle loop reads about
+   * 20 ms on Linux and 30 ms on Windows; the lag is what lies above the shortest interval seen since boot.
+   */
   private sampleLag(at: number): void {
     try {
-      const ms = this.lagHistogram.percentile(95) / 1e6;
-      this.lagHistogram.reset();
-      this.sabotageGate.recordLag(Number.isFinite(ms) ? ms : 0, at);
+      const h = this.lagHistogram;
+      if (h.count > 0) {
+        this.lagBase = Math.min(this.lagBase, h.min / 1e6);
+        this.sabotageGate.recordLag(Math.max(0, h.percentile(95) / 1e6 - this.lagBase), at);
+      }
+      h.reset();
     } catch {}
   }
 
