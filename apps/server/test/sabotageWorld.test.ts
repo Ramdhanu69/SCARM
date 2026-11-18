@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { FLOOR_Y, type DirectorEventType, type Floor } from '@scram/shared';
+import { FLOOR_Y, floorOf, spawnSpot, type DirectorEventType, type Floor } from '@scram/shared';
 import { DIRECTOR } from '../src/director.config';
 import { holdNeedMs } from '../src/hold';
 import { RoomManager } from '../src/manager';
@@ -302,6 +302,107 @@ describe('Plate Order', () => {
     expect(says(g.h, 'sabotage_plateOrder_fail')).toBe(0);
 
     const again = await plates();
+    again.h.mgr.persist();
+    const m2 = new RoomManager(again.h.db, again.h.clock, again.h.cfg);
+    m2.init();
+    expect(m2.byKey.get('team-1')!.s.sabotage).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- Fire Floor
+
+describe('Fire Floor', () => {
+  const c = SABOTAGE.fireFloor;
+  const total = (c.warnSec + c.burnSec) * 1000;
+  const other = (f: Floor): Floor => (f === 'upper' ? 'lower' : 'upper');
+
+  /** Starts with everyone standing at x 200 on the lower floor; returns the burning floor. */
+  async function fire(zone = 3) {
+    const g = await playing(zone);
+    for (const k of g.keys) stand(g.h, k, 200, 'lower');
+    arm(g.h, 'fire_floor');
+    g.h.run(1500);
+    expect(sabotageId(g.h)).toBe('fireFloor');
+    const floor = (g.h.room().s.sabotage as unknown as { floor: Floor }).floor;
+    /** Walk from x 200 to the other floor by the ladder, believably. */
+    const flee = (key: string, to: Floor): void => {
+      g.h.clock.advance(2000);
+      stand(g.h, key, 200, to);
+    };
+    return { ...g, floor, flee };
+  }
+
+  it('is dealt only in zones 3 and 4 and with at least two players online', async () => {
+    const two = await playing(2);
+    expect((two.h.room() as any).sabotageWeights().fire_floor).toBeUndefined();
+    const three = await playing(3);
+    expect((three.h.room() as any).sabotageWeights().fire_floor).toBe(1);
+    for (const k of three.keys.slice(1)) three.h.room().disconnect(k);
+    expect((three.h.room() as any).sabotageWeights().fire_floor).toBeUndefined();
+  });
+
+  it('warns for warnSec with a taunt, then shows the floor burning until the end', async () => {
+    const { h, p, floor } = await fire();
+    expect(says(h, 'sabotage_fireFloor_intro')).toBe(1);
+    expect(h.last('murphy:say').text).toContain(String(c.warnSec));
+    const v = h.view(p.ENGINEER).sabotage.fire!;
+    expect(v.floor).toBe(floor);
+    expect(v.endsAt - v.burnAt).toBe(c.burnSec * 1000);
+    expect(v.burnAt - h.clock.now()).toBeGreaterThan(c.warnSec * 1000 - 1000);
+    expect(v.burnAt - h.clock.now()).toBeLessThanOrEqual(c.warnSec * 1000);
+  });
+
+  it('each online player still on the burning floor at the end costs perPlayer; those who fled cost nothing', async () => {
+    const { h, keys, floor, flee } = await fire();
+    // Everyone starts on the lower floor. Two end up on the burning floor, two on the other.
+    for (const [i, k] of keys.entries()) {
+      const want = i < 2 ? floor : other(floor);
+      if (want !== 'lower') flee(k, want);
+    }
+    const before = h.room().s.instability;
+    h.run(total, 500);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(says(h, 'sabotage_fireFloor_fail')).toBe(1);
+    expect(h.room().s.instability - before).toBeGreaterThanOrEqual(2 * c.perPlayer);
+    expect(h.room().s.instability - before).toBeLessThan(2 * c.perPlayer + 1);
+    expect(h.room().s.phase).toBe('PLAYING');
+  });
+
+  it('nobody on the burning floor: no cost and a sulky line', async () => {
+    const { h, keys, floor, flee } = await fire();
+    if (floor === 'lower') for (const k of keys) flee(k, 'upper');
+    const before = h.room().s.instability;
+    h.run(total, 500);
+    expect(says(h, 'sabotage_fireFloor_success')).toBe(1);
+    expect(says(h, 'sabotage_fireFloor_fail')).toBe(0);
+    expect(h.room().s.instability - before).toBeLessThan(1);
+  });
+
+  it('a player who dropped out does not count; one back with no position counts by the floor of their console', async () => {
+    const { h, p, keys, floor, flee } = await fire();
+    for (const k of keys) flee(k, other(floor));
+    // The engineer drops out for good; the hacker comes back and has not reported where they are yet.
+    h.room().disconnect(p.ENGINEER);
+    h.room().disconnect(p.HACKER);
+    h.room().connect(p.HACKER);
+    const hackerFloor = floorOf(spawnSpot('HACKER').y);
+    const before = h.room().s.instability;
+    h.run(total, 500);
+    const cost = hackerFloor === floor ? c.perPlayer : 0;
+    expect(h.room().s.instability - before).toBeGreaterThanOrEqual(cost);
+    expect(h.room().s.instability - before).toBeLessThan(cost + 1);
+  });
+
+  it('a pause puts the fire out with no verdict; so does a restart', async () => {
+    const { h, p } = await fire();
+    h.mgr.pause(true);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.view(p.ENGINEER).sabotage.fire).toBeNull();
+    h.mgr.pause(false);
+    h.run(total + 1000, 1000);
+    expect(says(h, 'sabotage_fireFloor_fail') + says(h, 'sabotage_fireFloor_success')).toBe(0);
+
+    const again = await fire();
     again.h.mgr.persist();
     const m2 = new RoomManager(again.h.db, again.h.clock, again.h.cfg);
     m2.init();
