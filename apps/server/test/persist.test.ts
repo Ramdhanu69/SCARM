@@ -65,6 +65,8 @@ describe('snapshot and restore', () => {
     const a = h.room();
     const b = m2.byKey.get('team-1')!;
     expect(b.s.director).toEqual(a.s.director);
+    // Sabotages are dealt by who is online, so the restored room gets the same players back (the seed is random per run).
+    for (const m of a.s.members) b.connect(m.key);
     for (let t = 0; t < 90 * 60000; t += 1000) {
       h.clock.advance(1000);
       h.mgr.tick();
