@@ -1,13 +1,25 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ROLES, type DirectorEventType } from '@scram/shared';
+import { ROLES, VARIANTS, type AnswersDev, type DirectorEventType, type Role } from '@scram/shared';
 import { directorTick, isSabotageEvent, newDirectorState, type DirectorInputs, type ScheduledEvent, type SabotageGate as DirectorGate } from '../src/director';
 import { SABOTAGE } from '../src/sabotage.config';
 import { SabotageGate } from '../src/sabotageGate';
 import { DIRECTOR } from '../src/director.config';
+import { LeakChecker } from '../src/leak';
 import { RoomManager } from '../src/manager';
-import { harness } from './helpers';
+import type { SabotageRun } from '../src/sabotage';
+import { harness, type Fixture } from './helpers';
 
 type H = ReturnType<typeof harness>;
+
+const devAnswers = (teamKey: string, fx: Fixture): AnswersDev => ({
+  teamKey,
+  keys: fx.keys,
+  answers: Object.fromEntries(
+    Object.entries(fx.answers).flatMap(([slotId, steps]) =>
+      VARIANTS.map((v) => [`${slotId}${v}`, Object.fromEntries(steps.map((a, i) => [`s${i + 1}`, a]))]),
+    ),
+  ),
+});
 type Armed = 'humiliation_lock' | 'console_shuffle' | 'private_lies';
 
 /** Make the next Director event a sabotage, due in one second, and deal nothing after it. The Director must be on. */
@@ -346,6 +358,199 @@ describe('Humiliation Lock', () => {
     expect(r2.viewFor(r2.member(target)!)).toMatchObject({ consoleLocked: true, sabotage: { lock: { sentence: run.sentence } } });
     expect(r2.handle(target, 'puzzle:submit', { puzzleId: 'z3p1', answer: 'x' })).toMatchObject({ error: 'console_locked' });
     for (let t = 0; t < 60_000; t += 1000) {
+      h.clock.advance(1000);
+      m2.tick();
+    }
+    expect(r2.s.sabotage).toBeNull();
+    expect(r2.s.director!.active).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------- Console Shuffle
+
+describe('Console Shuffle', () => {
+  const seat = (role: Role): Role => ROLES[(ROLES.indexOf(role) + 1) % ROLES.length];
+  const start = async () => {
+    const h = harness();
+    const p = await h.startGame();
+    h.solveZone(p.ENGINEER, 0);
+    h.mgr.patchSettings({ directorEnabled: true });
+    arm(h, 'console_shuffle');
+    h.run(3000);
+    return { h, p };
+  };
+
+  it('seats every player at the next role for durationSec, refuses Aux switches, then puts everyone back and leaves nothing behind', async () => {
+    const { h, p } = await start();
+    expect(h.room().s.sabotage).toMatchObject({ id: 'consoleShuffle' });
+    expect(h.last('murphy:say')).toMatchObject({ category: 'sabotage_consoleShuffle_intro' });
+    for (const role of ROLES) {
+      const v = h.view(p[role]);
+      expect(v.you).toMatchObject({ role, console: seat(role) });
+      expect(JSON.stringify(v.blocks)).toContain(`EXCLUSIVE-${seat(role)}-`);
+      expect(JSON.stringify(v.blocks)).not.toContain(`EXCLUSIVE-${role}-`);
+      expect(v.effects.map((e) => e.type)).toContain('console_shuffle');
+    }
+    expect(h.act(p.ENGINEER, 'aux:open', { role: null })).toMatchObject({ ok: false, error: 'console_shuffled' });
+
+    h.run(SABOTAGE.consoleShuffle.durationSec * 1000 - 5000, 1000);
+    expect(h.room().s.sabotage).not.toBeNull();
+    h.run(5000, 1000);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.room().s.director!.active).toBeNull();
+    expect(h.room().s.members.every((m) => m.console === null)).toBe(true);
+    for (const role of ROLES) {
+      const v = h.view(p[role]);
+      expect(v.you).toMatchObject({ role, console: role, isAux: false });
+      expect(JSON.stringify(v.blocks)).not.toContain(`EXCLUSIVE-${seat(role)}-`);
+      expect(v.effects.map((e) => e.type)).not.toContain('console_shuffle');
+    }
+    expect(h.last('director:event')).toMatchObject({ type: 'console_shuffle', state: 'end', reason: 'expired' });
+    expect(h.last('murphy:say')).toMatchObject({ category: 'sabotage_consoleShuffle_success' });
+  });
+
+  it('never sends one console data to a player who is not on it, during or after the shuffle', async () => {
+    const { h, p } = await start();
+    h.run(SABOTAGE.consoleShuffle.durationSec * 1000 + 2000, 1000);
+    h.solve(p.HACKER, 'z1p1');
+    const checker = new LeakChecker();
+    checker.addTeam(h.room().team.id, h.mgr.packs.get('team-1')!, devAnswers('team-1', h.fixtures[0]));
+    for (const rec of h.sent) checker.checkRecord(rec);
+    expect(checker.violations).toEqual([]);
+    expect(checker.checked).toBeGreaterThan(50);
+    // The instrument is not vacuous: during the shuffle the views did carry the borrowed console.
+    expect(h.sent.some((s) => s.event === 'room:view' && s.to === p.HACKER && JSON.stringify(s.payload.blocks).includes('EXCLUSIVE-ENGINEER-'))).toBe(true);
+    // And the last view of everyone holds only their own console again.
+    for (const role of ROLES) {
+      const last = [...h.sent].reverse().find((s) => s.event === 'room:view' && s.to === p[role])!.payload;
+      for (const other of ROLES.filter((r) => r !== role)) expect(JSON.stringify(last.blocks)).not.toContain(`EXCLUSIVE-${other}-`);
+    }
+  });
+
+  it('is cancelled by a pause: everyone is back on their own console and no verdict is spoken', async () => {
+    const { h, p } = await start();
+    h.mgr.pause(true);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.room().s.members.every((m) => m.console === null)).toBe(true);
+    expect(h.last('director:event')).toMatchObject({ type: 'console_shuffle', state: 'end', reason: 'cancelled' });
+    expect(says(h, /^sabotage_consoleShuffle_success$/)).toBe(0);
+    for (const role of ROLES) expect(h.view(p[role]).you.console).toBe(role);
+  });
+
+  it('seats a player who drops out and comes back in their shuffled seat again', async () => {
+    const { h, p } = await start();
+    h.room().disconnect(p.HACKER);
+    expect(h.view(p.HACKER).you.console).toBe('HACKER');
+    h.room().connect(p.HACKER);
+    expect(h.view(p.HACKER).you.console).toBe(seat('HACKER'));
+  });
+
+  it('is cancelled quietly by a restart: everyone is back on their own console', async () => {
+    const { h } = await start();
+    h.mgr.persist();
+    const m2 = new RoomManager(h.db, h.clock, h.cfg);
+    m2.init();
+    const r2 = m2.byKey.get('team-1')!;
+    expect(r2.s.sabotage).toBeNull();
+    expect(r2.s.director!.active).toBeNull();
+    expect(r2.s.members.every((m) => m.console === null)).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------- Private Lies
+
+describe('Private Lies', () => {
+  const start = async () => {
+    const h = harness();
+    const p = await h.startGame();
+    h.solveZone(p.ENGINEER, 0);
+    h.mgr.patchSettings({ directorEnabled: true });
+    const keys = Object.values(p);
+    const idle = h.act(p.OPERATOR, 'sabotage:press');
+    const before = h.sent.length;
+    arm(h, 'private_lies');
+    h.run(3000);
+    const run = h.room().s.sabotage as Extract<SabotageRun, { id: 'privateLies' }>;
+    return { h, run, before, idle, keys, target: run.target, other: keys.find((k) => k !== run.target)! };
+  };
+
+  it('whispers to one socket only and tells nobody else: no broadcast, no telegraph, no effect, nothing in the shared lines', async () => {
+    const { h, run, before, keys, target } = await start();
+    const sent = h.sent.slice(before);
+    const whispers = sent.filter((s) => s.event === 'murphy:whisper');
+    expect(whispers).toHaveLength(1);
+    expect(whispers[0]).toMatchObject({ to: target, payload: { category: 'sabotage_privateLies_intro' } });
+    expect(whispers[0].payload.text).toContain(run.button);
+    expect(run.text).toBe(whispers[0].payload.text);
+    for (const rec of sent) {
+      if (rec === whispers[0] || rec.to === target) continue;
+      const json = JSON.stringify(rec.payload);
+      expect(json).not.toContain(whispers[0].payload.text);
+      expect(json).not.toContain(run.button);
+      expect(json).not.toContain('sabotage_privateLies');
+      expect(json).not.toContain('private_lies');
+    }
+    for (const s of h.screen) expect(JSON.stringify(s.payload)).not.toContain('private_lies');
+    expect(sent.some((s) => (s.event === 'director:telegraph' || s.event === 'director:event') && s.payload.type === 'private_lies')).toBe(false);
+    expect(says(h, /^sabotage_privateLies/)).toBe(0);
+    for (const k of keys) {
+      const v = h.view(k);
+      expect(v.effects.map((e) => e.type)).not.toContain('private_lies');
+      expect(v.murphy.some((l) => l.category.startsWith('sabotage_privateLies'))).toBe(false);
+      expect(v.sabotage.lock).toBeNull();
+      expect(v.sabotage.lie).toEqual(k === target ? { id: run.eventId, button: run.button, text: run.text, endsAt: expect.any(Number) } : null);
+    }
+  });
+
+  it('costs the team instability when the whispered player presses the fake button, and MURPHY tells everybody', async () => {
+    const { h, idle, target, other } = await start();
+    h.run(2250);
+    // Anyone else gets exactly the answer they would get if nothing were running.
+    expect(h.act(other, 'sabotage:press')).toEqual(idle);
+    const before = h.room().s.instability;
+    expect(h.act(target, 'sabotage:press')).toEqual({ ok: true });
+    expect(h.room().s.instability).toBeCloseTo(before + SABOTAGE.privateLies.instability, 0);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.room().s.director!.active).toBeNull();
+    expect(h.last('murphy:say')).toMatchObject({ category: 'sabotage_privateLies_fail' });
+    expect(h.view(target).sabotage.lie).toBeNull();
+    expect(h.act(target, 'sabotage:press')).toEqual(idle);
+  });
+
+  it('expires after expireSec: the target alone hears it was a test, the team pays nothing and hears nothing', async () => {
+    const { h, run, target, keys } = await start();
+    h.run(SABOTAGE.privateLies.expireSec * 1000 - 5000, 1000);
+    expect(h.room().s.sabotage).not.toBeNull();
+    expect(h.view(target).sabotage.lie).not.toBeNull();
+    const instability = h.room().s.instability;
+    h.run(6000, 1000);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(h.room().s.director!.active).toBeNull();
+    expect(h.room().s.instability).toBeGreaterThanOrEqual(instability);
+    expect(h.room().s.instability).toBeLessThan(instability + SABOTAGE.privateLies.instability);
+    const whispers = h.sent.filter((s) => s.event === 'murphy:whisper');
+    expect(whispers.map((s) => [s.to, s.payload.category])).toEqual([
+      [target, 'sabotage_privateLies_intro'],
+      [target, 'sabotage_privateLies_success'],
+    ]);
+    expect(says(h, /^sabotage_privateLies/)).toBe(0);
+    expect(h.sent.some((s) => s.event === 'director:event' && s.payload.type === 'private_lies')).toBe(false);
+    for (const k of keys) expect(h.view(k).sabotage.lie).toBeNull();
+    expect(h.act(target, 'sabotage:press')).toMatchObject({ ok: false, error: 'no_sabotage' });
+    expect(run.button).toBeTruthy();
+  });
+
+  it('survives a restart: the target still has the lie in their view and it still expires on time', async () => {
+    const { h, run, target } = await start();
+    h.run(10_000, 1000);
+    h.mgr.persist();
+    const m2 = new RoomManager(h.db, h.clock, h.cfg);
+    m2.init();
+    const r2 = m2.byKey.get('team-1')!;
+    expect(r2.s.sabotage).toMatchObject({ id: 'privateLies', target, button: run.button });
+    r2.connect(target);
+    expect(r2.viewFor(r2.member(target)!).sabotage.lie).toMatchObject({ button: run.button, text: run.text });
+    for (let t = 0; t < SABOTAGE.privateLies.expireSec * 1000; t += 1000) {
       h.clock.advance(1000);
       m2.tick();
     }
