@@ -39,8 +39,8 @@ TypeScript types, so a client never has to copy a shape from this page.
 | Phase | `LOBBY`, `COUNTDOWN`, `PLAYING`, `ENDED` |
 | Ending | `WIN`, `MELTDOWN_TIMER`, `MELTDOWN_GAUGE`, `ADMIN_ABORT` |
 | Ability (owner role) | `hold_the_line` (OPERATOR), `forecast` (SAFETY_OFFICER), `field_repair` (ENGINEER), `override` (HACKER) |
-| Director event | `aftershock`, `pipe_burst`, `panic_mode`, `locked_console`, `flicker`, `fake_alarm`, `bad_mother_advice`, `fake_victory`, `humiliation_lock`, `console_shuffle`, `private_lies` |
-| MURPHY category | `pre_disaster`, `post_mistake`, `mistake_then_crisis`, `fourth_wall`, `stalling`, `relax`, `near_meltdown`, `victory`, `defeat`, `sabotage_fakeVictory_intro`, `sabotage_fakeVictory_fail`, `sabotage_humiliationLock_intro`, `sabotage_humiliationLock_success`, `sabotage_humiliationLock_fail`, `sabotage_consoleShuffle_intro`, `sabotage_consoleShuffle_success`, `sabotage_privateLies_intro`, `sabotage_privateLies_success`, `sabotage_privateLies_fail` |
+| Director event | `aftershock`, `pipe_burst`, `panic_mode`, `locked_console`, `flicker`, `fake_alarm`, `bad_mother_advice`, `fake_victory`, `humiliation_lock`, `console_shuffle`, `private_lies`, `corner_huddle`, `detained`, `plate_order`, `fire_floor` |
+| MURPHY category | `pre_disaster`, `post_mistake`, `mistake_then_crisis`, `fourth_wall`, `stalling`, `relax`, `near_meltdown`, `victory`, `defeat`, `sabotage_fakeVictory_intro`, `sabotage_fakeVictory_fail`, `sabotage_humiliationLock_intro`, `sabotage_humiliationLock_success`, `sabotage_humiliationLock_fail`, `sabotage_consoleShuffle_intro`, `sabotage_consoleShuffle_success`, `sabotage_privateLies_intro`, `sabotage_privateLies_success`, `sabotage_privateLies_fail`, `sabotage_cornerHuddle_intro`, `sabotage_cornerHuddle_success`, `sabotage_cornerHuddle_fail`, `sabotage_detained_intro`, `sabotage_detained_success`, `sabotage_detained_fail`, `sabotage_plateOrder_intro`, `sabotage_plateOrder_success`, `sabotage_plateOrder_fail`, `sabotage_fireFloor_intro`, `sabotage_fireFloor_success`, `sabotage_fireFloor_fail` |
 | Avatar state | `idle`, `talk`, `angry`, `glitch` |
 
 ## Block kinds
@@ -562,7 +562,7 @@ Response 200:
   startCapPerSecond: int
   running: Array<{
     teamKey: string
-    id: "fakeVictory" | "humiliationLock" | "consoleShuffle" | "privateLies"
+    id: "fakeVictory" | "humiliationLock" | "consoleShuffle" | "privateLies" | "cornerHuddle" | "detained" | "plateOrder" | "fireFloor"
     endsInMs: number
   }>
 }
@@ -577,7 +577,7 @@ Body:
 ```ts
 {
   action: "on" | "off" | "cancel-all"
-  id?: "fakeVictory" | "humiliationLock" | "consoleShuffle" | "privateLies"
+  id?: "fakeVictory" | "humiliationLock" | "consoleShuffle" | "privateLies" | "cornerHuddle" | "detained" | "plateOrder" | "fireFloor"
 }
 ```
 
@@ -1050,6 +1050,60 @@ Example:
 {}
 ```
 
+### `hold:start` (client -> server)
+
+Corner Huddle and Detained: you pressed and hold the mouse button, standing at x, y. The server believes the spot only if you could have walked there, and counts the hold only inside the zone (`not_in_zone` otherwise). Leaving the zone, `hold:end` or a disconnect ends it.
+
+```ts
+{
+  x: number (-20000..20000)
+  y: number (-20000..20000)
+}
+```
+
+Example:
+
+```json
+{
+  "x": 184,
+  "y": 88
+}
+```
+
+### `hold:end` (client -> server)
+
+You let go of the mouse button.
+
+```ts
+{}
+```
+
+Example:
+
+```json
+{}
+```
+
+### `sabotage:pos` (client -> server)
+
+Plate Order and the other world sabotages: a reliable position report, sent when you step onto or off a plate or zone (`presence:update` may be dropped). Judged like presence.
+
+```ts
+{
+  x: number (-20000..20000)
+  y: number (-20000..20000)
+}
+```
+
+Example:
+
+```json
+{
+  "x": 120,
+  "y": 88
+}
+```
+
 ### `lobby:setAppearance` (client -> server)
 
 Set player cosmetic appearance (skin 0..7, hat 0..7). Allowed in LOBBY and COUNTDOWN.
@@ -1246,7 +1300,7 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
   }>
   effects: Array<{
     id: int
-    type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
+    type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies" | "corner_huddle" | "detained" | "plate_order" | "fire_floor"
     endsAt: number
     targetRole: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
     targetPuzzleId: string | null
@@ -1262,6 +1316,65 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
       id: int
       button: string
       text: string
+      endsAt: number
+    } | null
+    huddle: {
+      id: int
+      zone: {
+        x0: number
+        x1: number
+        y: number
+      }
+      endsAt: number
+      hold: {
+        need: int
+        required: Array<string>
+        holding: Array<string>
+        filling: boolean
+        progressMs: number
+        at: number
+        holdMs: number
+        drainPerSec: number
+      }
+    } | null
+    detained: {
+      id: int
+      username: string
+      x: number
+      y: number
+      zone: {
+        x0: number
+        x1: number
+        y: number
+      }
+      endsAt: number
+      hold: {
+        need: int
+        required: Array<string>
+        holding: Array<string>
+        filling: boolean
+        progressMs: number
+        at: number
+        holdMs: number
+        drainPerSec: number
+      }
+    } | null
+    plates: {
+      id: int
+      plates: Array<{
+        role: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER"
+        x: number
+        y: number
+      }>
+      sequence: Array<"ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER">
+      done: Array<"ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER">
+      wrongs: int
+      endsAt: number
+    } | null
+    fire: {
+      id: int
+      floor: "upper" | "lower"
+      burnAt: number
       endsAt: number
     } | null
   }
@@ -1289,7 +1402,7 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
   }
   murphy: Array<{
     id: string
-    category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail"
+    category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail" | "sabotage_cornerHuddle_intro" | "sabotage_cornerHuddle_success" | "sabotage_cornerHuddle_fail" | "sabotage_detained_intro" | "sabotage_detained_success" | "sabotage_detained_fail" | "sabotage_plateOrder_intro" | "sabotage_plateOrder_success" | "sabotage_plateOrder_fail" | "sabotage_fireFloor_intro" | "sabotage_fireFloor_success" | "sabotage_fireFloor_fail"
     text: string
     avatarState: "idle" | "talk" | "angry" | "glitch"
     typeSpeedHint: number
@@ -1439,7 +1552,11 @@ Example:
   "effects": [],
   "sabotage": {
     "lock": null,
-    "lie": null
+    "lie": null,
+    "huddle": null,
+    "detained": null,
+    "plates": null,
+    "fire": null
   },
   "hints": {
     "cooldownUntil": 0,
@@ -1523,7 +1640,7 @@ MURPHY speaks. A line always precedes a crisis.
 ```ts
 {
   id: string
-  category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail"
+  category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail" | "sabotage_cornerHuddle_intro" | "sabotage_cornerHuddle_success" | "sabotage_cornerHuddle_fail" | "sabotage_detained_intro" | "sabotage_detained_success" | "sabotage_detained_fail" | "sabotage_plateOrder_intro" | "sabotage_plateOrder_success" | "sabotage_plateOrder_fail" | "sabotage_fireFloor_intro" | "sabotage_fireFloor_success" | "sabotage_fireFloor_fail"
   text: string
   avatarState: "idle" | "talk" | "angry" | "glitch"
   typeSpeedHint: number
@@ -1552,7 +1669,7 @@ MURPHY speaks to YOU only (Private Lies). Sent to one socket: never broadcast, n
 ```ts
 {
   id: string
-  category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail"
+  category: "pre_disaster" | "post_mistake" | "mistake_then_crisis" | "fourth_wall" | "stalling" | "relax" | "near_meltdown" | "victory" | "defeat" | "sabotage_fakeVictory_intro" | "sabotage_fakeVictory_fail" | "sabotage_humiliationLock_intro" | "sabotage_humiliationLock_success" | "sabotage_humiliationLock_fail" | "sabotage_consoleShuffle_intro" | "sabotage_consoleShuffle_success" | "sabotage_privateLies_intro" | "sabotage_privateLies_success" | "sabotage_privateLies_fail" | "sabotage_cornerHuddle_intro" | "sabotage_cornerHuddle_success" | "sabotage_cornerHuddle_fail" | "sabotage_detained_intro" | "sabotage_detained_success" | "sabotage_detained_fail" | "sabotage_plateOrder_intro" | "sabotage_plateOrder_success" | "sabotage_plateOrder_fail" | "sabotage_fireFloor_intro" | "sabotage_fireFloor_success" | "sabotage_fireFloor_fail"
   text: string
   avatarState: "idle" | "talk" | "angry" | "glitch"
   typeSpeedHint: number
@@ -1580,7 +1697,7 @@ A crisis is about to hit in `inMs` (2-3 s).
 
 ```ts
 {
-  type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
+  type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies" | "corner_huddle" | "detained" | "plate_order" | "fire_floor"
   inMs: number
 }
 ```
@@ -1601,7 +1718,7 @@ A Director effect started or ended. `cleared`: the team beat a sabotage early. `
 ```ts
 {
   id: int
-  type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
+  type: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies" | "corner_huddle" | "detained" | "plate_order" | "fire_floor"
   state: "start" | "end"
   endsAt: number
   targetRole: "ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER" | null
@@ -1717,10 +1834,10 @@ Outcome of your `ability:use` (sent to the user only; the team gets a `system:no
   cooldownUntil: number
   forecast?: {
     quiet: boolean
-    type?: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
+    type?: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies" | "corner_huddle" | "detained" | "plate_order" | "fire_floor"
     etaMs?: number
   }
-  cancelled?: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies"
+  cancelled?: "aftershock" | "pipe_burst" | "panic_mode" | "locked_console" | "flicker" | "fake_alarm" | "bad_mother_advice" | "fake_victory" | "humiliation_lock" | "console_shuffle" | "private_lies" | "corner_huddle" | "detained" | "plate_order" | "fire_floor"
 }
 ```
 
