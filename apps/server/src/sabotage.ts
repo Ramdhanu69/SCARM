@@ -9,7 +9,7 @@ import type { ActiveEvent } from './director';
 import type { Spot } from './hold';
 import type { MemberState, RoomState } from './room';
 import { SABOTAGE } from './sabotage.config';
-import { cornerHuddle, detained, plateOrder, type CornerHuddleRun, type DetainedRun, type PlateOrderRun } from './sabotageWorld';
+import { cornerHuddle, detained, fireFloor, plateOrder, type CornerHuddleRun, type DetainedRun, type FireFloorRun, type PlateOrderRun } from './sabotageWorld';
 
 /** The running sabotage. Plain JSON, saved with the room snapshot. At most one per room. */
 export type SabotageRun =
@@ -19,7 +19,8 @@ export type SabotageRun =
   | { id: 'privateLies'; eventId: number; startedAt: number; endsAt: number; target: string; button: string; text: string }
   | CornerHuddleRun
   | DetainedRun
-  | PlateOrderRun;
+  | PlateOrderRun
+  | FireFloorRun;
 
 type Run<K extends SabotageId> = Extract<SabotageRun, { id: K }>;
 
@@ -223,7 +224,7 @@ const privateLies: SabotageHandler<Run<'privateLies'>> = {
 
 // ---------------------------------------------------------------- registry
 
-const HANDLERS: { [K in SabotageId]: SabotageHandler<Run<K>> } = { fakeVictory, humiliationLock, consoleShuffle, privateLies, cornerHuddle, detained, plateOrder };
+const HANDLERS: { [K in SabotageId]: SabotageHandler<Run<K>> } = { fakeVictory, humiliationLock, consoleShuffle, privateLies, cornerHuddle, detained, plateOrder, fireFloor };
 type AnyHandler = SabotageHandler<SabotageRun>;
 const handler = (id: SabotageId): AnyHandler => HANDLERS[id] as unknown as AnyHandler;
 

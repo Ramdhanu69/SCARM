@@ -31,6 +31,7 @@ export const EVENT_LABEL: Record<DirectorEventType, string> = {
   corner_huddle: 'Corner huddle',
   detained: 'Detained',
   plate_order: 'Plate order',
+  fire_floor: 'Fire floor',
 };
 
 export type ToastKind = 'info' | 'good' | 'warn' | 'bad';

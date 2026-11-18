@@ -79,6 +79,11 @@ export const DIRECTOR = {
       get harsh() { return SABOTAGE.plateOrder.harsh; },
       get durationMs() { return Math.max(...Object.values(SABOTAGE.plateOrder.windowSec)) * 1000; },
     },
+    fire_floor: {
+      get weight() { return SABOTAGE.fireFloor.weight; },
+      get harsh() { return SABOTAGE.fireFloor.harsh; },
+      get durationMs() { return (SABOTAGE.fireFloor.warnSec + SABOTAGE.fireFloor.burnSec) * 1000; },
+    },
   },
 };
 export type DirectorConfig = typeof DIRECTOR;

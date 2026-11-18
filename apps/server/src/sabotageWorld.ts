@@ -3,7 +3,7 @@
  * its object (corner, cell, plates, fire) into the run, so it exists only while the run does, and every one of them
  * is cancelled by a pause or a restart. Registered in sabotage.ts; the room is reached only through `SabotageHost`.
  */
-import { FLOOR_Y, type Ack, type Role } from '@scram/shared';
+import { FLOOR_Y, floorOf, spawnSpot, type Ack, type Floor, type Role } from '@scram/shared';
 import type { ActiveEvent } from './director';
 import { floorZone, holdDoneAt, holdMark, holdNeedMs, holdProgress, holdSet, inZone, newHold, type Hold, type Spot, type Zone } from './hold';
 import type { MemberState } from './room';
@@ -373,5 +373,54 @@ export const plateOrder: SabotageHandler<Run<'plateOrder'>> = {
     if (!h.online().length) return;
     h.bump(run.timeoutPoints);
     h.say('sabotage_plateOrder_fail', 'glitch', now);
+  },
+};
+
+// ---------------------------------------------------------------- Fire Floor
+
+export type FireFloorRun = {
+  id: 'fireFloor';
+  eventId: number;
+  startedAt: number;
+  endsAt: number;
+  floor: Floor;
+  /** The warning ends and the floor burns from here (game time). */
+  burnAt: number;
+};
+
+/** Where a member stands for the fire: the believed position, else the floor of their console (where they spawn). */
+function floorOfMember(h: SabotageHost, m: MemberState): Floor | null {
+  const at = h.pos(m.key);
+  if (at) return floorOf(at.y);
+  const role = h.consoleOf(m);
+  return role ? floorOf(spawnSpot(role).y) : null;
+}
+
+export const fireFloor: SabotageHandler<Run<'fireFloor'>> = {
+  resumes: false,
+  endsOnPause: true,
+  weight(h) {
+    const c = SABOTAGE.fireFloor;
+    return c.zones.includes(h.zone()) && h.online().length >= c.minOnline ? 1 : 0;
+  },
+  start(h, ev, g, now) {
+    const c = SABOTAGE.fireFloor;
+    if (h.online().length < c.minOnline) return null;
+    const burnAt = g + c.warnSec * 1000;
+    ev.endsAt = burnAt + c.burnSec * 1000;
+    h.say('sabotage_fireFloor_intro', 'angry', now, { time: String(c.warnSec) });
+    return { id: 'fireFloor', eventId: ev.id, startedAt: g, endsAt: ev.endsAt, floor: pick(h, ['upper', 'lower'] as const), burnAt };
+  },
+  view(_h, run, g, now) {
+    const wall = wallOf(g, now);
+    return { fire: { id: run.eventId, floor: run.floor, burnAt: wall(run.burnAt), endsAt: wall(run.endsAt) } };
+  },
+  finish(h, run, outcome, now) {
+    const burnt = outcome === 'expired' ? h.online().filter((m) => floorOfMember(h, m) === run.floor).length : 0;
+    h.record('sabotage', { id: run.id, outcome, floor: run.floor, burnt });
+    if (outcome !== 'expired') return;
+    if (!burnt) return h.say('sabotage_fireFloor_success', 'talk', now);
+    h.bump(burnt * SABOTAGE.fireFloor.perPlayer);
+    h.say('sabotage_fireFloor_fail', 'glitch', now);
   },
 };
