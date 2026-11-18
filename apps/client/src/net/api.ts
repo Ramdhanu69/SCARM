@@ -94,6 +94,8 @@ const ERROR_TEXT: Record<string, string> = {
   not_locked: 'You are not locked out.',
   wrong_sentence: 'Not exactly right. Type the whole sentence again: the count starts over.',
   lie_expired: 'Too late. The button is dead.',
+  not_in_zone: 'Stand inside the glowing zone to hold.',
+  detained: 'You are detained. Two teammates must hold at your cell.',
   role_claimed: 'That role belongs to a teammate.',
   console_occupied: 'A teammate is already on that Aux Console.',
   cooldown: 'Still cooling down.',
