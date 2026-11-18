@@ -17,6 +17,9 @@ describe('information silos (leak test)', () => {
   it('never sends role-exclusive data, answers or hashes to the wrong console over full games for several teams', async () => {
     const h = harness(3);
     h.mgr.patchSettings({ directorEnabled: true, directorIntensity: 3 });
+    // Nobody here walks, holds or steps on a plate, so the world sabotages would end the games early (a failed Corner
+    // Huddle is a meltdown). Their own leak test is in sabotageWorld.test.ts.
+    for (const id of ['cornerHuddle', 'detained', 'plateOrder', 'fireFloor'] as const) h.mgr.setSabotage(false, id);
     const checker = new LeakChecker();
     h.fixtures.forEach((fx, i) => checker.addTeam(h.room(i).team.id, h.mgr.packs.get(`team-${i + 1}`)!, devAnswers(`team-${i + 1}`, fx)));
 
