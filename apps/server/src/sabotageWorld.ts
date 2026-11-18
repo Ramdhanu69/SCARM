@@ -325,9 +325,13 @@ export const plateOrder: SabotageHandler<Run<'plateOrder'>> = {
     const windowSec = c.windowSec[zone] ?? Math.min(...Object.values(c.windowSec));
     const rooms = [...new Set(c.spots.map((s) => s.room))];
     // Clustered: four spots of one room. Spread: one spot in each room.
-    const spots = h.rand() < c.clusterChance
-      ? c.spots.filter((s) => s.room === pick(h, rooms)).slice(0, ROLE_SET.length)
-      : rooms.slice(0, ROLE_SET.length).map((r) => pick(h, c.spots.filter((s) => s.room === r)));
+    let spots;
+    if (h.rand() < c.clusterChance) {
+      const room = pick(h, rooms);
+      spots = c.spots.filter((s) => s.room === room).slice(0, ROLE_SET.length);
+    } else {
+      spots = rooms.slice(0, ROLE_SET.length).map((r) => pick(h, c.spots.filter((s) => s.room === r)));
+    }
     const roles = shuffle(h, ROLE_SET);
     const run: PlateOrderRun = {
       id: 'plateOrder', eventId: ev.id, startedAt: g, endsAt: (ev.endsAt = g + windowSec * 1000),
