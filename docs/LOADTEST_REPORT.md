@@ -96,7 +96,7 @@ All 5 runs PASS: 2 at 400 players, 3 at 500 players.
 
 ## Core scenarios after Phase 1
 
-Re-run on 2026-11-18 on the final code, to check nothing regressed. All PASS.
+Re-run on 2026-11-18 on the final code, to check nothing regressed. All PASS except full-sim, which fails the one check it already failed before (note under the table).
 
 | Scenario | After Phase 1 | Report above |
 | --- | --- | --- |
@@ -104,5 +104,8 @@ Re-run on 2026-11-18 on the final code, to check nothing regressed. All PASS.
 | steady 60 s, 500 players | tick p95 17.19 ms, lag p95 16.0 ms, ping p95 22.3 ms, errors 0 | not run |
 | soak 4 min, 400 players | tick p95 11.65 ms, lag p95 13.2 ms, heap -1.8% from minute 2, handles 801 to 801 | 30 min soak: 17.21 / 18.3, heap +2.1% |
 | stampede | 400/400 connected, 0 failed logins | login p95 140 / 135 ms (one run) |
+| full-sim, 100 teams x 4 bots at 40x | 100/100 won, 0 stuck, 16/16 on every team, room errors 0, leaks 0 (724,208 payloads), tick p95/max 8.21 / 32.78 ms, RSS +120.1 MB, submit p95 280.5 ms over 2,451 submits: FAIL on that one check | same FAIL, submit p95 620.2 ms; tick 19.12 / 47.26 ms; RSS +87.6 MB |
 
 Stampede login p95 on this laptop varies a lot between identical runs (the same build gave 130 to 417 ms), so I compared with the commit before the sabotage work (985cacf), runs interleaved. Production build, rebuilt from each commit, 3 runs each: 176 to 388 ms before, 130 to 417 ms after. In-process, 8 runs each: 137 to 352 ms before (median 186), 142 to 360 ms after (median 245). The ranges overlap, 8 runs cannot tell a difference of that size from noise, and the production build, which is what the event runs, shows none.
+
+The full-sim run fails only its submit latency check, as it did before Phase 1: 280.5 ms now, 620.2 ms in the table at the top, limit 100. That number is the bots' own round trip to a server in the same process as all 400 of them, so it moves a lot between runs, and I did not try to fix it here. Every other contract passes. The Director is on in this simulation (intensity 1), so the sabotages are in its deck, but the script does not count which events ran: this run shows they cause no leaks, errors or stuck rooms, not how many fired.
