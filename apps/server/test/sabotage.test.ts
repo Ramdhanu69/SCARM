@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ROLES } from '@scram/shared';
+import { ROLES, type DirectorEventType } from '@scram/shared';
 import { directorTick, isSabotageEvent, newDirectorState, type DirectorInputs, type ScheduledEvent, type SabotageGate as DirectorGate } from '../src/director';
 import { SABOTAGE } from '../src/sabotage.config';
 import { SabotageGate } from '../src/sabotageGate';
@@ -171,8 +171,8 @@ describe('sabotage plumbing in the Director', () => {
   });
 
   it('deals no sabotage unless the room allows it, and then only the allowed kind', () => {
-    const dealt = (sabotage: DirectorGate | undefined): string[] => {
-      const all: string[] = [];
+    const dealt = (sabotage: DirectorGate | undefined): DirectorEventType[] => {
+      const all: DirectorEventType[] = [];
       for (let seed = 1; seed <= 12; seed++) {
         const st = newDirectorState(seed);
         for (let t = 0; t < 3 * 3600_000; t += 1000) directorTick({ ...calm, elapsedMs: t, sabotage }, st, t);
