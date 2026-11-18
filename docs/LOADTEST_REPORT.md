@@ -70,7 +70,7 @@ All 5 runs PASS: 2 at 400 players, 3 at 500 players.
 | Most starts in any one second (cap 10) | 10 | 10 |
 | Load shedder | never on; the lag it saw peaked at 15.7 to 18.8 ms (limit 30) | never on; peaked at 16.1 to 17 ms |
 | Players told of a public sabotage | 300/300 both times | 376/376 every time |
-| First to last player told inside a room, max | 1.2 to 1.7 ms | 0.6 to 0.9 ms |
+| Fan-out time inside a room (first to last player told), max | 1.2 to 1.7 ms | 0.6 to 0.9 ms |
 | Test sees it start, player has it, p95 | 13.5 to 17.5 ms | 15 to 18.5 ms |
 | Whispers | one player in each Private Lies room, nobody else | same |
 | Consoles back on their own seat after the shuffle | 100/100 | 124/124 |
@@ -81,7 +81,7 @@ All 5 runs PASS: 2 at 400 players, 3 at 500 players.
 
 **Reading.**
 - The valves hold. The cap kept starts at 10 a second in every run, which spreads 100 rooms over 15 s and 125 over 17 s. The shedder never came on, and no sabotage started while it was on.
-- What players see is right. Every player in a room with a public sabotage was told, within 2 ms of the rest of their team. Each whisper reached one player and nobody else (the scenario checks every player in every room). Every shuffled player was back on their own console afterwards.
+- What players see is right. Every player in a room with a public sabotage was told, within 2 ms of the rest of their team (that is the fan-out time; it is measured per room because the start cap spreads the rooms themselves over 15 s, so a server-wide first-to-last number would only measure the cap). Each whisper reached one player and nobody else (the scenario checks every player in every room). Every shuffled player was back on their own console afterwards.
 - The cost is small: tick p95 in the storm was at most 1.7 ms above steady play at the same size. The tight number is the base load, not the sabotages. At 500 players steady play alone takes 17.2 ms of the 20 ms tick budget, and two of the three storm runs were at 18.1 and 18.2. Risk 1 above gets worse with 125 teams, so anything Phase 2 adds should stay event-driven and cost nothing per tick.
 - "Test sees it start, player has it" starts from a 25 ms poll in the test, so read it as plus or minus 25 ms.
 
