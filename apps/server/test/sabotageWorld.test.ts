@@ -159,6 +159,156 @@ describe('Detained', () => {
   });
 });
 
+// ---------------------------------------------------------------- Plate Order
+
+describe('Plate Order', () => {
+  const c = SABOTAGE.plateOrder;
+  const saved = { spots: c.spots, clusterChance: c.clusterChance };
+  afterEach(() => Object.assign(c, saved));
+
+  type PlateRun = { plates: { role: string; x: number; y: number }[]; sequence: string[]; done: string[]; wrongs: number };
+  const runOf = (h: H): PlateRun => h.room().s.sabotage as unknown as PlateRun;
+
+  async function plates(zone = 1) {
+    const g = await playing(zone);
+    arm(g.h, 'plate_order');
+    g.h.run(1500);
+    expect(sabotageId(g.h)).toBe('plateOrder');
+    const roleKey = (role: string): string => g.p[role as keyof typeof g.p];
+    const plateOf = (role: string) => runOf(g.h).plates.find((p) => p.role === role)!;
+    /** Walk up to a plate from 30 px away and report standing on it. */
+    const onto = (key: string, plate: { x: number; y: number }): void => {
+      (g.h.room() as any).positions.place(key, plate.x - 30, plate.y, g.h.clock.now());
+      g.h.clock.advance(300);
+      g.h.act(key, 'sabotage:pos', { x: plate.x, y: plate.y });
+    };
+    const off = (key: string, plate: { x: number; y: number }): void => {
+      g.h.clock.advance(300);
+      g.h.act(key, 'sabotage:pos', { x: plate.x + 30, y: plate.y });
+    };
+    const stepRole = (role: string): void => onto(roleKey(role), plateOf(role));
+    return { ...g, roleKey, plateOf, onto, off, stepRole };
+  }
+
+  it('is dealt in every zone, only while all four roles are online', async () => {
+    const g = await playing(1);
+    expect((g.h.room() as any).sabotageWeights().plate_order).toBe(1);
+    g.h.room().disconnect(g.p.HACKER);
+    expect((g.h.room() as any).sabotageWeights().plate_order).toBeUndefined();
+  });
+
+  it('lays four plates, one per role, spread over the four rooms or clustered in one', async () => {
+    c.clusterChance = 0;
+    const spread = await plates();
+    const r = runOf(spread.h);
+    expect(r.plates.map((p) => p.role).sort()).toEqual(['ENGINEER', 'HACKER', 'OPERATOR', 'SAFETY_OFFICER']);
+    const roomOf = (p: { x: number; y: number }) => c.spots.find((s) => s.x === p.x && FLOOR_Y[s.floor] === p.y)!.room;
+    expect(new Set(r.plates.map(roomOf)).size).toBe(4);
+    expect(c.sequences.map((s) => s.join())).toContain(r.sequence.join());
+    const v = spread.h.view(spread.p.ENGINEER).sabotage.plates!;
+    expect(v).toMatchObject({ plates: r.plates, sequence: r.sequence, done: [], wrongs: 0 });
+    expect(says(spread.h, 'sabotage_plateOrder_intro')).toBe(1);
+
+    c.clusterChance = 1;
+    const cluster = await plates();
+    expect(new Set(runOf(cluster.h).plates.map(roomOf)).size).toBe(1);
+  });
+
+  it('every role stepping on its own plate in order beats it', async () => {
+    const g = await plates();
+    const seq = [...runOf(g.h).sequence];
+    for (const [i, role] of seq.entries()) {
+      g.stepRole(role);
+      if (i < 3) expect(g.h.view(g.p.ENGINEER).sabotage.plates!.done).toEqual(seq.slice(0, i + 1));
+    }
+    expect(g.h.room().s.sabotage).toBeNull();
+    expect(says(g.h, 'sabotage_plateOrder_success')).toBe(1);
+    expect(g.h.last('director:event')).toMatchObject({ type: 'plate_order', state: 'end', reason: 'cleared' });
+    expect(g.h.view(g.p.ENGINEER).sabotage.plates).toBeNull();
+  });
+
+  it('a step out of turn starts the order over and costs wrongStepInstability; a retry still wins', async () => {
+    const g = await plates(3);
+    const seq = [...runOf(g.h).sequence];
+    g.stepRole(seq[0]);
+    const before = g.h.room().s.instability;
+    g.stepRole(seq[2]);
+    expect(runOf(g.h)).toMatchObject({ done: [], wrongs: 1 });
+    expect(g.h.room().s.instability - before).toBeGreaterThanOrEqual(c.wrongStepInstability[3]);
+    expect(g.h.room().s.instability - before).toBeLessThan(c.wrongStepInstability[3] + 0.5);
+    // Everyone off, then the right order.
+    for (const role of [seq[0], seq[2]]) g.off(g.roleKey(role), g.plateOf(role));
+    for (const role of seq) g.stepRole(role);
+    expect(says(g.h, 'sabotage_plateOrder_success')).toBe(1);
+  });
+
+  it("walking over someone else's plate is not a step; leaving your plate early starts over for free", async () => {
+    const g = await plates();
+    const seq = [...runOf(g.h).sequence];
+    g.onto(g.roleKey(seq[1]), g.plateOf(seq[0]));
+    expect(runOf(g.h)).toMatchObject({ done: [], wrongs: 0 });
+    g.off(g.roleKey(seq[1]), g.plateOf(seq[0]));
+    g.stepRole(seq[0]);
+    g.stepRole(seq[1]);
+    const before = g.h.room().s.instability;
+    g.off(g.roleKey(seq[0]), g.plateOf(seq[0]));
+    expect(runOf(g.h)).toMatchObject({ done: [], wrongs: 0 });
+    expect(g.h.room().s.instability - before).toBeLessThan(0.5);
+  });
+
+  it('a jump onto a plate faster than anyone can run is not believed', async () => {
+    const g = await plates();
+    const role = runOf(g.h).sequence[0];
+    const plate = g.plateOf(role);
+    // Start on the far side of the map from the plate.
+    (g.h.room() as any).positions.place(g.roleKey(role), plate.x < 216 ? 420 : 12, plate.y, g.h.clock.now());
+    g.h.clock.advance(100);
+    g.h.act(g.roleKey(role), 'sabotage:pos', { x: plate.x, y: plate.y });
+    stand(g.h, g.roleKey(role), plate.x, plate.y === FLOOR_Y.upper ? 'upper' : 'lower');
+    expect(runOf(g.h).done).toEqual([]);
+  });
+
+  it('a role that drops out is skipped, also when it was the last one missing', async () => {
+    const g = await plates();
+    const seq = [...runOf(g.h).sequence];
+    g.h.room().disconnect(g.roleKey(seq[0]));
+    for (const role of seq.slice(1, 3)) g.stepRole(role);
+    expect(g.h.room().s.sabotage).not.toBeNull();
+    g.h.room().disconnect(g.roleKey(seq[3]));
+    g.h.run(500);
+    expect(g.h.room().s.sabotage).toBeNull();
+    expect(says(g.h, 'sabotage_plateOrder_success')).toBe(1);
+  });
+
+  it('time running out costs timeoutInstability for the zone and play goes on', async () => {
+    const g = await plates(1);
+    g.stepRole(runOf(g.h).sequence[0]);
+    const before = g.h.room().s.instability;
+    g.h.run(c.windowSec[1] * 1000 + 500, 500);
+    expect(g.h.room().s.sabotage).toBeNull();
+    expect(says(g.h, 'sabotage_plateOrder_fail')).toBe(1);
+    expect(g.h.room().s.instability - before).toBeGreaterThanOrEqual(c.timeoutInstability[1]);
+    expect(g.h.room().s.instability - before).toBeLessThan(c.timeoutInstability[1] + 2);
+    expect(g.h.room().s.phase).toBe('PLAYING');
+  });
+
+  it('a pause or a restart takes the plates away with no verdict', async () => {
+    const g = await plates();
+    g.h.mgr.pause(true);
+    expect(g.h.room().s.sabotage).toBeNull();
+    expect(g.h.view(g.p.ENGINEER).sabotage.plates).toBeNull();
+    g.h.mgr.pause(false);
+    g.h.run(c.windowSec[1] * 1000 + 1000, 1000);
+    expect(says(g.h, 'sabotage_plateOrder_fail')).toBe(0);
+
+    const again = await plates();
+    again.h.mgr.persist();
+    const m2 = new RoomManager(again.h.db, again.h.clock, again.h.cfg);
+    m2.init();
+    expect(m2.byKey.get('team-1')!.s.sabotage).toBeNull();
+  });
+});
+
 // ---------------------------------------------------------------- Corner Huddle
 
 describe('Corner Huddle', () => {
