@@ -1,11 +1,12 @@
 // What a player leaves on a console: notes, checklist ticks, row marks, view modes. One JSON object
 // per team and console in sessionStorage, so it survives a reload and ends with the tab. The login token is not kept there.
 // Nothing here is ever sent to the server or shown to teammates.
+import { ROLES } from '@scram/shared';
 import type { BlockState } from './table';
 
 type Box = Pick<Storage, 'getItem' | 'setItem'>;
 
-const sessionBox = (): Box | null => {
+const sessionBox = (): Storage | null => {
   try {
     return window.sessionStorage;
   } catch {
@@ -67,3 +68,15 @@ export class ConsoleStore {
 }
 
 export const consoleStoreKey = (teamKey: string, role: string): string => `scram.console.${teamKey}.${role}`;
+
+/** After a Console Shuffle: forget what was noted on every console but the player's own, so nothing borrowed stays in the tab. */
+export function clearBorrowed(teamKey: string, ownRole: string | null, box: Pick<Storage, 'removeItem'> | null = sessionBox()): void {
+  for (const role of ROLES) {
+    if (role === ownRole) continue;
+    try {
+      box?.removeItem(consoleStoreKey(teamKey, role));
+    } catch {
+      // storage blocked: nothing was kept
+    }
+  }
+}
