@@ -24,6 +24,10 @@ export const EVENT_LABEL: Record<DirectorEventType, string> = {
   flicker: 'Power flicker',
   fake_alarm: 'Alarm',
   bad_mother_advice: 'Interference',
+  fake_victory: 'Victory',
+  humiliation_lock: 'Humiliation lock',
+  console_shuffle: 'Console shuffle',
+  private_lies: 'Whisper',
 };
 
 export type ToastKind = 'info' | 'good' | 'warn' | 'bad';
