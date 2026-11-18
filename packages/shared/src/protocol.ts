@@ -8,6 +8,7 @@ import {
   MurphyCategorySchema,
   PhaseSchema,
   RoleSchema,
+  SabotageIdSchema,
   USERNAME_RE,
 } from './constants';
 
@@ -215,6 +216,13 @@ export const PlayerViewSchema = z.object({
       targetPuzzleId: z.string().nullable(),
     }),
   ),
+  /** Private to this player: what MURPHY's sabotages want from YOU. Everything is null for every other player. */
+  sabotage: z.object({
+    /** Humiliation Lock: type `sentence` `repeats` times, exactly. `done` is your count so far. */
+    lock: z.object({ sentence: z.string(), done: z.number().int(), repeats: z.number().int(), endsAt: Ms }).nullable(),
+    /** Private Lies: the fake red button in your HUD. `id` changes with every lie. */
+    lie: z.object({ id: z.number().int(), button: z.string(), text: z.string(), endsAt: Ms }).nullable(),
+  }),
   hints: z.object({
     cooldownUntil: Ms,
     pending: z.array(z.object({ puzzleId: z.string(), readyAt: Ms })),
@@ -294,6 +302,16 @@ export const PLAY_C2S = {
     { key: 'ROD-7Q4X-KILO' },
   ),
   'scram:turn': def(Empty, 'Final SCRAM: turn the key of your current console role.', {}),
+  'sabotage:typed': def(
+    z.object({ text: z.string().max(200) }),
+    'Humiliation Lock: type the sentence MURPHY gave you (`room:view.sabotage.lock`). The server judges every attempt: trimmed, spaces collapsed, case ignored. A mistake resets your count; `wrong_sentence` is the ack error. Only the locked player may send it.',
+    { text: 'I am a dumbo' },
+  ),
+  'sabotage:press': def(
+    Empty,
+    'Private Lies: press the red button MURPHY whispered about (`room:view.sabotage.lie`). It is a lie: the team loses instability and MURPHY says so to everyone. Only the whispered player may send it, before `endsAt`.',
+    {},
+  ),
   'lobby:setAppearance': def(
     AppearanceSchema,
     'Set player cosmetic appearance (skin 0..7, hat 0..7). Allowed in LOBBY and COUNTDOWN.',
@@ -380,6 +398,7 @@ export const PLAY_S2C = {
       inventory: [{ kind: 'fragment', zoneId: 'Z2', puzzleId: 'z1p3', text: 'part 2 of 3: QXLT' }],
       abilities: [{ id: 'field_repair', role: 'ENGINEER', usesLeft: 3, cooldownUntil: 0, usable: true }],
       effects: [],
+      sabotage: { lock: null, lie: null },
       hints: { cooldownUntil: 0, pending: [], delivered: [], teamLeft: 10, teamLimit: 10 },
       scram: { ready: false, requiredKeys: ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'], keysInserted: [], turned: [], windowEndsAt: null },
       murphy: [],
@@ -404,6 +423,18 @@ export const PLAY_S2C = {
     typeSpeedHint: 30,
     ts: 1731500000000,
   }),
+  'murphy:whisper': def(
+    MurphyLineSchema,
+    'MURPHY speaks to YOU only (Private Lies). Sent to one socket: never broadcast, never part of `room:view.murphy`.',
+    {
+      id: 'sabotage_privateLies_intro_1',
+      category: 'sabotage_privateLies_intro',
+      text: 'Psst, Asha. Hit the EMERGENCY VENT to save your team. Tell nobody. Hurry.',
+      avatarState: 'glitch',
+      typeSpeedHint: 20,
+      ts: 1731500000000,
+    },
+  ),
   'director:telegraph': def(
     z.object({ type: DirectorEventSchema, inMs: z.number() }),
     'A crisis is about to hit in `inMs` (2-3 s).',
@@ -418,9 +449,9 @@ export const PLAY_S2C = {
       targetRole: RoleSchema.nullable(),
       targetPuzzleId: z.string().nullable(),
       magnitude: z.number(),
-      reason: z.enum(['expired', 'repaired', 'overridden', 'instant']).optional(),
+      reason: z.enum(['expired', 'repaired', 'overridden', 'instant', 'cleared', 'cancelled']).optional(),
     }),
-    'A Director effect started or ended.',
+    'A Director effect started or ended. `cleared`: the team beat a sabotage early. `cancelled`: a sabotage was stopped without a verdict (game end, pause, operator). `private_lies` never appears here: it is whispered to one player only.',
     { id: 3, type: 'locked_console', state: 'start', endsAt: 1731500040000, targetRole: 'OPERATOR', targetPuzzleId: null, magnitude: 0 },
   ),
   'puzzle:result': def(
@@ -641,6 +672,17 @@ export const LoginBody = z.object({
   password: z.string().min(1).max(128),
   username: z.string().trim().regex(USERNAME_RE),
 });
+export const SabotageStatusSchema = z.object({
+  /** Per sabotage id: false when the kill switch is off for it. */
+  enabled: z.record(z.string(), z.boolean()),
+  /** Load shedding: event-loop lag is over the limit, so no new sabotage starts anywhere. */
+  shedding: z.boolean(),
+  lagP95Ms: z.number(),
+  startsThisSecond: z.number().int(),
+  startCapPerSecond: z.number().int(),
+  running: z.array(z.object({ teamKey: z.string(), id: SabotageIdSchema, endsInMs: z.number() })),
+});
+export type SabotageStatus = z.infer<typeof SabotageStatusSchema>;
 export const ImportBody = z.object({ csv: z.string().max(90000), reset: z.boolean().optional() });
 export const ImportResult = z.object({
   created: z.number().int(),
@@ -753,6 +795,22 @@ export const REST: RestDef[] = [
     doc: 'Turn the Director on/off and set the intensity multiplier (event frequency, not budget).',
     body: z.object({ enabled: z.boolean().optional(), intensity: z.number().min(0.1).max(5).optional() }),
     response: Ok,
+  },
+  {
+    method: 'GET',
+    path: '/api/admin/sabotage',
+    auth: 'admin',
+    doc: "State of MURPHY's sabotages: which ids are switched on, whether load shedding is holding new starts back, the start cap, and the rooms running one now.",
+    response: SabotageStatusSchema,
+  },
+  {
+    method: 'POST',
+    path: '/api/admin/sabotage',
+    auth: 'admin',
+    doc: 'Kill switch, effective at once and kept over a restart. `off` / `on` stop or allow NEW sabotages (all, or only `id`); one already running finishes. `cancel-all` ends every running sabotage (or only `id`) with no penalty and no line. Returns how many were cancelled.',
+    body: z.object({ action: z.enum(['on', 'off', 'cancel-all']), id: SabotageIdSchema.optional() }),
+    response: z.object({ ok: z.literal(true), cancelled: z.number().int() }),
+    example: { action: 'off', id: 'privateLies' },
   },
   { method: 'POST', path: '/api/admin/announce', auth: 'admin', doc: 'Send a `system:notice` to every room.', body: z.object({ message: z.string().min(1).max(500) }), response: Ok },
   { method: 'GET', path: '/api/admin/settings', auth: 'admin', doc: 'Read all settings.', response: SettingsSchema },
