@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { FLOOR_Y, floorOf, spawnSpot, type DirectorEventType, type Floor } from '@scram/shared';
+import { FLOOR_Y, floorOf, ROLES, spawnSpot, VARIANTS, type AnswersDev, type DirectorEventType, type Floor } from '@scram/shared';
 import { DIRECTOR } from '../src/director.config';
 import { holdNeedMs } from '../src/hold';
+import { LeakChecker } from '../src/leak';
 import { RoomManager } from '../src/manager';
 import { SABOTAGE } from '../src/sabotage.config';
-import { harness, ZONE_ORDER } from './helpers';
+import { harness, ZONE_ORDER, type Fixture } from './helpers';
 
 type H = ReturnType<typeof harness>;
 /** The first puzzle of the third zone in play order. */
@@ -602,5 +603,75 @@ describe('Corner Huddle', () => {
     expect(acks.at(-1)).toMatchObject({ ok: false, error: 'rate_limited' });
     h.clock.advance(1000);
     expect(h.act(keys[0], 'hold:end')).toEqual({ ok: true });
+  });
+});
+
+// ---------------------------------------------------------------- leaks
+
+describe('world sabotages leak nothing', () => {
+  const devAnswers = (teamKey: string, fx: Fixture): AnswersDev => ({
+    teamKey,
+    keys: fx.keys,
+    answers: Object.fromEntries(
+      Object.entries(fx.answers).flatMap(([slotId, steps]) =>
+        VARIANTS.map((v) => [`${slotId}${v}`, Object.fromEntries(steps.map((a, i) => [`s${i + 1}`, a]))]),
+      ),
+    ),
+  });
+  const WORLD = ['huddle', 'detained', 'plates', 'fire'] as const;
+  const FIELDS: Record<(typeof WORLD)[number], string[]> = {
+    huddle: ['endsAt', 'hold', 'id', 'zone'],
+    detained: ['endsAt', 'hold', 'id', 'username', 'x', 'y', 'zone'],
+    plates: ['done', 'endsAt', 'id', 'plates', 'sequence', 'wrongs'],
+    fire: ['burnAt', 'endsAt', 'floor', 'id'],
+  };
+  const HOLD = ['at', 'drainPerSec', 'filling', 'holdMs', 'holding', 'need', 'progressMs', 'required'];
+
+  it.each([
+    ['corner_huddle', 'huddle', 3],
+    ['detained', 'detained', 3],
+    ['plate_order', 'plates', 1],
+    ['fire_floor', 'fire', 3],
+  ] as const)('%s: the same public view for the whole team, nothing for other teams, no secrets', async (type, field, zone) => {
+    const { h, keys } = await playing(zone, 2);
+    await h.startGame([...ROLES], 1);
+    for (const k of keys) stand(h, k, 184, 'upper');
+    arm(h, type);
+    h.run(1500);
+    expect(h.room().s.sabotage).not.toBeNull();
+    for (const k of keys) h.act(k, 'hold:start', { x: 184, y: FLOOR_Y.upper });
+    h.run(1000);
+
+    // One view for everyone: no per-player part, only the documented fields, and no member keys.
+    const views = keys.map((k) => h.view(k).sabotage);
+    for (const v of views) expect(v).toEqual(views[0]);
+    const world = views[0][field] as Record<string, unknown>;
+    expect(Object.keys(world).sort()).toEqual(FIELDS[field]);
+    if ('hold' in world) expect(Object.keys(world.hold as object).sort()).toEqual(HOLD);
+    for (const other of WORLD.filter((w) => w !== field)) expect(views[0][other]).toBeNull();
+    expect(views[0].lock).toBeNull();
+    expect(views[0].lie).toBeNull();
+
+    h.run(60_000, 1000);
+    expect(h.room().s.sabotage).toBeNull();
+
+    const checker = new LeakChecker();
+    h.fixtures.forEach((fx, i) => checker.addTeam(h.room(i).team.id, h.mgr.packs.get(`team-${i + 1}`)!, devAnswers(`team-${i + 1}`, fx)));
+    for (const rec of h.sent) checker.checkRecord(rec);
+    expect(checker.violations).toEqual([]);
+    expect(checker.checked).toBeGreaterThan(50);
+
+    // Team 2 never sees team 1's sabotage.
+    const other = h.room(1).team.id;
+    const theirs = h.sent.filter((r) => r.teamId === other && r.event === 'room:view');
+    expect(theirs.length).toBeGreaterThan(0);
+    for (const r of theirs) for (const w of WORLD) expect(r.payload.sabotage[w]).toBeNull();
+    expect(h.sent.filter((r) => r.teamId === other && r.event === 'director:event')).toEqual([]);
+    // No session ids or seeds in anything sent.
+    const all = JSON.stringify(h.sent);
+    for (const i of [0, 1]) {
+      for (const m of h.room(i).s.members) expect(all).not.toContain(m.sid);
+      expect(all).not.toContain(String(h.room(i).team.seed));
+    }
   });
 });
