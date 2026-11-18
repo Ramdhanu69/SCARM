@@ -4,9 +4,11 @@ import { DIRECTOR } from '../src/director.config';
 import { holdNeedMs } from '../src/hold';
 import { RoomManager } from '../src/manager';
 import { SABOTAGE } from '../src/sabotage.config';
-import { harness } from './helpers';
+import { harness, ZONE_ORDER } from './helpers';
 
 type H = ReturnType<typeof harness>;
+/** The first puzzle of the third zone in play order. */
+const P3 = `${ZONE_ORDER[2].toLowerCase()}p1`;
 
 /** Make the next Director event `type`, due in one second, and deal nothing after it. The Director must be on. */
 const arm = (h: H, type: DirectorEventType, i = 0): void => {
@@ -29,6 +31,133 @@ async function playing(zone: number, nTeams = 1) {
   h.mgr.patchSettings({ directorEnabled: true });
   return { h, p, keys: Object.values(p) };
 }
+
+// ---------------------------------------------------------------- Detained
+
+describe('Detained', () => {
+  const cells = SABOTAGE.detained.cells;
+  const cell = { x: 120, floor: 'upper' as Floor };
+  const door = cell.x + 10;
+  beforeEach(() => {
+    SABOTAGE.detained.cells = [cell];
+  });
+  afterEach(() => {
+    SABOTAGE.detained.cells = cells;
+  });
+
+  /** Everyone stands by the cell door before it starts, then it starts. Returns the prisoner and the others. */
+  async function jail(zone = 3) {
+    const g = await playing(zone);
+    for (const k of g.keys) stand(g.h, k, door, 'upper');
+    arm(g.h, 'detained');
+    g.h.run(1500);
+    const run = g.h.room().s.sabotage as { id: string; target: string };
+    expect(run.id).toBe('detained');
+    return { ...g, target: run.target, others: g.keys.filter((k) => k !== run.target) };
+  }
+
+  it('is dealt only in zones 3 and 4 and with at least three players online', async () => {
+    const two = await playing(2);
+    expect((two.h.room() as any).sabotageWeights().detained).toBeUndefined();
+    const three = await playing(3);
+    expect((three.h.room() as any).sabotageWeights().detained).toBe(1);
+    for (const k of three.keys.slice(2)) three.h.room().disconnect(k);
+    expect((three.h.room() as any).sabotageWeights().detained).toBeUndefined();
+  });
+
+  it('pins the prisoner in the cell: no moving, no consoles, no abilities, no holding', async () => {
+    const { h, target, others } = await jail();
+    expect(says(h, 'sabotage_detained_intro')).toBe(1);
+    const v = h.view(others[0]).sabotage.detained!;
+    expect(v).toMatchObject({ username: h.room().member(target)!.username, x: cell.x, y: FLOOR_Y.upper, zone: { x0: cell.x - SABOTAGE.detained.rescueReach, x1: cell.x + SABOTAGE.detained.rescueReach } });
+    expect(v.hold).toMatchObject({ need: 2, required: expect.any(Array) });
+    expect(v.hold.required).toHaveLength(3);
+    // Teammates see the prisoner in the cell; what the prisoner's client says about moving is ignored.
+    h.run(250);
+    stand(h, target, 400, 'lower');
+    h.run(250);
+    const seen = h.sent.filter((s) => s.event === 'presence:state').flatMap((s) => s.payload.players).filter((p: any) => p.username === h.room().member(target)!.username);
+    expect(seen.at(-1)).toMatchObject({ x: cell.x, y: FLOOR_Y.upper });
+    h.run(2250);
+    expect(h.act(target, 'puzzle:submit', { puzzleId: P3, answer: 'nope' })).toMatchObject({ ok: false, error: 'detained' });
+    expect(h.act(target, 'aux:open', { role: null })).toMatchObject({ ok: false, error: 'detained' });
+    expect(h.act(target, 'hint:request', { puzzleId: 'z3p1' })).toMatchObject({ ok: false, error: 'detained' });
+    const ability = h.view(target).abilities.find((a) => a.role === h.view(target).you.role)!.id;
+    expect(h.act(target, 'ability:use', { ability })).toMatchObject({ ok: false, error: 'detained' });
+    expect(h.act(target, 'hold:start', { x: cell.x, y: FLOOR_Y.upper })).toMatchObject({ ok: false, error: 'detained' });
+    // The others can still work.
+    expect(h.act(others[0], 'puzzle:submit', { puzzleId: P3, answer: 'nope' })).toEqual({ ok: true });
+  });
+
+  it('two teammates holding the door together for holdSec free the prisoner; one alone does not', async () => {
+    const { h, target, others } = await jail();
+    h.act(others[0], 'hold:start', { x: door, y: FLOOR_Y.upper });
+    h.run(holdNeedMs() + 1000);
+    expect(h.room().s.sabotage).not.toBeNull();
+    h.act(others[1], 'hold:start', { x: door, y: FLOOR_Y.upper });
+    h.run(holdNeedMs() + 300);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(says(h, 'sabotage_detained_success')).toBe(1);
+    expect(h.last('director:event')).toMatchObject({ type: 'detained', state: 'end', reason: 'cleared' });
+    expect(h.view(target).sabotage.detained).toBeNull();
+    h.run(2250);
+    expect(h.act(target, 'puzzle:submit', { puzzleId: P3, answer: 'nope' })).toEqual({ ok: true });
+  });
+
+  it('not freed in time: the team pays the instability and the prisoner is let go', async () => {
+    const { h, target } = await jail();
+    const before = h.room().s.instability;
+    h.run(SABOTAGE.detained.durationSec * 1000 + 500, 500);
+    expect(h.room().s.sabotage).toBeNull();
+    expect(says(h, 'sabotage_detained_fail')).toBe(1);
+    expect(h.room().s.instability - before).toBeGreaterThanOrEqual(SABOTAGE.detained.instability);
+    expect(h.room().s.instability - before).toBeLessThan(SABOTAGE.detained.instability + 1);
+    h.run(2250);
+    expect(h.act(target, 'puzzle:submit', { puzzleId: P3, answer: 'nope' })).toEqual({ ok: true });
+  });
+
+  it('a rescuer who drops out lets go; with one teammate left, one holder is enough', async () => {
+    const { h, others } = await jail();
+    h.act(others[0], 'hold:start', { x: door, y: FLOOR_Y.upper });
+    h.act(others[1], 'hold:start', { x: door, y: FLOOR_Y.upper });
+    h.room().disconnect(others[1]);
+    expect(h.room().s.sabotage).toMatchObject({ hold: { holding: [others[0]], filling: false } });
+    h.room().disconnect(others[2]);
+    expect(h.view(others[0]).sabotage.detained!.hold.need).toBe(1);
+    expect(h.room().s.sabotage).toMatchObject({ hold: { filling: true } });
+    h.run(holdNeedMs() + 300);
+    expect(says(h, 'sabotage_detained_success')).toBe(1);
+  });
+
+  it('a prisoner who drops out and comes back is still in the cell', async () => {
+    const { h, target, others } = await jail();
+    h.room().disconnect(target);
+    h.room().connect(target);
+    stand(h, target, 400, 'lower');
+    expect(h.view(others[0]).sabotage.detained).toMatchObject({ x: cell.x });
+    expect(h.act(target, 'puzzle:submit', { puzzleId: P3, answer: 'nope' })).toMatchObject({ error: 'detained' });
+  });
+
+  it('a pause opens the cell with no verdict; so does a restart', async () => {
+    const { h, target } = await jail();
+    h.mgr.pause(true);
+    expect(h.room().s.sabotage).toBeNull();
+    h.mgr.pause(false);
+    h.run(SABOTAGE.detained.durationSec * 1000 + 1000, 1000);
+    expect(says(h, 'sabotage_detained_fail')).toBe(0);
+    h.run(2250);
+    expect(h.act(target, 'puzzle:submit', { puzzleId: P3, answer: 'nope' })).toEqual({ ok: true });
+
+    const again = await jail();
+    again.h.mgr.persist();
+    const m2 = new RoomManager(again.h.db, again.h.clock, again.h.cfg);
+    m2.init();
+    const r2 = m2.byKey.get('team-1')!;
+    expect(r2.s.sabotage).toBeNull();
+    r2.connect(again.target);
+    expect(r2.viewFor(r2.member(again.target)!).sabotage.detained).toBeNull();
+  });
+});
 
 // ---------------------------------------------------------------- Corner Huddle
 
