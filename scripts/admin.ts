@@ -1,6 +1,7 @@
 // Admin CLI over the server's REST API.
 import fs from 'node:fs';
 import path from 'node:path';
+import { SABOTAGE_IDS } from '@scram/shared';
 import { DEV_ADMIN_TOKEN, loadDotEnv } from '../apps/server/src/config';
 import { api, fail, helpIfAsked, parseArgs, table } from './lib';
 
@@ -17,6 +18,9 @@ npm run admin -- <command>      (ADMIN_TOKEN and SERVER_URL from the environment
   reset <team>                   back to the lobby, progress wiped
   kick <team> <username>         remove a player
   director on|off|x<mult>        toggle the Director or set its intensity (x1.5)
+  sabotage status                MURPHY's sabotages: switches, load shedding, start cap, rooms running one
+  sabotage on|off [id]           allow or stop NEW sabotages, all or one id (effective at once, kept over a restart)
+  sabotage cancel-all [id]       end every running sabotage now, no penalty (ids: ${SABOTAGE_IDS.join(', ')})
   announce "<message>"           notice to every room
   settings [key=value ...]       show settings, or patch them (lobbyOpen=true)
   reload-dialogue                hot-reload data/dialogue/murphy.json
@@ -197,6 +201,18 @@ async function main(): Promise<void> {
       const mult = /^x(\d+(\.\d+)?)$/.exec(a ?? '');
       if (a !== 'on' && a !== 'off' && !mult) fail('director on|off|x<mult>');
       return show(await call('POST', '/api/admin/director', mult ? { intensity: Number(mult[1]) } : { enabled: a === 'on' }));
+    }
+    case 'sabotage': {
+      if (a === 'status' || a === undefined) {
+        const s = await call('GET', '/api/admin/sabotage');
+        console.log(Object.entries(s.enabled).map(([id, on]) => `${id} ${on ? 'on' : 'OFF'}`).join(' | '));
+        console.log(`load shedding ${s.shedding ? 'YES, no new sabotage starts' : 'no'} (event-loop lag p95 ${s.lagP95Ms} ms) | starts this second ${s.startsThisSecond}/${s.startCapPerSecond}`);
+        console.log(s.running.length ? s.running.map((r: any) => `${r.teamKey}: ${r.id}, ${Math.round(r.endsInMs / 1000)} s left`).join('\n') : 'none running');
+        return;
+      }
+      if (a !== 'on' && a !== 'off' && a !== 'cancel-all') fail('sabotage on|off|status|cancel-all [id]');
+      if (b && !(SABOTAGE_IDS as readonly string[]).includes(b)) fail(`unknown sabotage "${b}" (ids: ${SABOTAGE_IDS.join(', ')})`);
+      return show(await call('POST', '/api/admin/sabotage', { action: a, ...(b ? { id: b } : {}) }));
     }
     case 'announce':
       if (!a) fail('announce "<message>"');
