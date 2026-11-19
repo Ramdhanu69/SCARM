@@ -133,5 +133,6 @@ Every number is in `apps/server/src/sabotage.config.ts`. Edit it, restart the se
 | Plate Order is a coin toss | `plateOrder.windowSec`, `wrongStepInstability`, `clusterChance` (1 = always one room) | New spots must pass the map test (walkable, apart, off spawns). |
 | Fire Floor is free or brutal | `fireFloor.warnSec`, `burnSec`, `perPlayer` | |
 | The laptop is struggling | `startCapPerSecond` down, `loadShed.lagMs` down | The valves hold back new starts only. |
+| Presence traffic is too high, or avatars look jumpy | `PRESENCE` in `packages/shared/src/constants.ts`: `slowHz`, `idleAfterMs`, `heartbeatHz`; `interpDelayMs` and `maxGlideMs` for smoothness | Client and server must be rebuilt together; keep `fastHz` within `maxInPerSec`. |
 
 Checks after a change: `npm test` (server), `npm test -w @scram/client` (the map test), and `npx tsx scripts/loadtest.ts --scenario sabotage-storm --sockets 500`.
