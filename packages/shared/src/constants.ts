@@ -63,6 +63,31 @@ export const SABOTAGE_EVENT = {
   fireFloor: 'fire_floor',
 } as const satisfies Record<SabotageId, (typeof DIRECTOR_EVENTS)[number]>;
 
+/**
+ * Presence rates (docs/PROTOCOL.md, "Presence"). The client, the server and the load-test bots all read these. A client
+ * sends at most `fastHz` while it moves or its view says `presenceFast`, `slowHz` while an overlay (a console, a prompt)
+ * is open or it has not moved for `idleAfterMs`, and only what changed; when nothing changed it sends nothing, except
+ * its full state every 1/`heartbeatHz` s.
+ */
+export const PRESENCE = {
+  fastHz: 10,
+  slowHz: 5,
+  heartbeatHz: 1,
+  idleAfterMs: 1000,
+  /** The view's `presenceFast` is on for the whole team while one of these runs: they judge where players stand. */
+  fastDuring: ['cornerHuddle', 'detained', 'plateOrder', 'fireFloor'] as readonly SabotageId[],
+  /** Server: presence messages one socket may send per second; the rest are refused. */
+  maxInPerSec: 20,
+  /** Server: shortest gap between two batches of one room. The room tick (250 ms) is the usual gap. */
+  minBatchMs: 100,
+  /** Server: every player's full state goes out this often, so a client that lost a volatile batch catches up. */
+  fullEveryMs: 2000,
+  /** Client: other players are drawn this far in the past, so a batch (one per 250 ms tick) is there to glide towards. */
+  interpDelayMs: 300,
+  /** Client: the longest gap glided across; a longer one means "stood still, then moved". */
+  maxGlideMs: 500,
+};
+
 export const MURPHY_CATEGORIES = [
   'pre_disaster',
   'post_mistake',
