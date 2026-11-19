@@ -268,6 +268,28 @@ describe('Plate Order', () => {
     expect(g.h.room().s.sabotage).not.toBeNull();
   });
 
+  it('a reader who comes back after the hand-over gets nothing; with nobody online the last reader is sent it again on return', async () => {
+    const g = await plates();
+    const { reader: first, sequence } = runOf(g.h);
+    g.h.room().disconnect(first);
+    const second = runOf(g.h).reader;
+    g.h.room().connect(first);
+    expect(runOf(g.h).reader).toBe(second);
+    expect(g.h.last('room:view', first).sabotage.order).toBeNull();
+    expect(g.h.last('room:view', second).sabotage.order).toEqual(sequence);
+
+    // Everyone leaves: the last one out is still the reader and is sent the order when they return.
+    const out = [...g.keys];
+    for (const k of out) g.h.room().disconnect(k);
+    const last = out[out.length - 1];
+    expect(runOf(g.h).reader).toBe(last);
+    g.h.room().connect(out[0]);
+    expect(g.h.last('room:view', out[0]).sabotage.order).toBeNull();
+    g.h.room().connect(last);
+    expect(runOf(g.h).reader).toBe(last);
+    expect(g.h.last('room:view', last).sabotage.order).toEqual(sequence);
+  });
+
   it('every role stepping on its own plate in order beats it', async () => {
     const g = await plates();
     const seq = [...runOf(g.h).sequence];
