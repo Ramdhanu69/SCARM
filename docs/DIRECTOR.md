@@ -65,7 +65,7 @@ Eight of MURPHY's tricks are Director events too. The design and the defaults ar
 | `fake_victory` | A fake "SCRAM COMPLETE" cinematic for 8 s, then MURPHY laughs. Cosmetic. Once per team, ever. | after Zone 2 is complete | 1 | None. |
 | `corner_huddle` | A glowing corner appears by the ladder or the lift. Every player online when it starts must stand in it and hold, all at once, for 3 s. Window 25 s in Zone 2, 10 s in Zones 3 and 4. | 2 to 4 | 2 | Walk there and hold E (or the mouse) together. Fail is a meltdown (per zone in `failMode`; `instability` adds 25 instead). |
 | `detained` | One random online player is locked in a cell for 30 s: cannot move, open a console, submit or use an ability. | 3 and 4 | 3 | Two teammates hold at the cell door together for 3 s. Not freed: +10 instability, and the prisoner is let go. |
-| `plate_order` | Four plates, one per role, spread over the four rooms or clustered in one, and one of 4 fixed orders shown to all. Window 60 s (Zones 1 and 2) or 30 s. | 1 to 4 | 4 (all roles) | Step on your own plate in turn and stay on it. Out of turn: +1 or +2.5 and the order starts over. Time out: +20 or +30. |
+| `plate_order` | Four plates, one per role, spread over the four rooms or clustered in one, and one of 4 fixed orders shown to one random online player only (the reader, who must tell the rest). Window 60 s (Zones 1 and 2) or 30 s. | 1 to 4 | 4 (all roles) | Step on your own plate in turn and stay on it. Out of turn: +1 or +2.5 and the order starts over. Time out: +20 or +30. |
 | `fire_floor` | 8 s warning, then one floor burns for 20 s (an overlay only). | 3 and 4 | 2 | Leave the floor by the ladder or the lift. +2 instability for each online player still on it at the end. |
 
 How they differ from the crises above:
