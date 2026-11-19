@@ -184,3 +184,78 @@ describe('presence and appearance', () => {
     }
   });
 });
+
+describe('presence deltas and batches in the room', () => {
+  type H = ReturnType<typeof harness>;
+  const batches = (h: H, from: number): any[] => h.sent.slice(from).filter((s) => s.event === 'presence:state').map((s) => s.payload);
+  const full = (x: number) => ({ x, y: 20, f: 'r' as const, a: 'idle' as const, r: 'lobby' });
+
+  it('coalesces many inputs into one batch per tick with only the changed players and fields, everyone in full every fullEveryMs', async () => {
+    const h = harness();
+    const a = await h.join('playera');
+    const b = await h.join('playerb');
+    h.room().updatePresence(a, full(10));
+    h.room().updatePresence(b, full(50));
+    h.run(250);
+    let n = h.sent.length;
+    // Three inputs from one player before the next tick: one batch, that player only, x only.
+    for (const x of [11, 12, 13]) h.room().updatePresence(a, { x });
+    h.run(250);
+    expect(batches(h, n)).toEqual([{ t: expect.any(Number), p: [{ u: 'playera', x: 13 }] }]);
+    // Nothing changed: no batch at all, until the full refresh.
+    n = h.sent.length;
+    h.run(250);
+    expect(batches(h, n)).toEqual([]);
+    h.run(PRESENCE.fullEveryMs);
+    const refresh = batches(h, n);
+    expect(refresh).toHaveLength(1);
+    expect(refresh[0].p).toEqual(expect.arrayContaining([{ u: 'playera', ...full(13) }, { u: 'playerb', ...full(50) }]));
+  });
+
+  it('a heartbeat that changes nothing tells the team nothing; a change is laid over the last full state', async () => {
+    const h = harness();
+    const a = await h.join('playera');
+    h.room().updatePresence(a, full(10));
+    h.run(250);
+    let n = h.sent.length;
+    h.room().updatePresence(a, full(10));
+    h.run(250);
+    expect(batches(h, n)).toEqual([]);
+    n = h.sent.length;
+    h.room().updatePresence(a, { a: 'run' });
+    h.room().updatePresence(a, { f: 'l' });
+    h.run(250);
+    expect(batches(h, n).map((x) => x.p)).toEqual([[{ u: 'playera', f: 'l', a: 'run' }]]);
+  });
+
+  it('a change with no full state under it is ignored until the next full one', async () => {
+    const h = harness();
+    const a = await h.join('playera');
+    const n = h.sent.length;
+    h.room().updatePresence(a, { x: 40 });
+    h.run(250);
+    expect(batches(h, n)).toEqual([]);
+    h.room().updatePresence(a, full(41));
+    h.run(250);
+    expect(batches(h, n).flatMap((x) => x.p)).toEqual([{ u: 'playera', ...full(41) }]);
+  });
+
+  it('a walk sent as changes at the slow rate, or as heartbeats alone, is believed all the way (no false speed violation)', async () => {
+    for (const everyMs of [1000 / PRESENCE.slowHz, 1000 / PRESENCE.heartbeatHz]) {
+      const h = harness();
+      const p = await h.startGame();
+      const key = p.ENGINEER;
+      const home = spawnSpot('ENGINEER');
+      const dir = home.x < FACILITY.W / 2 ? 1 : -1;
+      let x = Math.round(home.x);
+      h.room().updatePresence(key, { x, y: home.y, f: 'r', a: 'idle', r: 'shaft' });
+      // 75 px/s for 2 s, faster than the run speed (74), in whole pixels.
+      for (let t = 0; t < 2000; t += everyMs) {
+        h.clock.advance(everyMs);
+        x += dir * Math.round((75 * everyMs) / 1000);
+        h.room().updatePresence(key, everyMs < 1000 ? { x, a: 'run' } : { x, y: home.y, f: 'r', a: 'run', r: 'shaft' });
+      }
+      expect((h.room() as any).positions.get(key)).toEqual({ x, y: home.y });
+    }
+  });
+});
