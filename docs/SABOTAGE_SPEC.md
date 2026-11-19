@@ -63,7 +63,7 @@ Note: "instability" values are percentage points of the 0 to 100 gauge.
 
 ### 8. Plate Order
 - Four plates appear (one per role) at random walkable spots chosen from a list of about 12 spots over the two floors, spread out or clustered at one place. They exist only during the sabotage (spawned by the sabotage event, removed at its end).
-- A sequence is shown to all: one of 4 fixed sequences (for example ENG, HAC, SAF, OPR). Each role must step on its own plate in that order, then hold until the last one lands. A wrong step resets the sequence and adds the wrong-step instability. Time out adds the timeout instability. The team may retry until time runs out.
+- One of 4 fixed sequences is drawn (for example ENG, HAC, SAF, OPR), and it is shown to ONE random online player only (the reader), never to the whole team (see the reader note in Phase 2 notes). Everyone else sees the plates and the countdown but no order, and must ask. Each role must step on its own plate in that order, then hold until the last one lands. A wrong step resets the sequence and adds the wrong-step instability. Time out adds the timeout instability. The team may retry until time runs out.
 
 ### 9. Fire Floor
 - 8 s warning with a MURPHY taunt, then one floor burns for 20 s (visual effect). Everyone still standing on that floor at the end adds the per-player instability. Players may flee to the other floor, or via stairs, during the warning and the fire.
@@ -79,6 +79,7 @@ Plate Order intro:
 - "All you're good at is standing around. Now stand in the right order, or lose your core."
 - "Four plates, four idiots. Stand in the right order, or I'll enjoy the fireworks."
 - "Step on your plates in order, nitwits. Even a brick could manage this."
+- (added with the reader change, none of them gives the order away) "One of you knows the order. The rest of you know nothing. Now talk. {time} seconds." and three more in the same voice.
 Plate Order success: "Fine. You stood correctly. I'm still unimpressed."
 Plate Order fail: "Wrong order. Shocking. A rock would have done better."
 Others (write in the same voice): Fake Victory reveal ("Aww, you believed me. Adorable."), Humiliation Lock intro and success, Console Shuffle intro, Private Lies whisper and reveal, Detained intro and rescue, Fire Floor warning.
@@ -115,6 +116,7 @@ Others (write in the same voice): Fake Victory reveal ("Aww, you believed me. Ad
 - Detained. The prisoner is put in the cell by the server (presence shows it to the team) and their own position reports are ignored; consoles, submits, hints, abilities and holds answer `detained`. Rescuers are any two online teammates (one if only one is left). A prisoner who reconnects is still in the cell.
 - Plate Order. A step counts when a player gets onto their own plate, judged on the believed position; walking over someone else's plate is fine. Out of turn: wrong-step instability and the order starts over; stepping off your plate before the end starts it over for free. A role that goes offline is skipped. Spots: four per role room (`plateOrder.spots`), clustered (four in one room) or spread (one in each) by `clusterChance`.
 - Fire Floor. Who is on the floor is judged on the believed position (the console floor if the server never had one). Players who dropped out do not count. There is no success to beat, only who is still there.
+- Plate Order reader (changed after Phase 2). The start picks one random online player as the reader (`reader` in the run; a new draw every run). Only the reader's own `room:view` carries the order, in `sabotage.order`; it is not in the team-wide `sabotage.plates`, no broadcast, no wall-display message and no MURPHY line. Everyone else sees the plates, which are done, and the countdown, with "ASK YOUR TEAMMATE FOR THE ORDER"; the reader must say it aloud. If the reader drops out, the server picks another online player and the next view goes to them; if nobody is online the last reader stays the reader and is sent it again when they return, and the run times out as before. A reader who comes back after the hand-over gets nothing. The intro lines no longer say the order is on screen and four new ones taunt the reader. Plate positions, timings, penalties and the reset-on-wrong-step rule are unchanged. The plates that are done are still public, so an observer learns the steps already taken, never the ones to come.
 - All four end on a pause or a server restart with no verdict, and their corner, cell, plates or fire go with them. The client closes an open console when a hold sabotage starts.
 - The full-game leak run in `leak.test.ts` switches the four world sabotages off (its bots never walk, so a failed Corner Huddle would end the game); `sabotageWorld.test.ts` has their own leak test.
 
