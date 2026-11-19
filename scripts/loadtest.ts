@@ -20,6 +20,7 @@ import { DIRECTOR } from '../apps/server/src/director.config';
 import { SABOTAGE } from '../apps/server/src/sabotage.config';
 import { importTeams } from '../apps/server/src/teams';
 import { teamsCsv, testConfig, tmpDir, writePack, ZONE_ORDER } from '../apps/server/test/helpers';
+import { PresenceSender } from '../apps/client/src/net/sync';
 import { api, fail, helpIfAsked, num, parseArgs, percentile, sleep } from './lib';
 
 type ServerApp = ReturnType<typeof createApp>;
@@ -86,15 +87,30 @@ interface Ctx {
   defer: (f: () => unknown) => void;
 }
 
+/**
+ * `presence:state` the server sent, counted where the bots receive it from the raw socket.io packets (exact text size,
+ * nothing re-encoded). `first` and `last` bound the time presence flowed, so setup and teardown do not dilute the rate.
+ */
+const presenceWire = { msgs: 0, bytes: 0, first: 0, last: 0 };
+const PRESENCE_PACKET = '2/play,["presence:state"';
+function presenceOut(name: string): string {
+  if (name === 'full-sim') return 'presence out n/a (bots in sim-full.ts)';
+  const w = presenceWire;
+  if (!w.msgs) return 'presence out none';
+  const s = Math.max(1, (w.last - w.first) / 1000);
+  return `presence out ${r1(w.msgs / s)} msg/s, ${r1(w.bytes / 1024 / s)} KiB/s over ${r1(s)} s`;
+}
+
 /** Runs one scenario: prints its pass rule first and one result row after, and always cleans up. */
 async function scenario(name: string, rule: string, fn: (c: Ctx) => Promise<{ key: string; checks: [string, boolean][] }>): Promise<Result> {
   console.log(`\n[${name}] pass rule: ${rule}`);
   const defers: (() => unknown)[] = [];
   let out: Result;
+  Object.assign(presenceWire, { msgs: 0, bytes: 0, first: 0, last: 0 });
   try {
     const r = await fn({ defer: (f) => void defers.push(f) });
     const failed = r.checks.filter(([, ok]) => !ok).map(([label]) => label);
-    out = { name, ok: failed.length === 0, key: r.key, rule, failed };
+    out = { name, ok: failed.length === 0, key: `${r.key} | ${presenceOut(name)}`, rule, failed };
   } catch (e) {
     const msg = e instanceof Error ? (e.stack ?? e.message) : String(e);
     out = { name, ok: false, key: `crashed: ${msg.split('\n')[0]}`, rule, failed: [`scenario crashed: ${msg}`] };
@@ -326,8 +342,10 @@ interface Player {
   meltdownAt: number;
   /** MURPHY whispers received. A whisper goes to one socket, so only the whispered player ever counts any. */
   whispers: number;
-  /** Where a walking bot stands (sabotage-storm); presence reports it. Null: random presence as before. */
+  /** Where a walking bot stands (sabotage-storm); presence reports it. Null: the bot wanders by its console (`drive`). */
   pos: { x: number; y: number } | null;
+  /** The browser client's own presence sender, so the bots follow the same rates. */
+  presence: PresenceSender;
   /** Why the last Director event this player was told of ended. */
   endReason: string;
 }
@@ -339,6 +357,7 @@ function makePlayers(n: number): Player[] {
       i, team, role: ROLES[i % 4], email: `lead${team}@x.io`, password: `pw-${team}`, username: `P${team}-${(i % 4) + 1}`, token: '',
       sock: null, zombies: [], ready: false, readyAt: 0, view: null, views: 0, errors: 0, loginMs: 0, expectClose: false,
       churn: false, net: null, lastResult: null, directorAt: 0, meltdownAt: 0, whispers: 0, pos: null, endReason: '',
+      presence: new PresenceSender(),
     };
   });
 }
@@ -373,6 +392,14 @@ async function login(srv: Srv, p: Player): Promise<number> {
 function connect(srv: Srv, p: Player, timeoutMs = 15000): Promise<boolean> {
   return new Promise((resolve) => {
     const s = io(`${srv.base}/play`, { auth: { token: p.token }, transports: ['websocket'], reconnection: false, forceNew: true });
+    (s.io as any).engine?.on('packet', (pk: { type: string; data?: unknown }) => {
+      if (pk.type !== 'message' || typeof pk.data !== 'string' || !pk.data.startsWith(PRESENCE_PACKET)) return;
+      const w = presenceWire;
+      w.last = performance.now();
+      w.first ||= w.last;
+      w.msgs++;
+      w.bytes += pk.data.length + 1; // the engine.io message type in front
+    });
     p.sock = s;
     p.ready = false;
     p.expectClose = false;
@@ -388,6 +415,7 @@ function connect(srv: Srv, p: Player, timeoutMs = 15000): Promise<boolean> {
     s.on('session:ready', () => {
       p.ready = true;
       p.readyAt = performance.now();
+      p.presence.reset();
       finish(true);
     });
     s.on('connect_error', () => finish(false));
