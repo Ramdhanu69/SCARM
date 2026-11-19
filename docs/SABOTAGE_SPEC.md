@@ -120,6 +120,12 @@ Others (write in the same voice): Fake Victory reveal ("Aww, you believed me. Ad
 - All four end on a pause or a server restart with no verdict, and their corner, cell, plates or fire go with them. The client closes an open console when a hold sabotage starts.
 - The full-game leak run in `leak.test.ts` switches the four world sabotages off (its bots never walk, so a failed Corner Huddle would end the game); `sabotageWorld.test.ts` has their own leak test.
 
+## Presence rates (added 2026-11-19, to cut presence traffic at 400 to 500 players)
+- Presence is adaptive (docs/PROTOCOL.md, "Presence"; every number in `PRESENCE`, `packages/shared/src/constants.ts`): 10/s while a player moves, 5/s while reading (an overlay open) or still, only the changed fields, nothing when nothing changed, and the full state once a second as a heartbeat. The server batches only changed players and fields, once per room tick.
+- While Corner Huddle, Detained, Plate Order or Fire Floor runs (`PRESENCE.fastDuring`), every player view carries `presenceFast: true` and the whole team sends at the fast rate, still or not. It rides on the views the sabotage's start and end already push; there is no broadcast of its own.
+- The trust boundary is unchanged: `Positions` in `hold.ts` still measures the time between two reports as they arrive, so a slower rate only gives a longer reach, never a false speed violation (tests in `hold.test.ts` and `presence.test.ts`). Holds, plate steps and the rescue are decided by the reliable `hold:start` and `sabotage:pos` inputs, as before; Fire Floor reads the believed position at the end. Their timings do not depend on the presence rate.
+- Presence carries a teammate's username, position, facing, animation and area, only to the player's own team, as before. Leak rules are unchanged.
+
 ## Tuning guide
 Every number is in `apps/server/src/sabotage.config.ts`. Edit it, restart the server, and re-run the two checks below. Per-zone values are keyed by the zone players see (1 to 4).
 
