@@ -157,9 +157,9 @@ export async function runFullSimulation(opts: {
             s.emit('presence:update', {
               x: Math.round(Math.random() * 200 - 100),
               y: Math.round(Math.random() * 200 - 100),
-              facing: Math.random() > 0.5 ? 'r' : 'l',
-              anim: 'run',
-              area: 'corridor',
+              f: Math.random() > 0.5 ? 'r' : 'l',
+              a: 'run',
+              r: 'corridor',
             });
           }, 100);
           resolve();

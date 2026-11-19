@@ -162,9 +162,9 @@ export function runBots(opts: BotOptions = {}): BotHandle {
                 s.emit('presence:update', {
                   x: Math.round(Math.sin(Date.now() / 1000 + b) * 500),
                   y: Math.round(Math.cos(Date.now() / 1000 + b) * 300),
-                  facing: b % 2 === 0 ? 'r' : 'l',
-                  anim: 'run',
-                  area: 'main_facility',
+                  f: b % 2 === 0 ? 'r' : 'l',
+                  a: 'run',
+                  r: 'main_facility',
                 });
               }, 100);
               presenceTimers.push(pt);
