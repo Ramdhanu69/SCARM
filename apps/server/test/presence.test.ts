@@ -1,6 +1,6 @@
 import { io as ioc, type Socket as ClientSocket } from 'socket.io-client';
 import { describe, expect, it } from 'vitest';
-import { PresenceUpdateSchema } from '@scram/shared';
+import { FACILITY, PRESENCE, PresenceUpdateSchema, spawnSpot } from '@scram/shared';
 import { createApp } from '../src/app';
 import { FakeClock, openDb } from '../src/base';
 import { RoomManager } from '../src/manager';
@@ -11,91 +11,27 @@ const once = <T = unknown>(socket: ClientSocket, event: string): Promise<T> =>
   new Promise((resolve) => socket.once(event, resolve));
 
 describe('presence and appearance', () => {
-  it('validates presence schema strictly, rejecting bad numbers, NaN, huge values, bad area, and unknown keys', () => {
-    // Valid
-    expect(
-      PresenceUpdateSchema.safeParse({
-        x: 100,
-        y: -50,
-        vx: 2,
-        vy: 0,
-        facing: 'r',
-        anim: 'run',
-        area: 'main_hall',
-      }).success,
-    ).toBe(true);
-
-    // NaN
-    expect(
-      PresenceUpdateSchema.safeParse({
-        x: NaN,
-        y: 0,
-        facing: 'r',
-        anim: 'idle',
-        area: 'corridor',
-      }).success,
-    ).toBe(false);
-
-    // Huge values beyond [-20000, 20000]
-    expect(
-      PresenceUpdateSchema.safeParse({
-        x: 25000,
-        y: 0,
-        facing: 'r',
-        anim: 'idle',
-        area: 'corridor',
-      }).success,
-    ).toBe(false);
-    expect(
-      PresenceUpdateSchema.safeParse({
-        x: -20001,
-        y: 0,
-        facing: 'r',
-        anim: 'idle',
-        area: 'corridor',
-      }).success,
-    ).toBe(false);
-
-    // Bad area: uppercase, symbols, too long
-    expect(
-      PresenceUpdateSchema.safeParse({
-        x: 0,
-        y: 0,
-        facing: 'r',
-        anim: 'idle',
-        area: 'AREA_UPPERCASE',
-      }).success,
-    ).toBe(false);
-    expect(
-      PresenceUpdateSchema.safeParse({
-        x: 0,
-        y: 0,
-        facing: 'r',
-        anim: 'idle',
-        area: 'a'.repeat(25),
-      }).success,
-    ).toBe(false);
-    expect(
-      PresenceUpdateSchema.safeParse({
-        x: 0,
-        y: 0,
-        facing: 'r',
-        anim: 'idle',
-        area: 'invalid/path',
-      }).success,
-    ).toBe(false);
-
-    // Unknown keys (strict rejection prevents data smuggling)
-    expect(
-      PresenceUpdateSchema.safeParse({
-        x: 0,
-        y: 0,
-        facing: 'r',
-        anim: 'idle',
-        area: 'corridor',
-        secret_leak: 'smuggled_answer',
-      }).success,
-    ).toBe(false);
+  it('validates presence schema strictly: whole pixels, optional fields, rejecting NaN, huge values, bad area, and unknown keys', () => {
+    const ok = (v: unknown): boolean => PresenceUpdateSchema.safeParse(v).success;
+    // A full state, a change of one field, and nothing at all are all valid.
+    expect(ok({ x: 100, y: -50, f: 'r', a: 'run', r: 'main_hall' })).toBe(true);
+    expect(ok({ x: 101 })).toBe(true);
+    expect(ok({})).toBe(true);
+    // Coordinates are whole pixels.
+    expect(ok({ x: 10.5 })).toBe(false);
+    // NaN, and huge values beyond [-20000, 20000]
+    expect(ok({ x: NaN })).toBe(false);
+    expect(ok({ x: 25000 })).toBe(false);
+    expect(ok({ y: -20001 })).toBe(false);
+    // Bad area: uppercase, too long, symbols
+    expect(ok({ r: 'AREA_UPPERCASE' })).toBe(false);
+    expect(ok({ r: 'a'.repeat(25) })).toBe(false);
+    expect(ok({ r: 'invalid/path' })).toBe(false);
+    expect(ok({ f: 'up' })).toBe(false);
+    expect(ok({ a: 'dance' })).toBe(false);
+    // Unknown keys (strict rejection prevents data smuggling), the old long names included.
+    expect(ok({ x: 0, secret_leak: 'smuggled_answer' })).toBe(false);
+    expect(ok({ x: 0, y: 0, facing: 'r', anim: 'idle', area: 'corridor' })).toBe(false);
   });
 
   it('appearance is set, shows on room:view, does not cancel countdown, and survives restore', async () => {
@@ -160,7 +96,7 @@ describe('presence and appearance', () => {
     expect(restoredMember?.appearance).toEqual({ skin: 4, hat: 7 });
   });
 
-  it('batches presence at most 10/s, includes offline on disconnect, and isolates rate limits over sockets', async () => {
+  it('batches presence once per tick, includes offline on disconnect, and isolates rate limits over sockets', async () => {
     const dir = tmpDir();
     const cfg = testConfig(dir);
     const db = openDb(':memory:');
@@ -200,13 +136,7 @@ describe('presence and appearance', () => {
       s2.on('presence:state', (p) => p2Received.push(p));
 
       // Team 1 socket sends presence updates
-      s1.emit('presence:update', {
-        x: 100,
-        y: 200,
-        facing: 'r',
-        anim: 'run',
-        area: 'reactor_room',
-      });
+      s1.emit('presence:update', { x: 100, y: 200, f: 'r', a: 'run', r: 'reactor_room' });
 
       // Allow I/O loop to deliver socket event, then advance fake clock and tick
       await new Promise((r) => setTimeout(r, 25));
@@ -217,27 +147,21 @@ describe('presence and appearance', () => {
       expect(p2Received.length).toBe(0);
       expect(sentPresence.length).toBeGreaterThan(0);
       const latest = sentPresence.at(-1);
-      expect(latest.players).toEqual(
+      expect(latest.p).toEqual(
         expect.arrayContaining([
           expect.objectContaining({
-            username: 'player1', // Authenticated username, impossible to spoof
+            u: 'player1', // Authenticated username, impossible to spoof
             x: 100,
             y: 200,
-            area: 'reactor_room',
+            r: 'reactor_room',
           }),
         ]),
       );
 
       // Rate limit isolation test:
-      // Flood 25 presence messages on s1 in quick succession
-      for (let i = 0; i < 25; i++) {
-        s1.emit('presence:update', {
-          x: i,
-          y: i,
-          facing: 'l',
-          anim: 'idle',
-          area: 'corridor',
-        });
+      // Flood more presence messages than the limit on s1 in quick succession
+      for (let i = 0; i < PRESENCE.maxInPerSec + 5; i++) {
+        s1.emit('presence:update', { x: i, y: i, f: 'l', a: 'idle', r: 'corridor' });
       }
 
       // S1 should STILL be able to ping or act on the general action bucket without getting rate_limited!
@@ -251,7 +175,7 @@ describe('presence and appearance', () => {
       app.mgr.tick();
       const lastPayload = sentPresence.at(-1);
       expect(
-        lastPayload.players.some((p: any) => p.username === 'player1' && p.offline === true),
+        lastPayload.p.some((p: any) => p.u === 'player1' && p.o === true),
       ).toBe(true);
 
       s2.disconnect();
