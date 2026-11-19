@@ -254,6 +254,9 @@ export async function runFullSimulation(opts: {
 
   // 5. Open lobby & enable director
   app.mgr.patchSettings({ lobbyOpen: true, directorEnabled: true, directorIntensity: 1 });
+  // These bots never walk, hold or step on plates, so the world sabotages would melt teams down (a failed Corner Huddle
+  // is a meltdown from Zone 2). sabotage-storm in scripts/loadtest.ts runs them with bots that walk.
+  for (const id of ['cornerHuddle', 'detained', 'plateOrder', 'fireFloor'] as const) app.mgr.setSabotage(false, id);
 
   // Wait for countdown -> PLAYING
   await sleep(1500);
