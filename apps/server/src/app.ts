@@ -1,7 +1,7 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Server, type Socket } from 'socket.io';
-import { PLAY_C2S, PROTOCOL_VERSION, type Ack, type PlayC2SEvent } from '@scram/shared';
+import { PLAY_C2S, PRESENCE, PROTOCOL_VERSION, type Ack, type PlayC2SEvent } from '@scram/shared';
 import { log, openDb, realClock, type Clock, type Db } from './base';
 import { GAME, loadConfig, type Config } from './config';
 import { buildHttp, type Tap } from './http';
@@ -88,7 +88,7 @@ function attachSockets(io: Server, mgr: RoomManager, cfg: Config, tap?: Tap): vo
             presenceBucket.start = t;
             presenceBucket.count = 0;
           }
-          if (++presenceBucket.count > 20) return reply({ ok: false, error: 'rate_limited' });
+          if (++presenceBucket.count > PRESENCE.maxInPerSec) return reply({ ok: false, error: 'rate_limited' });
           if (sockets.get(sid) !== socket) return reply({ ok: false, error: 'stale_session' });
           const parsed = PLAY_C2S['presence:update'].schema.safeParse(payload ?? {});
           if (!parsed.success) return reply({ ok: false, error: 'bad_payload' });
