@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { z } from 'zod';
 import {
   ABILITY_ROLE, AVATAR_STATES, BLOCK_DATA, BlockSchema, DEFAULT_SETTINGS, DIRECTOR_EVENTS, ENDINGS, MURPHY_CATEGORIES, PHASES,
-  ADMIN_S2C, PLAY_C2S, PLAY_S2C, PROTOCOL_VERSION, REST, ROLES, SCREEN_S2C, SettingsSchema, USERNAME_RE,
+  ADMIN_S2C, PLAY_C2S, PLAY_S2C, PRESENCE, PROTOCOL_VERSION, REST, ROLES, SCREEN_S2C, SettingsSchema, USERNAME_RE,
 } from '../packages/shared/src';
 import { GAME } from '../apps/server/src/config';
 
@@ -174,6 +174,17 @@ TypeScript types, so a client never has to copy a shape from this page.
 - \`room:view.rev\` grows on every change of the room. Remember the last applied \`rev\` and DROP any view with a lower \`rev\`. Forget the remembered value on every \`session:ready\`, so the first view after a (re)connect is always applied.
 - Views are per player: \`blocks\`, \`inventory\` and \`abilities\` only ever contain what the receiving console may see. A client must not keep blocks of another console across \`aux:open\`.
 - Between views, animate the clock and the gauge locally from \`clock\`: remaining = \`endsAt - serverNow\`; instability grows by \`driftPerMin\` per minute unless \`serverNow < freezeUntil\` or \`paused\`.
+
+## Presence
+
+Where each player stands, sent volatile (may be dropped) and never acked. All the numbers below are \`PRESENCE\` in \`packages/shared/src/constants.ts\`.
+
+- Short names: \`x\`, \`y\` position in whole pixels, \`f\` facing, \`a\` animation, \`r\` area; in batches \`u\` username and \`o: true\` offline.
+- \`presence:update\` carries only the fields that changed since the client's last message, and is not sent when nothing changed. The full state goes out first (and after every \`session:ready\`), then at least every ${1000 / PRESENCE.heartbeatHz} ms as a heartbeat, which also repairs a change the server lost. The server ignores a change that has no full state under it.
+- Rate: at most ${PRESENCE.fastHz}/s while the player moves (until ${PRESENCE.idleAfterMs} ms after the last step) or while \`room:view.presenceFast\` is true; at most ${PRESENCE.slowHz}/s while an overlay (a console, a prompt) is open or once still. \`presenceFast\` is the same for the whole team and true while a sabotage that judges positions runs (${PRESENCE.fastDuring.map((s) => `\`${s}\``).join(', ')}). The server refuses more than ${PRESENCE.maxInPerSec} per socket and second.
+- \`presence:state\` is one batch per room tick (${GAME.tickMs} ms, never closer than ${PRESENCE.minBatchMs} ms) when something changed: only the players and fields that changed since the last batch, every player in full every ${PRESENCE.fullEveryMs} ms, and \`o: true\` once for a player who left. Lay an entry over the player's last state; one for a player you have no state for waits for the next full batch.
+- Draw other players ${PRESENCE.interpDelayMs} ms in the past and glide between samples at most ${PRESENCE.maxGlideMs} ms apart.
+- Presence is not online status: that is \`room:view.members[].online\`, from the socket itself. Sabotages judge a position the server believes (the walking-speed check), never a report taken as is; stepping onto or off a plate or zone is also sent reliably with \`sabotage:pos\`.
 
 ## Enums
 
