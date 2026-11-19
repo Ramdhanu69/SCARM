@@ -4,6 +4,7 @@ import {
   ABILITY_IDS,
   ABILITY_ROLE,
   normalizeAnswer,
+  PRESENCE,
   ROLES,
   SABOTAGE_EVENT,
   SABOTAGE_IDS,
@@ -165,7 +166,7 @@ export interface RoomDeps {
   /** Close a member's socket. */
   kick: (key: string, reason: string) => void;
   /** Presence volatile broadcast. */
-  presence?: (payload: { t: number; players: PlayerPresenceState[] }) => void;
+  presence?: (payload: { t: number; p: PlayerPresenceState[] }) => void;
   /**
    * The team-wide hint budget. It lives in the database, not in the room: `take` spends one hint
    * atomically and is false when none is left; `reset` gives the used hints back for a new game.
@@ -200,6 +201,19 @@ const LOCKS: DirectorEventType[] = ['locked_console', 'pipe_burst'];
 const SILENT: DirectorEventType[] = ['private_lies'];
 const endReason = (o: SabotageOutcome): EndReason => (o === 'expired' ? 'expired' : o === 'early' ? 'cleared' : 'cancelled');
 
+/** A player's full presence, in wire names. */
+type Pres = Required<PresenceUpdate>;
+/** The fields of `b` that differ from `a`, or null when none do. */
+function presenceDiff(u: string, a: Pres, b: Pres): PlayerPresenceState | null {
+  const d: PlayerPresenceState = { u };
+  if (a.x !== b.x) d.x = b.x;
+  if (a.y !== b.y) d.y = b.y;
+  if (a.f !== b.f) d.f = b.f;
+  if (a.a !== b.a) d.a = b.a;
+  if (a.r !== b.r) d.r = b.r;
+  return Object.keys(d).length > 1 ? d : null;
+}
+
 function freshState(): RoomState {
   return {
     v: 1, phase: 'LOBBY', ending: null, rev: 0, members: [], countdownEndsAt: null,
@@ -223,7 +237,8 @@ export class Room {
   readonly online = new Set<string>();
   private lastSubmit = new Map<string, number>();
   private hiddenCache = new Map<string, Set<string>>();
-  private presence = new Map<string, PlayerPresenceState & { dirty: boolean }>();
+  /** Each player's latest presence (`cur`) and what the last batch told the team (`sent`, null: nothing yet). */
+  private presence = new Map<string, { u: string; cur: Pres; sent: Pres | null; offline?: boolean }>();
   private lastPresenceBatchAt = 0;
   private lastFullPresenceAt = 0;
   private ctx = { username: '', puzzle: '', role: '' };
@@ -502,10 +517,7 @@ export class Room {
       }
     }
     const p = this.presence.get(key);
-    if (p) {
-      p.dirty = true;
-      p.offline = true;
-    }
+    if (p) p.offline = true;
     if (this.inLobby) this.lobbyChanged(now);
     this.commit(now);
   }
@@ -1169,8 +1181,8 @@ export class Room {
     const m = this.member(key);
     if (!m) return;
     this.positions.place(key, at.x, at.y, now);
-    const p = this.presence.get(key);
-    this.presence.set(key, { username: m.username, x: at.x, y: at.y, facing: p?.facing ?? 'r', anim: 'idle', area: p?.area ?? 'shaft', dirty: true });
+    const p = this.presence.get(key)?.cur;
+    this.presence.set(key, { u: m.username, cur: { x: Math.round(at.x), y: Math.round(at.y), f: p?.f ?? 'r', a: 'idle', r: p?.r ?? 'shaft' }, sent: null });
   }
 
   /**
@@ -1244,58 +1256,39 @@ export class Room {
     // A player MURPHY holds in a cell stays where the server put them, whatever their client says.
     const run = this.s.phase === 'PLAYING' ? this.s.sabotage : null;
     if (run && sabotagePinned(run, m)) return;
-    if (data.area !== 'lobby') this.offerPos(m, data.x, data.y, this.d.clock.now());
-    this.presence.set(key, {
-      username: m.username,
-      x: data.x,
-      y: data.y,
-      vx: data.vx,
-      vy: data.vy,
-      facing: data.facing,
-      anim: data.anim,
-      area: data.area,
-      dirty: true,
-    });
+    // A message carries only what changed since the client's last one, so it is laid over what the server has.
+    const old = this.presence.get(key);
+    const base = old && !old.offline ? old.cur : null;
+    const cur = { x: data.x ?? base?.x, y: data.y ?? base?.y, f: data.f ?? base?.f, a: data.a ?? base?.a, r: data.r ?? base?.r };
+    // A change with no full state under it (that one was lost): wait for the next heartbeat, which is full.
+    if (cur.x === undefined || cur.y === undefined || cur.f === undefined || cur.a === undefined || cur.r === undefined) return;
+    // Every report, the heartbeat too, is offered: one refused earlier may be believable now that more time has passed.
+    if (cur.r !== 'lobby') this.offerPos(m, cur.x, cur.y, this.d.clock.now());
+    // Nothing new (a heartbeat): nothing to tell the team.
+    if (base && !presenceDiff('', base, cur as Pres)) return;
+    this.presence.set(key, { u: m.username, cur: cur as Pres, sent: base ? old!.sent : null });
   }
 
+  /** One batch per room tick at most: the players and fields that changed since the last one, everyone in full every `fullEveryMs`. */
   private tickPresence(now: number): void {
-    if (now - this.lastPresenceBatchAt < 100) return;
-    const isFull = now - this.lastFullPresenceAt >= 2000;
-    const toSend: PlayerPresenceState[] = [];
-    if (isFull) {
-      this.lastFullPresenceAt = now;
-      for (const [key, p] of this.presence) {
-        if (p.offline) {
-          toSend.push({ ...p });
-          this.presence.delete(key);
-        } else {
-          toSend.push({
-            username: p.username,
-            x: p.x,
-            y: p.y,
-            vx: p.vx,
-            vy: p.vy,
-            facing: p.facing,
-            anim: p.anim,
-            area: p.area,
-          });
-          p.dirty = false;
-        }
+    if (now - this.lastPresenceBatchAt < PRESENCE.minBatchMs) return;
+    const full = now - this.lastFullPresenceAt >= PRESENCE.fullEveryMs;
+    const out: PlayerPresenceState[] = [];
+    for (const [key, p] of this.presence) {
+      if (p.offline) {
+        out.push({ u: p.u, o: true });
+        this.presence.delete(key);
+        continue;
       }
-    } else {
-      for (const [key, p] of this.presence) {
-        if (p.dirty) {
-          toSend.push({ ...p });
-          p.dirty = false;
-          if (p.offline) {
-            this.presence.delete(key);
-          }
-        }
-      }
+      const e = full || !p.sent ? { u: p.u, ...p.cur } : presenceDiff(p.u, p.sent, p.cur);
+      if (!e) continue;
+      out.push(e);
+      p.sent = p.cur;
     }
-    if (toSend.length > 0) {
+    if (full) this.lastFullPresenceAt = now;
+    if (out.length > 0) {
       this.lastPresenceBatchAt = now;
-      this.d.presence?.({ t: Math.round(now), players: toSend });
+      this.d.presence?.({ t: Math.round(now), p: out });
     }
   }
 
@@ -1542,6 +1535,8 @@ export class Room {
         order: run?.id === 'plateOrder' && run.reader === m.key ? [...run.sequence] : null,
         ...sabotageView(this.host, run, g, now),
       },
+      // Comes with the view the sabotage's start and end already push: no broadcast of its own.
+      presenceFast: !!run && PRESENCE.fastDuring.includes(run.id),
       hints: {
         cooldownUntil: wall(s.hintCooldownUntil),
         pending: s.pendingHints.map((h) => ({ puzzleId: h.puzzleId, readyAt: wall(h.at) })),
