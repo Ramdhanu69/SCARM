@@ -78,6 +78,11 @@ function holdHooks<R extends HoldRun & SabotageRun>(rules: HoldRules<R>): Pick<S
       settle(h, run, g);
     },
     tick(h, run, g, now) {
+      // Who is needed can change with nobody pressing anything (a rescuer comes back online): settle again.
+      if (rules.full(h, run) !== run.hold.filling) {
+        settle(h, run, g);
+        h.commit(now);
+      }
       const done = holdDoneAt(run.hold);
       if (done !== null && g >= done && done <= run.endsAt) h.endEarly(now);
     },
