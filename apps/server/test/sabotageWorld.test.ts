@@ -130,6 +130,18 @@ describe('Detained', () => {
     expect(says(h, 'sabotage_detained_success')).toBe(1);
   });
 
+  it('a teammate coming back online makes one holder too few again', async () => {
+    const { h, others } = await jail();
+    h.room().disconnect(others[1]);
+    h.room().disconnect(others[2]);
+    h.act(others[0], 'hold:start', { x: door, y: FLOOR_Y.upper });
+    expect(h.room().s.sabotage).toMatchObject({ hold: { filling: true } });
+    h.room().connect(others[1]);
+    h.run(holdNeedMs() + 500);
+    expect(h.room().s.sabotage).toMatchObject({ hold: { filling: false } });
+    expect(says(h, 'sabotage_detained_success')).toBe(0);
+  });
+
   it('a prisoner who drops out and comes back is still in the cell', async () => {
     const { h, target, others } = await jail();
     h.room().disconnect(target);
