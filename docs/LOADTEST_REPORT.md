@@ -177,7 +177,7 @@ Every scenario row now ends with `presence out N msg/s, K KiB/s over S s`: the `
 | steady 60 s, 500 players | 2,000 msg/s, 746.1 KiB/s | to be filled after the run | 16.91 / 14.8 ms | to be filled after the run |
 | sabotage-storm, 400 players | 1,600 msg/s, 596.9 KiB/s | to be filled after the run | 13.05 to 14.03 / 13.6 ms | to be filled after the run |
 | sabotage-storm, 500 players | 2,000 msg/s, 746.1 KiB/s | to be filled after the run | 16.31 to 17.18 / 14 to 14.9 ms | to be filled after the run |
-| Bots to server (not measured by the script) | 4,000 msg/s, 343.8 KiB/s at 400; 5,000 msg/s, 429.7 KiB/s at 500 | to be filled after the run | | |
+| Bots to server (not measured by the script) | 4,000 msg/s, 343.8 KiB/s at 400; 5,000 msg/s, 429.7 KiB/s at 500 | not measured | | |
 
 ```
 npx tsx scripts/loadtest.ts --scenario steady --sockets 400
