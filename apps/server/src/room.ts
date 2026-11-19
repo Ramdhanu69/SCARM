@@ -7,6 +7,7 @@ import {
   ROLES,
   SABOTAGE_EVENT,
   SABOTAGE_IDS,
+  spawnSpot,
   type AbilityId,
   type Ack,
   type AvatarState,
@@ -489,7 +490,7 @@ export class Room {
     const now = this.d.clock.now();
     m.disconnectedAt = now;
     m.console = null;
-    this.positions.forget(key);
+    // The position is kept: coming back does not let a player appear anywhere (on a plate, in a corner).
     this.holdInputs.delete(key);
     if (this.s.phase === 'PLAYING') {
       this.s.telemetry.disconnects++;
@@ -1150,6 +1151,12 @@ export class Room {
 
   /** A reported position. If the server believes it and a sabotage is running, its handler hears about it. */
   private offerPos(m: MemberState, x: number, y: number, now: number): void {
+    // Never seen before: the player starts at their own console, where the client puts a new player. Anywhere else
+    // has to be walked to, like every other report.
+    if (!this.positions.get(m.key) && m.role) {
+      const at = spawnSpot(m.role);
+      this.positions.place(m.key, at.x, at.y, now);
+    }
     if (!this.positions.offer(m.key, x, y, now)) return;
     const s = this.s;
     if (!s.sabotage || s.phase !== 'PLAYING' || s.pausedAt !== null) return;
