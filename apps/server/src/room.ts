@@ -1538,6 +1538,8 @@ export class Room {
           ? { sentence: run.sentence, done: run.done, repeats: SABOTAGE.humiliationLock.repeats, endsAt: wall(run.endsAt) }
           : null,
         lie: run?.id === 'privateLies' && run.target === m.key ? { id: run.eventId, button: run.button, text: run.text, endsAt: wall(run.endsAt) } : null,
+        // Plate Order: only the reader's own view carries the order; the team-wide `plates` never does.
+        order: run?.id === 'plateOrder' && run.reader === m.key ? [...run.sequence] : null,
         ...sabotageView(this.host, run, g, now),
       },
       hints: {
