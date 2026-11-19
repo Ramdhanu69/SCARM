@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { FLOOR_Y } from '@scram/shared';
+import { FLOOR_Y, PRESENCE } from '@scram/shared';
 import { floorZone, holdDoneAt, holdMark, holdNeedMs, holdProgress, holdSet, inZone, newHold, Positions } from '../src/hold';
 import { SABOTAGE } from '../src/sabotage.config';
 
@@ -91,6 +91,30 @@ describe('trusted positions', () => {
       x += 7.4; // 74 px/s, 10 reports a second
       expect(p.offer('a', x, 88, t)).toBe(true);
     }
+  });
+
+  it('at the slow presence rate or the heartbeat alone, a runner is still always believed, also with arrival jitter', () => {
+    // 75 px/s (faster than the run speed 74), in whole pixels. The check uses the time between arrivals, so a slower
+    // rate gives a longer reach, never a false speed violation.
+    for (const everyMs of [1000 / PRESENCE.slowHz, 1000 / PRESENCE.heartbeatHz]) {
+      const p = new Positions();
+      let x = 12;
+      p.offer('a', x, 88, 0);
+      for (let n = 1; n * everyMs <= 4000; n++) {
+        x += Math.round((75 * everyMs) / 1000);
+        // Arrivals late by 0 or 150 ms in turn: two reports may land closer together than they were sent.
+        expect(p.offer('a', x, 88, n * everyMs + (n % 2) * 150)).toBe(true);
+      }
+      expect(p.get('a')).toEqual({ x, y: 88 });
+    }
+  });
+
+  it('a slower rate does not make a teleport believable sooner than walking there would', () => {
+    const p = new Positions();
+    p.offer('a', 20, 88, 0);
+    // One heartbeat later, a spot 200 px away: more than one second at maxSpeed plus the slack.
+    expect(p.offer('a', 220, 88, 1000 / PRESENCE.heartbeatHz)).toBe(false);
+    expect(p.get('a')).toEqual({ x: 20, y: 88 });
   });
 
   it('a placed player is where the server put them; forgetting lets the next report in', () => {
