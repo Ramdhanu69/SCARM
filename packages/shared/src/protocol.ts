@@ -458,6 +458,7 @@ export const PLAY_S2C = {
       abilities: [{ id: 'field_repair', role: 'ENGINEER', usesLeft: 3, cooldownUntil: 0, usable: true }],
       effects: [],
       sabotage: { lock: null, lie: null, order: null, huddle: null, detained: null, plates: null, fire: null },
+      presenceFast: false,
       hints: { cooldownUntil: 0, pending: [], delivered: [], teamLeft: 10, teamLimit: 10 },
       scram: { ready: false, requiredKeys: ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'], keysInserted: [], turned: [], windowEndsAt: null },
       murphy: [],
