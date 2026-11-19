@@ -618,7 +618,8 @@ export class Game {
 
     this.emit(dt, v);
     this.fx.update(dt);
-    this.client.sendPresence({ x: p.x, y: p.y, facing: p.facing, anim: p.anim, area: this.scene.areaAt(p.x, p.y) }, performance.now());
+    // Any overlay (a console, the help, a prompt) means reading: presence slows down.
+    this.client.sendPresence({ x: p.x, y: p.y, facing: p.facing, anim: p.anim, area: this.scene.areaAt(p.x, p.y) }, performance.now(), !!this.open);
 
     this.syncBanner();
     if (this.endingAt && performance.now() >= this.endingAt && v?.phase === 'ENDED' && this.open?.kind !== 'ending') {
