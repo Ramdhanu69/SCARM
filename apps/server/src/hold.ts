@@ -2,7 +2,7 @@
  * The pieces Phase 2 sabotages share (docs/SABOTAGE_SPEC.md, "Hold mechanic"): the hold progress timer, zones on the
  * facility floors, and how far the server trusts a position a client reports. Plain functions over plain JSON.
  */
-import { FLOOR_Y, type Floor } from '@scram/shared';
+import { FACILITY, FLOOR_Y, type Floor } from '@scram/shared';
 import { SABOTAGE } from './sabotage.config';
 
 export interface Spot {
@@ -78,6 +78,8 @@ export class Positions {
   /** A report from `key` at wall time `now`. Returns true when the trusted spot changed. */
   offer(key: string, x: number, y: number, now: number): boolean {
     const q = SABOTAGE.position;
+    // Off the map is never believed: it would be on no floor at all (and so out of a fire).
+    if (x < 0 || x > FACILITY.W || y < FACILITY.ROOF || y > FACILITY.Y3) return false;
     const old = this.trusted.get(key);
     if (old) {
       if (old.x === x && old.y === y) return false;
