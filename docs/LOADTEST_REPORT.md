@@ -148,11 +148,13 @@ Four runs, all PASS: two at 400 players and two at 500. The second run of each i
 | stampede, production build / in-process | PASS: 400/400, login p95 128.2 / 202 ms, server lag p95 55.6 / 12.5 ms | PASS |
 | submit-burst | PASS: submit p95 50.1 ms, 0 mismatches | FAIL in the first table (117.6 ms) |
 | crisis-storm | FAIL on tick p95 only: 37.6 ms (max 40.7) against 20; every event and meltdown delivered | the same check failed before Phase 2: 42.2 ms in the first table |
+| full-sim, 100 teams x 4 bots at 40x | FAIL on submit p95 only: 236 ms over 2,487 submits; 100/100 won, 0 stuck, 16/16 on every team, room errors 0, leaks 0, tick p95/max 9.9 / 57.7 ms | the same single check failed after Phase 1 (280.5 ms) |
 
 **Reading.**
 - The four world sabotages cost almost nothing on the server. They have no timers of their own. Hold progress is a deadline checked in the room tick, and only the room running the sabotage does that work. A position report costs one distance check, plus a zone or plate check when a sabotage is running. At the same size, storm tick p95 was within about 1 ms of steady play (13 to 14 vs 11 to 12.3 ms at 400; 16.3 to 17.2 vs 16.9 to 17.2 ms at 500).
 - Players see the right thing. Every player in a room with a public sabotage was told, within 2 ms of the rest of the team. All 82 huddles, cells and plate orders were beaten by bots that hold with simulated lag jitter. No hold or step was refused for a believable position.
 - The timer count in the soak went from 805 to 822. The server adds no timers for sabotages, so this is most likely calls still in flight in the clients that share the process. The pass rule is on heap and handles; both were flat.
+- full-sim's bots never walk or hold. With the world sabotages on, the first run ended 64 won and 36 meltdowns, because a failed Corner Huddle is a meltdown from Zone 2 (still room errors 0, leaks 0). The script now switches the four world sabotages off, like the full-game leak test; sabotage-storm covers them with bots that walk. The row above is that run.
 - crisis-storm still fails its tick budget when every room gets an event in the same tick. That was already so before Phase 2, and the sabotage start cap (10 a second) exists so that sabotages never do this.
 
 **What the laptop can and cannot take.**
