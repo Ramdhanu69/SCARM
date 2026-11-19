@@ -236,7 +236,7 @@ export const PlayerViewSchema = z.object({
     }),
   ),
   /**
-   * MURPHY's sabotages. `lock` and `lie` are private to this player and null for everyone else. The world objects
+   * MURPHY's sabotages. `lock`, `lie` and `order` are private to this player and null for everyone else. The world objects
    * (`huddle`, `detained`, `plates`, `fire`) are the same for the whole team and exist only while their sabotage runs.
    */
   sabotage: z.object({
@@ -244,18 +244,19 @@ export const PlayerViewSchema = z.object({
     lock: z.object({ sentence: z.string(), done: z.number().int(), repeats: z.number().int(), endsAt: Ms }).nullable(),
     /** Private Lies: the fake red button in your HUD. `id` changes with every lie. */
     lie: z.object({ id: z.number().int(), button: z.string(), text: z.string(), endsAt: Ms }).nullable(),
+    /** Plate Order: the order to step in. Set for ONE random online player (the reader) and null for everyone else, who must ask. */
+    order: z.array(RoleSchema).nullable(),
     /** Corner Huddle: every player in `hold.required` must stand in `zone` and hold, all at once, before `endsAt`. */
     huddle: z.object({ id: z.number().int(), zone: FloorZone, endsAt: Ms, hold: HoldViewSchema }).nullable(),
     /** Detained: `username` is locked in the cell at x, y until two teammates hold in `zone`, or until `endsAt`. */
     detained: z
       .object({ id: z.number().int(), username: z.string(), x: z.number(), y: z.number(), zone: FloorZone, endsAt: Ms, hold: HoldViewSchema })
       .nullable(),
-    /** Plate Order: each role steps on its own plate in `sequence` order and stays there; `done` have stepped so far. */
+    /** Plate Order: each role steps on its own plate in the order only the reader sees (`order`) and stays there; `done` have stepped so far. */
     plates: z
       .object({
         id: z.number().int(),
         plates: z.array(z.object({ role: RoleSchema, x: z.number(), y: z.number() })),
-        sequence: z.array(RoleSchema),
         done: z.array(RoleSchema),
         wrongs: z.number().int(),
         endsAt: Ms,
@@ -450,7 +451,7 @@ export const PLAY_S2C = {
       inventory: [{ kind: 'fragment', zoneId: 'Z2', puzzleId: 'z1p3', text: 'part 2 of 3: QXLT' }],
       abilities: [{ id: 'field_repair', role: 'ENGINEER', usesLeft: 3, cooldownUntil: 0, usable: true }],
       effects: [],
-      sabotage: { lock: null, lie: null, huddle: null, detained: null, plates: null, fire: null },
+      sabotage: { lock: null, lie: null, order: null, huddle: null, detained: null, plates: null, fire: null },
       hints: { cooldownUntil: 0, pending: [], delivered: [], teamLeft: 10, teamLimit: 10 },
       scram: { ready: false, requiredKeys: ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'], keysInserted: [], turned: [], windowEndsAt: null },
       murphy: [],
