@@ -151,7 +151,7 @@ export class PresenceBuffer {
 
   /**
    * Applies one `presence:state` batch. An entry carries only the fields that changed, laid over the player's last
-   * sample; one for a player with no sample yet waits for the full state (every 2 s). Malformed entries are skipped.
+   * sample; one for a player with no sample yet waits for the full state (every `PRESENCE.fullEveryMs`). Malformed entries are skipped.
    * Returns how many were used.
    */
   apply(payload: unknown, self: string | null): number {
