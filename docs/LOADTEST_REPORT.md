@@ -162,3 +162,28 @@ Four runs, all PASS: two at 400 players and two at 500. The second run of each i
 - It cannot promise a margin at 500. Steady play alone takes 17 ms of the 20 ms tick budget at 500 players, and the storm peaked at 28 ms. One background job (an antivirus scan, a browser on the host) could push it over. At 400 the margin is about 30%.
 - It cannot take a crisis in every room in the same tick (crisis-storm, 37.6 ms). Real play spreads the Director's events 8 to 12 minutes apart per room, so this is a synthetic worst case.
 - Not shown: real browsers (the world drawing adds at most about 200 small rectangles a frame on the players' own devices, during a fire), a real venue Wi-Fi, and load shedding under real overload (it never came on).
+
+## Adaptive presence, before and after
+
+Added 2026-11-19 by hand; `loadtest:all` overwrites this file. Presence now goes out only when something changed, as changed fields only, at 10/s while moving or during a world sabotage, 5/s otherwise, plus a 1/s full-state heartbeat when still (docs/PROTOCOL.md, "Presence"; numbers in `PRESENCE`, `packages/shared/src/constants.ts`). The bots in `scripts/loadtest.ts` use the browser's own sender: each wanders by its console 3 s of every 10 and stands still the rest; in sabotage-storm they walk to corners, cells and plates as before.
+
+Every scenario row now ends with `presence out N msg/s, K KiB/s over S s`: the `presence:state` packets the server sent, counted at the bots from the raw socket.io packets (exact text size; packets dropped as volatile are not counted), over the time presence flowed. full-sim says n/a: its bots run in `sim-full.ts`.
+
+**Before** is worked out from the old code, not measured: the reports above never counted presence. Every old bot sent a full state 10 times a second with a random spot, so every room changed in every 250 ms tick: 4 batches a second of 4 players (about 382 bytes each) to 4 sockets = 16 messages and about 6 KiB a second per room. In the other direction the bots sent 10 messages a second each (88 bytes), which the new rows do not measure.
+
+| Scenario | Server presence out, before (computed) | Server presence out, after | Tick p95 / lag p95, before (last measured) | Tick p95 / lag p95, after |
+| --- | --- | --- | --- | --- |
+| steady 60 s, 400 players | 1,600 msg/s, 596.9 KiB/s | to be filled after the run | 10.97 / 12.6 ms | to be filled after the run |
+| steady 60 s, 500 players | 2,000 msg/s, 746.1 KiB/s | to be filled after the run | 16.91 / 14.8 ms | to be filled after the run |
+| sabotage-storm, 400 players | 1,600 msg/s, 596.9 KiB/s | to be filled after the run | 13.05 to 14.03 / 13.6 ms | to be filled after the run |
+| sabotage-storm, 500 players | 2,000 msg/s, 746.1 KiB/s | to be filled after the run | 16.31 to 17.18 / 14 to 14.9 ms | to be filled after the run |
+| Bots to server (not measured by the script) | 4,000 msg/s, 343.8 KiB/s at 400; 5,000 msg/s, 429.7 KiB/s at 500 | to be filled after the run | | |
+
+```
+npx tsx scripts/loadtest.ts --scenario steady --sockets 400
+npx tsx scripts/loadtest.ts --scenario steady --sockets 500
+npx tsx scripts/loadtest.ts --scenario sabotage-storm --sockets 400
+npx tsx scripts/loadtest.ts --scenario sabotage-storm --sockets 500
+```
+
+Also check in the sabotage-storm rows that the huddles, cells and plate orders are still beaten (at least 90%) with 0 refused hold and position inputs: the world bots now report their position only when it changes, plus the heartbeat, and fast for the whole room while a world sabotage runs.
