@@ -20,7 +20,7 @@ const arm = (h: H, type: DirectorEventType, i = 0): void => {
 };
 /** A presence report: where the player's client says it stands. */
 const stand = (h: H, key: string, x: number, floor: Floor, i = 0): void =>
-  h.room(i).updatePresence(key, { x, y: FLOOR_Y[floor], facing: 'r', anim: 'idle', area: 'shaft' });
+  h.room(i).updatePresence(key, { x, y: FLOOR_Y[floor], f: 'r', a: 'idle', r: 'shaft' });
 const says = (h: H, category: string): number => h.sent.filter((s) => s.event === 'murphy:say' && s.payload.category === category).length;
 const sabotageId = (h: H, i = 0): string | null => h.room(i).s.sabotage?.id ?? null;
 
@@ -77,7 +77,7 @@ describe('Detained', () => {
     h.run(250);
     stand(h, target, 400, 'lower');
     h.run(250);
-    const seen = h.sent.filter((s) => s.event === 'presence:state').flatMap((s) => s.payload.players).filter((p: any) => p.username === h.room().member(target)!.username);
+    const seen = h.sent.filter((s) => s.event === 'presence:state').flatMap((s) => s.payload.p).filter((p: any) => p.u === h.room().member(target)!.username);
     expect(seen.at(-1)).toMatchObject({ x: cell.x, y: FLOOR_Y.upper });
     h.run(2250);
     expect(h.act(target, 'puzzle:submit', { puzzleId: P3, answer: 'nope' })).toMatchObject({ ok: false, error: 'detained' });
@@ -537,6 +537,32 @@ describe('Corner Huddle', () => {
     expect(sabotageId(g.h)).toBe('cornerHuddle');
     return g;
   }
+
+  it('turns presenceFast on in every player view while it runs and off when it ends, with no broadcast of its own', async () => {
+    const g = await playing(2);
+    for (const k of g.keys) expect(g.h.view(k).presenceFast).toBe(false);
+    for (const k of g.keys) stand(g.h, k, inside, 'upper');
+    const before = new Set(g.h.sent.map((s) => s.event));
+    arm(g.h, 'corner_huddle');
+    g.h.run(1500);
+    expect(sabotageId(g.h)).toBe('cornerHuddle');
+    for (const k of g.keys) expect(g.h.last('room:view', k).presenceFast).toBe(true);
+    for (const k of g.keys) g.h.act(k, 'hold:start', { x: inside, y: FLOOR_Y.upper });
+    g.h.run(holdNeedMs() + 300);
+    expect(g.h.room().s.sabotage).toBeNull();
+    for (const k of g.keys) expect(g.h.last('room:view', k).presenceFast).toBe(false);
+    // The rate rides on room:view; the only new events are the sabotage's own.
+    const added = [...new Set(g.h.sent.map((s) => s.event))].filter((e) => !before.has(e));
+    expect(added.filter((e) => e.startsWith('presence'))).toEqual([]);
+  });
+
+  it('a sabotage that does not judge positions leaves presenceFast off', async () => {
+    const g = await playing(3);
+    arm(g.h, 'humiliation_lock');
+    g.h.run(1500);
+    expect(sabotageId(g.h)).toBe('humiliationLock');
+    for (const k of g.keys) expect(g.h.view(k).presenceFast).toBe(false);
+  });
 
   it('is dealt only in zones 2 to 4 and with minOnline players online', async () => {
     const one = await playing(1);
