@@ -748,7 +748,7 @@
     },
     {
       "id": "sabotage_plateOrder_intro_4",
-      "text": "Plates are out, {team}. Follow the order on screen. {time} seconds. Try not to drool."
+      "text": "Plates are out, {team}. One of you knows the order. {time} seconds. Try not to drool."
     },
     {
       "id": "sabotage_plateOrder_intro_5",
@@ -757,6 +757,22 @@
     {
       "id": "sabotage_plateOrder_intro_6",
       "text": "Stand on your own plate when it's your turn. Wrong order, and I make it glow."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_7",
+      "text": "One of you knows the order. The rest of you know nothing. Now talk. {time} seconds."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_8",
+      "text": "Somebody on {team} can read the order. Somebody else has to listen. Good luck with that."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_9",
+      "text": "One of you holds the secret. Open your mouth and share it before {time} seconds run out."
+    },
+    {
+      "id": "sabotage_plateOrder_intro_10",
+      "text": "Only one of you can read the order. Let's see if you can talk, too."
     }
   ],
   "sabotage_plateOrder_success": [
