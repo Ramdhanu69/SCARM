@@ -1086,7 +1086,9 @@ function worldBots(ps: Player[], acts: Record<string, number>): () => void {
         if (w.plates) {
           const mine = w.plates.plates.find((pl) => pl.role === p.role);
           if (!mine) continue;
-          const next = w.plates.sequence.find((r) => !w.plates!.done.includes(r));
+          // Only the reader's view has the order; the reader tells the team, so a bot takes it from whoever has it.
+          const order = members.find((m) => m.view?.sabotage.order)?.view?.sabotage.order ?? [];
+          const next = order.find((r) => !w.plates!.done.includes(r));
           // Wait beside the plate, on the side one comes from, until it is one's turn; then step on and stay.
           const side = p.pos.x < mine.x ? -14 : 14;
           if (w.plates.done.includes(p.role) || next === p.role) goTo(p, mine.x, mine.y);
