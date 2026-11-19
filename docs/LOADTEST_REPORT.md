@@ -159,4 +159,4 @@ Four runs, all PASS: two at 400 players and two at 500. The second run of each i
 - It can: 400 players, and 500 in these runs, with all eight sabotages, including the worst case of every room due one in the same second, with 0 errors and the shedder never needed.
 - It cannot promise a margin at 500. Steady play alone takes 17 ms of the 20 ms tick budget at 500 players, and the storm peaked at 28 ms. One background job (an antivirus scan, a browser on the host) could push it over. At 400 the margin is about 30%.
 - It cannot take a crisis in every room in the same tick (crisis-storm, 37.6 ms). Real play spreads the Director's events 8 to 12 minutes apart per room, so this is a synthetic worst case.
-- Not shown: real browsers (the world drawing costs the players' own devices about 100 small rectangles a frame), a real venue Wi-Fi, and load shedding under real overload (it never came on).
+- Not shown: real browsers (the world drawing adds at most about 200 small rectangles a frame on the players' own devices, during a fire), a real venue Wi-Fi, and load shedding under real overload (it never came on).
