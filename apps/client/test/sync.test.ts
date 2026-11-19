@@ -248,7 +248,11 @@ describe('PresenceSender', () => {
     count(s, 0, PRESENCE.idleAfterMs, () => p);
     const turn = (f: number): PresenceLocal => ({ ...p, facing: f % 2 ? 'l' : 'r' });
     const on = count(s, PRESENCE.idleAfterMs, 2000, turn, { fast: true, quiet: false });
-    expect(on).toBeGreaterThanOrEqual(2 * PRESENCE.fastHz - 1);
+    // `turn` flips facing every frame. The fast gap is a whole number of 60 fps frames (100 ms = 6, even), so the frame
+    // that opens the gate shows the facing already sent: nothing changed, the sender rightly skips it and sends on the
+    // next frame. A send every 7 frames over the 120 frames of 2000 ms is ceil(120 / 7) = 18, not 19.
+    const gap = Math.ceil(60 / PRESENCE.fastHz);
+    expect(on).toBeGreaterThanOrEqual(Math.ceil(120 / (gap % 2 === 0 ? gap + 1 : gap)));
     const off = count(s, PRESENCE.idleAfterMs + 2000, 2000, turn, { fast: false, quiet: false });
     expect(off).toBeLessThanOrEqual(2 * PRESENCE.slowHz + 1);
   });
