@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ClockModel, formatClock, INTERP_DELAY_MS, PresenceBuffer, PresenceSender, PresenceTrack, RevGate, Stepper } from '../src/net/sync';
+import { PRESENCE } from '@scram/shared';
+import { ClockModel, formatClock, INTERP_DELAY_MS, PresenceBuffer, PresenceSender, presenceHz, PresenceTrack, RevGate, Stepper, type PresenceLocal } from '../src/net/sync';
 
 describe('RevGate', () => {
   it('accepts only strictly newer revisions', () => {
@@ -114,7 +115,25 @@ describe('PresenceTrack', () => {
     tr.push(s(1000, 10));
     tr.push(s(5000, 30));
     expect(tr.at(3000)?.x).toBe(10); // stood still for most of the gap
-    expect(tr.at(4875)?.x).toBeCloseTo(20, 5); // glide happens in the last 250 ms
+    expect(tr.at(5000 - PRESENCE.maxGlideMs / 2)?.x).toBeCloseTo(20, 5); // glide happens in the last maxGlideMs
+  });
+
+  it('glides without stopping between batches a room tick apart, from a teammate sending at the slow rate', () => {
+    // A teammate walking at 60 px/s sends at 5 Hz; the server batches once per 250 ms tick, and each batch lands 50 ms
+    // later. Drawn INTERP_DELAY_MS in the past, the avatar moves on every frame: it never waits for the next batch.
+    const b = new PresenceBuffer();
+    const tick = 250;
+    let arrived = 0;
+    let prev = -Infinity;
+    for (let now = 600; now <= 3000; now += 16) {
+      while ((arrived + 1) * tick + 50 <= now) {
+        arrived++;
+        b.apply({ t: arrived * tick, p: [{ u: 'ann', x: arrived * 15, y: 0, f: 'r', a: 'run', r: 'lobby' }] }, null);
+      }
+      const x = b.sample(now).get('ann')!.x;
+      expect(x).toBeGreaterThan(prev);
+      prev = x;
+    }
   });
 
   it('snaps instead of sliding on teleports and area changes', () => {
@@ -130,50 +149,115 @@ describe('PresenceTrack', () => {
 });
 
 describe('PresenceBuffer', () => {
-  const batch = (t: number, players: unknown[]) => ({ t, players });
+  const batch = (t: number, p: unknown[]) => ({ t, p });
 
   it('tracks other players, skips self and malformed entries', () => {
     const b = new PresenceBuffer();
-    const used = b.apply(batch(1000, [{ username: 'me', x: 1, y: 1, area: 'lobby' }, { username: 'ann', x: 5, y: 6, facing: 'l', anim: 'run', area: 'lobby' }, { username: 'bad', x: 'no', y: 1, area: 'lobby' }, null]), 'me');
+    const used = b.apply(batch(1000, [{ u: 'me', x: 1, y: 1, r: 'lobby' }, { u: 'ann', x: 5, y: 6, f: 'l', a: 'run', r: 'lobby' }, { u: 'bad', x: 'no', y: 1, r: 'lobby' }, null]), 'me');
     expect(used).toBe(1);
     expect([...b.tracks.keys()]).toEqual(['ann']);
     const out = b.sample(1000 + INTERP_DELAY_MS);
     expect(out.get('ann')).toMatchObject({ x: 5, y: 6, facing: 'l', anim: 'run' });
   });
 
+  it('lays a change over the last sample; a change for a player with no sample yet waits for the full state', () => {
+    const b = new PresenceBuffer();
+    b.apply(batch(1000, [{ u: 'ann', x: 5, y: 6, f: 'l', a: 'run', r: 'lobby' }]), null);
+    expect(b.apply(batch(1250, [{ u: 'ann', x: 9 }, { u: 'ben', x: 3 }]), null)).toBe(1);
+    expect(b.sample(5000).get('ann')).toMatchObject({ x: 9, y: 6, facing: 'l', anim: 'run', area: 'lobby' });
+    expect(b.tracks.has('ben')).toBe(false);
+  });
+
   it('falls back to safe defaults for unknown facing and anim', () => {
     const b = new PresenceBuffer();
-    b.apply(batch(1000, [{ username: 'ann', x: 5, y: 6, facing: 'up', anim: 'dance', area: 'lobby' }]), null);
+    b.apply(batch(1000, [{ u: 'ann', x: 5, y: 6, f: 'up', a: 'dance', r: 'lobby' }]), null);
     expect(b.sample(2000).get('ann')).toMatchObject({ facing: 'r', anim: 'idle' });
   });
 
   it('removes a player who went offline and ignores junk payloads', () => {
     const b = new PresenceBuffer();
-    b.apply(batch(1000, [{ username: 'ann', x: 5, y: 6, area: 'lobby' }]), null);
-    expect(b.apply(batch(1100, [{ username: 'ann', offline: true }]), null)).toBe(1);
+    b.apply(batch(1000, [{ u: 'ann', x: 5, y: 6, r: 'lobby' }]), null);
+    expect(b.apply(batch(1100, [{ u: 'ann', o: true }]), null)).toBe(1);
     expect(b.tracks.size).toBe(0);
     expect(b.apply('junk', null)).toBe(0);
-    expect(b.apply({ t: 'x', players: [] }, null)).toBe(0);
-    expect(b.apply({ t: 1, players: 'x' }, null)).toBe(0);
+    expect(b.apply({ t: 'x', p: [] }, null)).toBe(0);
+    expect(b.apply({ t: 1, p: 'x' }, null)).toBe(0);
+  });
+});
+
+describe('presence rate rules', () => {
+  it('fast while the view asks or the player moves; slow while reading or once still for idleAfterMs', () => {
+    expect(presenceHz({ fast: false, quiet: false, stillMs: 0 })).toBe(PRESENCE.fastHz);
+    expect(presenceHz({ fast: false, quiet: false, stillMs: PRESENCE.idleAfterMs - 1 })).toBe(PRESENCE.fastHz);
+    expect(presenceHz({ fast: false, quiet: false, stillMs: PRESENCE.idleAfterMs })).toBe(PRESENCE.slowHz);
+    expect(presenceHz({ fast: false, quiet: true, stillMs: 0 })).toBe(PRESENCE.slowHz);
+    // A sabotage that judges positions: fast for everyone, reading or still.
+    expect(presenceHz({ fast: true, quiet: true, stillMs: 60_000 })).toBe(PRESENCE.fastHz);
   });
 });
 
 describe('PresenceSender', () => {
-  const p = { x: 10.4, y: 20, facing: 'r' as const, anim: 'idle' as const, area: 'lobby' };
+  const p: PresenceLocal = { x: 10.4, y: 20, facing: 'r', anim: 'idle', area: 'lobby' };
+  const calm = { fast: false, quiet: false };
+  /** Messages sent in `ms` of 60 fps frames from `t0`, with the state each frame gives. */
+  const count = (s: PresenceSender, t0: number, ms: number, state: (f: number) => PresenceLocal, o = calm): number => {
+    let n = 0;
+    for (let f = 0; f * (1000 / 60) < ms; f++) if (s.next(state(f), t0 + f * (1000 / 60), o)) n++;
+    return n;
+  };
 
-  it('sends on change only, at most once per interval, with rounded coordinates', () => {
-    const s = new PresenceSender(100);
-    expect(s.next(p, 0)).toEqual({ x: 10, y: 20, facing: 'r', anim: 'idle', area: 'lobby' });
-    expect(s.next({ ...p, x: 30 }, 50)).toBeNull(); // too soon
-    expect(s.next({ ...p, x: 10.2 }, 200)).toBeNull(); // unchanged after rounding
-    expect(s.next({ ...p, x: 30 }, 200)?.x).toBe(30);
+  it('quantizes to whole pixels and sends the full state first, then only the fields that changed', () => {
+    const s = new PresenceSender();
+    expect(s.next(p, 0, calm)).toEqual({ x: 10, y: 20, f: 'r', a: 'idle', r: 'lobby' });
+    expect(s.next({ ...p, x: 30.6, anim: 'run' }, 200, calm)).toEqual({ x: 31, a: 'run' });
   });
 
-  it('resends the same state after a reset', () => {
-    const s = new PresenceSender(100);
-    s.next(p, 0);
+  it('skips a message when nothing changed after rounding, and keeps to the rate', () => {
+    const s = new PresenceSender();
+    s.next(p, 0, calm);
+    expect(s.next({ ...p, x: 10.2 }, 200, calm)).toBeNull(); // unchanged after rounding
+    expect(s.next({ ...p, x: 30 }, 250, calm)).toEqual({ x: 30 });
+    expect(s.next({ ...p, x: 40 }, 300, calm)).toBeNull(); // too soon after the last one
+  });
+
+  it('sends the full state once a second when completely still: the heartbeat, and nothing else', () => {
+    const s = new PresenceSender();
+    const sent: number[] = [];
+    for (let t = 0; t <= 5000; t += 10) if (s.next(p, t, calm)) sent.push(t);
+    expect(sent).toHaveLength(Math.floor(5000 / (1000 / PRESENCE.heartbeatHz)) + 1);
+    expect(s.next(p, 6000, calm)).toEqual({ x: 10, y: 20, f: 'r', a: 'idle', r: 'lobby' });
+  });
+
+  it('moving: the fast rate; still but changing (or reading): the slow rate', () => {
+    const walking = count(new PresenceSender(), 0, 2000, (f) => ({ ...p, x: 10 + f }));
+    expect(walking).toBeGreaterThanOrEqual(2 * PRESENCE.fastHz - 1);
+    expect(walking).toBeLessThanOrEqual(2 * PRESENCE.fastHz + 1);
+    // Standing still past idleAfterMs, the animation changing every frame.
+    const s = new PresenceSender();
+    count(s, 0, PRESENCE.idleAfterMs, () => p);
+    const idle = count(s, PRESENCE.idleAfterMs, 2000, (f) => ({ ...p, facing: f % 2 ? 'l' : 'r' }));
+    expect(idle).toBeGreaterThanOrEqual(2 * PRESENCE.slowHz - 1);
+    expect(idle).toBeLessThanOrEqual(2 * PRESENCE.slowHz + 1);
+    // A console open: the slow rate even while something changes every frame.
+    const reading = count(new PresenceSender(), 0, 2000, (f) => ({ ...p, x: 10 + f }), { fast: false, quiet: true });
+    expect(reading).toBeLessThanOrEqual(2 * PRESENCE.slowHz + 1);
+  });
+
+  it('the view switching presenceFast on brings the fast rate even when still, and off brings it back down', () => {
+    const s = new PresenceSender();
+    count(s, 0, PRESENCE.idleAfterMs, () => p);
+    const turn = (f: number): PresenceLocal => ({ ...p, facing: f % 2 ? 'l' : 'r' });
+    const on = count(s, PRESENCE.idleAfterMs, 2000, turn, { fast: true, quiet: false });
+    expect(on).toBeGreaterThanOrEqual(2 * PRESENCE.fastHz - 1);
+    const off = count(s, PRESENCE.idleAfterMs + 2000, 2000, turn, { fast: false, quiet: false });
+    expect(off).toBeLessThanOrEqual(2 * PRESENCE.slowHz + 1);
+  });
+
+  it('sends the full state again after a reset', () => {
+    const s = new PresenceSender();
+    s.next(p, 0, calm);
     s.reset();
-    expect(s.next(p, 500)).not.toBeNull();
+    expect(s.next(p, 500, calm)).toEqual({ x: 10, y: 20, f: 'r', a: 'idle', r: 'lobby' });
   });
 });
 
