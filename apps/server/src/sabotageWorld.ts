@@ -257,6 +257,8 @@ export type PlateOrderRun = {
   endsAt: number;
   plates: Plate[];
   sequence: Role[];
+  /** Key of the one online player whose view carries the sequence. Moves to another online player when they drop out. */
+  reader: string;
   /** Roles that stepped on their plate in turn and are still on it. */
   done: Role[];
   wrongs: number;
@@ -342,6 +344,7 @@ export const plateOrder: SabotageHandler<Run<'plateOrder'>> = {
       id: 'plateOrder', eventId: ev.id, startedAt: g, endsAt: (ev.endsAt = g + windowSec * 1000),
       plates: spots.map((s, i) => ({ role: roles[i], x: s.x, y: FLOOR_Y[s.floor] })),
       sequence: [...pick(h, c.sequences)],
+      reader: pick(h, h.online()).key,
       done: [], wrongs: 0, on: [],
       wrongPoints: c.wrongStepInstability[zone] ?? 0,
       timeoutPoints: c.timeoutInstability[zone] ?? 0,
@@ -355,9 +358,13 @@ export const plateOrder: SabotageHandler<Run<'plateOrder'>> = {
   moved(h, run, m, _g, now) {
     if (plateStep(h, run, m, now)) h.endEarly(now);
   },
-  disconnected(_h, run, m) {
+  disconnected(h, run, m) {
     // Gone: off the plates. The role is skipped while offline, so what was done still stands.
     run.on = run.on.filter((k) => k !== m.key);
+    // The reader hands the order to another online player. With nobody left they stay the reader and get it back on return.
+    if (run.reader !== m.key) return;
+    const others = h.online();
+    if (others.length) run.reader = pick(h, others).key;
   },
   tick(h, run, _g, now) {
     // A role that dropped out may have been the last one missing.
@@ -366,7 +373,7 @@ export const plateOrder: SabotageHandler<Run<'plateOrder'>> = {
   view(_h, run, g, now) {
     return {
       plates: {
-        id: run.eventId, plates: run.plates, sequence: run.sequence, done: run.done, wrongs: run.wrongs,
+        id: run.eventId, plates: run.plates, done: run.done, wrongs: run.wrongs,
         endsAt: wallOf(g, now)(run.endsAt),
       },
     };
