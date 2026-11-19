@@ -13,6 +13,16 @@ Read docs/SABOTAGE_SPEC.md first. It has the full design, defaults and taunts.
 - Phase 1 (easy sabotages): DONE 2026-11-18, all on main, nothing pushed. Fake Victory, Humiliation Lock, Console Shuffle and Private Lies, with the shared plumbing and safety valves, the client UI, tests and the sabotage-storm load test. The client UI has NOT been looked at in a live browser (typecheck, unit tests and a production build only).
 - Phase 2 (hard sabotages): DONE 2026-11-19, all on main, nothing pushed. The hold mechanic, Corner Huddle, Detained, Plate Order and Fire Floor, with server-checked positions, the client UI, tests, the leak test and sabotage-storm with all eight at 400 and 500 players. The client UI has NOT been looked at in a live browser either (typecheck, unit tests, a physics test of the walk times and a production build only).
 
+- Plate Order reader change: DONE 2026-11-19, on main, nothing pushed, nothing run (the owner runs the tests, typecheck and load tests). The required sequence now goes to ONE random online player (the reader), not the team. See "Plate Order reader" below.
+
+### Plate Order reader (after Phase 2)
+- `sabotageWorld.ts`: `PlateOrderRun.reader` (a member key) is drawn in `start` with the Director's RNG, a new draw every run. `view` no longer returns `sequence`; `disconnected` hands `reader` to a random other online player when the reader drops out, and keeps it if nobody is online.
+- `room.ts` `viewFor`: `sabotage.order` is the sequence for the reader's own view and `null` for everyone else, the same per-player door as `lock` and `lie`. A reconnect needs no extra code: `connect()` commits and the reader's view carries it again. The order is in no broadcast, the screen feed or a MURPHY line, and `sabotage.plates` has no `sequence` any more.
+- Client: `worldFrame` builds the banner from `sabotage.order`: the reader sees `ENG > HAC > ...  TELL YOUR TEAM`, everyone else `ASK YOUR TEAMMATE FOR THE ORDER`, and no plate is marked as next for them. The `done` plates stay public, so an observer learns the steps already taken, never the ones to come.
+- Dialogue: `sabotage_plateOrder_intro` has 10 variants: `_4` was reworded (it said "follow the order on screen") and `_7` to `_10` taunt the reader. All use only `{time}` and `{team}`.
+- Tests: `sabotageWorld.test.ts` (the updated Plate Order and leak tests, plus three new ones: only the reader's socket gets the sequence, the reader drops out, the reader comes back), `apps/client/test/sabotageWorld.test.ts` (banner for the reader and for others). `scripts/loadtest.ts` plate bots now read the order from whichever teammate's view has it.
+- Not done: no test or typecheck was run for this change, and the client banner was not looked at in a live browser.
+
 ### What Phase 2 built
 Server (`apps/server/src`):
 - `hold.ts`: the shared hold timer (`newHold`, `holdMark`, `holdSet`, `holdProgress`, `holdDoneAt`), zones on a floor (`floorZone`, `inZone`) and `Positions`, the one position per player the server believes (walking speed check).
@@ -21,7 +31,7 @@ Server (`apps/server/src`):
 - `room.ts`: `positions`, `holdInputs` (the hold and position limiter), `offerPos`, `place`, the `hold:start`, `hold:end` and `sabotage:pos` inputs in `sabotageInput`, `blocked`, `auxOpen` and `abilityUse` asking `sabotageBlocks`, presence ignored for a pinned player, and the sabotage tick before the Director's.
 - `director.ts`: deals any sabotage the room allows right now.
 
-Shared: `facility.ts` (`FACILITY`, `FLOOR_Y`, `floorOf`, `spawnSpot`; the client's `FAC` is this object), the four ids and events, twelve dialogue categories, `hold:start`, `hold:end`, `sabotage:pos`, and `PlayerView.sabotage.{huddle, detained, plates, fire}` (the same for the whole team). Error codes `not_in_zone` and `detained`.
+Shared: `facility.ts` (`FACILITY`, `FLOOR_Y`, `floorOf`, `spawnSpot`; the client's `FAC` is this object), the four ids and events, twelve dialogue categories, `hold:start`, `hold:end`, `sabotage:pos`, and `PlayerView.sabotage.{huddle, detained, plates, fire}` (the same for the whole team; the Plate Order sequence is not in it, see below). Error codes `not_in_zone` and `detained`.
 
 Client: `game/sabotageWorld.ts` (view to markers, zones, banner), `game/render.ts` (`worldUnder`, `cell`, `worldBanner`), `game/game.ts` (`worldInput`: hold with E or the mouse, `sabotage:pos` on stepping onto or off a marker; the prisoner is moved into the cell and frozen; a hold sabotage closes the console; toasts), `net/api.ts` (error texts), `hud/hud.ts` (labels).
 
