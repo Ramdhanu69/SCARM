@@ -252,6 +252,22 @@ describe('Plate Order', () => {
     expect(g.h.view(reader).sabotage.order).toEqual(sequence);
   });
 
+  it('when the reader drops out another online player is sent the order, and nobody else gets it', async () => {
+    const g = await plates();
+    const { reader: first, sequence } = runOf(g.h);
+    const before = g.h.sent.length;
+    g.h.room().disconnect(first);
+
+    const second = runOf(g.h).reader;
+    expect(second).not.toBe(first);
+    expect(g.keys).toContain(second);
+    const got = g.h.sent.slice(before).filter((s) => s.event === 'room:view' && s.payload.sabotage.order !== null);
+    expect(new Set(got.map((s) => s.to))).toEqual(new Set([second]));
+    expect(g.h.last('room:view', second).sabotage.order).toEqual(sequence);
+    for (const k of g.keys.filter((x) => x !== second)) expect(g.h.view(k).sabotage.order).toBeNull();
+    expect(g.h.room().s.sabotage).not.toBeNull();
+  });
+
   it('every role stepping on its own plate in order beats it', async () => {
     const g = await plates();
     const seq = [...runOf(g.h).sequence];
