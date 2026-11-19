@@ -1,6 +1,6 @@
 // Pure state-sync logic: stale-view gate, server clock model, presence interpolation and send throttle.
 // No DOM, no sockets: everything here is unit tested.
-import type { PresenceUpdate } from '@scram/shared';
+import { PRESENCE, type PresenceUpdate } from '@scram/shared';
 
 /** Drops any `room:view` whose rev is not newer than the last one applied. */
 export class RevGate {
@@ -103,17 +103,21 @@ export interface PresenceSample {
 }
 
 /** Remote players are drawn this far in the past so there is always a sample to interpolate towards. */
-export const INTERP_DELAY_MS = 100;
+export const INTERP_DELAY_MS = PRESENCE.interpDelayMs;
 /** Updates are sent only on change, so a long gap means "stood still, then moved": do not glide across it. */
-const MAX_GLIDE_MS = 250;
+const MAX_GLIDE_MS = PRESENCE.maxGlideMs;
 const SNAP_DISTANCE = 96;
 const MAX_SAMPLES = 8;
 
 export class PresenceTrack {
   private s: PresenceSample[] = [];
 
+  get last(): PresenceSample | null {
+    return this.s[this.s.length - 1] ?? null;
+  }
+
   get lastT(): number {
-    return this.s.length ? this.s[this.s.length - 1]!.t : -Infinity;
+    return this.last?.t ?? -Infinity;
   }
 
   push(p: PresenceSample): void {
@@ -145,28 +149,36 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 export class PresenceBuffer {
   readonly tracks = new Map<string, PresenceTrack>();
 
-  /** Applies one `presence:state` batch. Malformed entries are skipped. Returns how many were used. */
+  /**
+   * Applies one `presence:state` batch. An entry carries only the fields that changed, laid over the player's last
+   * sample; one for a player with no sample yet waits for the full state (every 2 s). Malformed entries are skipped.
+   * Returns how many were used.
+   */
   apply(payload: unknown, self: string | null): number {
-    const p = payload as { t?: unknown; players?: unknown } | null;
-    if (!p || !num(p.t) || !Array.isArray(p.players)) return 0;
+    const p = payload as { t?: unknown; p?: unknown } | null;
+    if (!p || !num(p.t) || !Array.isArray(p.p)) return 0;
     let used = 0;
-    for (const raw of p.players as Record<string, unknown>[]) {
-      if (!raw || typeof raw.username !== 'string' || raw.username === self) continue;
-      if (raw.offline === true) {
-        this.tracks.delete(raw.username);
+    for (const raw of p.p as Record<string, unknown>[]) {
+      if (!raw || typeof raw.u !== 'string' || raw.u === self) continue;
+      if (raw.o === true) {
+        this.tracks.delete(raw.u);
         used++;
         continue;
       }
-      if (!num(raw.x) || !num(raw.y) || typeof raw.area !== 'string') continue;
-      let track = this.tracks.get(raw.username);
-      if (!track) this.tracks.set(raw.username, (track = new PresenceTrack()));
+      const last = this.tracks.get(raw.u)?.last;
+      const x = raw.x ?? last?.x;
+      const y = raw.y ?? last?.y;
+      const area = raw.r ?? last?.area;
+      if (!num(x) || !num(y) || typeof area !== 'string') continue;
+      let track = this.tracks.get(raw.u);
+      if (!track) this.tracks.set(raw.u, (track = new PresenceTrack()));
       track.push({
         t: p.t,
-        x: raw.x,
-        y: raw.y,
-        facing: raw.facing === 'l' ? 'l' : 'r',
-        anim: ANIMS.includes(raw.anim as string) ? (raw.anim as Anim) : 'idle',
-        area: raw.area,
+        x,
+        y,
+        facing: raw.f === undefined ? (last?.facing ?? 'r') : raw.f === 'l' ? 'l' : 'r',
+        anim: raw.a === undefined ? (last?.anim ?? 'idle') : ANIMS.includes(raw.a as string) ? (raw.a as Anim) : 'idle',
+        area,
       });
       used++;
     }
@@ -188,26 +200,65 @@ export class PresenceBuffer {
   }
 }
 
-/** Sends at most one update per interval, and only when something changed. */
+/** The local player's state, before it goes on the wire. */
+export interface PresenceLocal {
+  x: number;
+  y: number;
+  facing: Facing;
+  anim: Anim;
+  area: string;
+}
+
+/**
+ * How often presence may go out now: fast while the view asks for it (a sabotage that judges positions) or while the
+ * player moves; slow while an overlay is open (`quiet`) or once still for `idleAfterMs`.
+ */
+export function presenceHz(o: { fast: boolean; quiet: boolean; stillMs: number }): number {
+  if (o.fast) return PRESENCE.fastHz;
+  return o.quiet || o.stillMs >= PRESENCE.idleAfterMs ? PRESENCE.slowHz : PRESENCE.fastHz;
+}
+
+/**
+ * Adaptive presence (docs/PROTOCOL.md, "Presence"): at most `presenceHz` messages a second, with coordinates in whole
+ * pixels and only the fields that changed; nothing when nothing changed, except the full state once per heartbeat.
+ * The full state also repairs a change the server lost (presence is volatile).
+ */
 export class PresenceSender {
-  private last: PresenceUpdate | null = null;
-  private lastAt = -Infinity;
+  private sent: PresenceLocal | null = null;
+  private sentAt = -Infinity;
+  private fullAt = -Infinity;
+  private at: { x: number; y: number } | null = null;
+  private movedAt = -Infinity;
 
-  constructor(private readonly minIntervalMs = 100) {}
-
-  /** Forget what was sent, so the next state goes out even if unchanged (after a reconnect). */
+  /** Forget what was sent, so the next message is the full state (after a reconnect). */
   reset(): void {
-    this.last = null;
+    this.sent = null;
   }
 
-  next(p: PresenceUpdate, nowMs: number): PresenceUpdate | null {
-    if (nowMs - this.lastAt < this.minIntervalMs) return null;
-    const cur: PresenceUpdate = { x: Math.round(p.x), y: Math.round(p.y), facing: p.facing, anim: p.anim, area: p.area };
-    const l = this.last;
-    if (l && l.x === cur.x && l.y === cur.y && l.facing === cur.facing && l.anim === cur.anim && l.area === cur.area) return null;
-    this.last = cur;
-    this.lastAt = nowMs;
-    return cur;
+  next(p: PresenceLocal, nowMs: number, o: { fast: boolean; quiet: boolean }): PresenceUpdate | null {
+    const cur: PresenceLocal = { x: Math.round(p.x), y: Math.round(p.y), facing: p.facing, anim: p.anim, area: p.area };
+    if (!this.at || this.at.x !== cur.x || this.at.y !== cur.y) {
+      this.at = { x: cur.x, y: cur.y };
+      this.movedAt = nowMs;
+    }
+    if (nowMs - this.sentAt < 1000 / presenceHz({ ...o, stillMs: nowMs - this.movedAt })) return null;
+    const l = this.sent;
+    let out: PresenceUpdate;
+    if (!l || nowMs - this.fullAt >= 1000 / PRESENCE.heartbeatHz) {
+      out = { x: cur.x, y: cur.y, f: cur.facing, a: cur.anim, r: cur.area };
+      this.fullAt = nowMs;
+    } else {
+      out = {};
+      if (cur.x !== l.x) out.x = cur.x;
+      if (cur.y !== l.y) out.y = cur.y;
+      if (cur.facing !== l.facing) out.f = cur.facing;
+      if (cur.anim !== l.anim) out.a = cur.anim;
+      if (cur.area !== l.area) out.r = cur.area;
+      if (Object.keys(out).length === 0) return null;
+    }
+    this.sent = cur;
+    this.sentAt = nowMs;
+    return out;
   }
 }
 
