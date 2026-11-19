@@ -230,6 +230,28 @@ describe('Plate Order', () => {
     expect(new Set(runOf(cluster.h).plates.map(roomOf)).size).toBe(1);
   });
 
+  it("only the reader's socket ever receives the sequence: one online player, in their own view, nowhere else", async () => {
+    const g = await plates();
+    const { reader, sequence } = runOf(g.h);
+    expect(g.keys).toContain(reader);
+    g.stepRole(sequence[0]);
+    g.h.run(1000, 500);
+
+    const views = g.h.sent.filter((s) => s.event === 'room:view');
+    const withOrder = views.filter((s) => s.payload.sabotage.order !== null);
+    expect(withOrder.length).toBeGreaterThan(0);
+    expect(new Set(withOrder.map((s) => s.to))).toEqual(new Set([reader]));
+    for (const s of withOrder) expect(s.payload.sabotage.order).toEqual(sequence);
+    for (const s of views) expect(s.payload.sabotage.plates ?? {}).not.toHaveProperty('sequence');
+
+    // The sequence is in no broadcast, no other socket's event, no wall display message and no MURPHY line.
+    const mine = (s: { event: string; to: string | null }) => s.event === 'room:view' && s.to === reader;
+    for (const s of g.h.sent.filter((x) => !mine(x))) expect(JSON.stringify(s.payload ?? null)).not.toContain(JSON.stringify(sequence));
+    expect(JSON.stringify(g.h.screen)).not.toContain(JSON.stringify(sequence));
+    for (const k of g.keys.filter((x) => x !== reader)) expect(g.h.view(k).sabotage.order).toBeNull();
+    expect(g.h.view(reader).sabotage.order).toEqual(sequence);
+  });
+
   it('every role stepping on its own plate in order beats it', async () => {
     const g = await plates();
     const seq = [...runOf(g.h).sequence];
