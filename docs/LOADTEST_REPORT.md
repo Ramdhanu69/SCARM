@@ -109,3 +109,54 @@ Re-run on 2026-11-18 on the final code, to check nothing regressed. All PASS exc
 Stampede login p95 on this laptop varies a lot between identical runs (the same build gave 130 to 417 ms), so I compared with the commit before the sabotage work (985cacf), runs interleaved. Production build, rebuilt from each commit, 3 runs each: 176 to 388 ms before, 130 to 417 ms after. In-process, 8 runs each: 137 to 352 ms before (median 186), 142 to 360 ms after (median 245). The ranges overlap, 8 runs cannot tell a difference of that size from noise, and the production build, which is what the event runs, shows none.
 
 The full-sim run fails only its submit latency check, as it did before Phase 1: 280.5 ms now, 620.2 ms in the table at the top, limit 100. That number is the bots' own round trip to a server in the same process as all 400 of them, so it moves a lot between runs, and I did not try to fix it here. Every other contract passes. The Director is on in this simulation (intensity 1), so the sabotages are in its deck, but the script does not count which events ran: this run shows they cause no leaks, errors or stuck rooms, not how many fired.
+
+## Sabotage storm with all eight sabotages, and core scenarios after Phase 2
+
+Run 2026-11-19 on the same laptop (Ryzen 5 5600H, 12 threads, Node v22.15.1, Windows 11), server in the test process with the clients (pessimistic). Appended by hand; `loadtest:all` overwrites this file.
+
+```
+npx tsx scripts/loadtest.ts --scenario sabotage-storm --sockets 400
+npx tsx scripts/loadtest.ts --scenario sabotage-storm --sockets 500
+```
+
+**What changed in the scenario.** Every room is due a sabotage in the same second, now an eighth each of all eight: Humiliation Lock, Console Shuffle, Private Lies, Fake Victory, Corner Huddle, Detained, Plate Order and Fire Floor. The bots send presence at 10 Hz from a position they walk (70 px/s, under the server's 120 px/s limit), so the server's speed check is exercised for real. They walk into the huddle corner or to the cell (two rescuers) and send `hold:start`, drop a hold for a beat now and then like a laggy client (`hold:end` then `hold:start` again), wait beside their plate until it is their turn, then step on and stay, and four in five flee a burning floor. Arriving somewhere is also reported with `sabotage:pos`, as the client does. New check: at least 90% of the huddles, cells and plate orders must be beaten by the bots.
+
+Four runs, all PASS: two at 400 players and two at 500. The second run of each is on the final code, after the position fix in the review below.
+
+| | 400 players, 100 rooms | 500 players, 125 rooms |
+| --- | --- | --- |
+| Rooms that started their sabotage | 100/100 both runs | 125/125 both runs |
+| Last start after the trigger, most starts in one second (cap 10) | 15.8 to 16.0 s, 10 | 17.3 to 17.7 s, 10 |
+| Load shedder | never on; the lag it saw peaked at 15.6 to 15.8 ms (limit 30) | never on; peaked at 16.5 to 17.3 ms |
+| Players told of a public sabotage | 348/348 | 436/436 |
+| Fan-out inside a room (first to last player told), max | 0.5 to 1.8 ms | 1.6 ms |
+| Start to delivery, p50 / p95 | 4.4 to 4.9 / 14 to 16.1 ms | 7 to 7.7 / 19.9 to 20.6 ms |
+| Corner Huddle, Detained, Plate Order beaten | 12/12, 12/12, 12/12 | 16/16, 15/15, 15/15 |
+| Fire Floor ran its course, rooms melted | 12/12, 0 | 15/15, 0 |
+| Hold and position inputs (final run) | 161 `sabotage:pos`, 102 `hold:start`, 30 jitter releases, 0 refused | 200, 133, 39, 0 refused (1 `no_sabotage`: a step reported just after the end) |
+| Errors | 0 | 0 |
+| Event-loop lag p95 (max) | 13.6 ms (27.9 to 30.9) | 14 to 14.9 ms (32.1 to 45.5) |
+| Server tick p95 (max), budget 20 ms | 13.05 to 14.03 ms (20.8 to 21.4) | 16.31 to 17.18 ms (22.1 to 28.1) |
+
+**Core scenarios re-run after Phase 2** (2026-11-19, before the final position fix, which adds one map lookup per position report):
+
+| Scenario | After Phase 2 | After Phase 1 |
+| --- | --- | --- |
+| steady 60 s, 400 players | PASS: tick p95 10.97 ms, lag p95 12.6 ms, ping p95 22 ms, errors 0 | 12.28 / 13.1 / 16.7 |
+| steady 60 s, 500 players | PASS: tick p95 16.91 ms, lag p95 14.8 ms, ping p95 29.1 ms, errors 0 | 17.19 / 16.0 / 22.3 |
+| soak 4 min, 400 players | PASS: tick p95 11.51 ms, lag p95 12.9 ms, heap -1.7% from minute 2, handles 801 to 801, timers 805 to 822 | 11.65 / 13.2, heap -1.8% |
+| stampede, production build / in-process | PASS: 400/400, login p95 128.2 / 202 ms, server lag p95 55.6 / 12.5 ms | PASS |
+| submit-burst | PASS: submit p95 50.1 ms, 0 mismatches | FAIL in the first table (117.6 ms) |
+| crisis-storm | FAIL on tick p95 only: 37.6 ms (max 40.7) against 20; every event and meltdown delivered | the same check failed before Phase 2: 42.2 ms in the first table |
+
+**Reading.**
+- The four world sabotages cost almost nothing on the server. They have no timers of their own. Hold progress is a deadline checked in the room tick, and only the room running the sabotage does that work. A position report costs one distance check, plus a zone or plate check when a sabotage is running. At the same size, storm tick p95 was within about 1 ms of steady play (13 to 14 vs 11 to 12.3 ms at 400; 16.3 to 17.2 vs 16.9 to 17.2 ms at 500).
+- Players see the right thing. Every player in a room with a public sabotage was told, within 2 ms of the rest of the team. All 82 huddles, cells and plate orders were beaten by bots that hold with simulated lag jitter. No hold or step was refused for a believable position.
+- The timer count in the soak went from 805 to 822. The server adds no timers for sabotages, so this is most likely calls still in flight in the clients that share the process. The pass rule is on heap and handles; both were flat.
+- crisis-storm still fails its tick budget when every room gets an event in the same tick. That was already so before Phase 2, and the sabotage start cap (10 a second) exists so that sabotages never do this.
+
+**What the laptop can and cannot take.**
+- It can: 400 players, and 500 in these runs, with all eight sabotages, including the worst case of every room due one in the same second, with 0 errors and the shedder never needed.
+- It cannot promise a margin at 500. Steady play alone takes 17 ms of the 20 ms tick budget at 500 players, and the storm peaked at 28 ms. One background job (an antivirus scan, a browser on the host) could push it over. At 400 the margin is about 30%.
+- It cannot take a crisis in every room in the same tick (crisis-storm, 37.6 ms). Real play spreads the Director's events 8 to 12 minutes apart per room, so this is a synthetic worst case.
+- Not shown: real browsers (the world drawing costs the players' own devices about 100 small rectangles a frame), a real venue Wi-Fi, and load shedding under real overload (it never came on).
