@@ -120,35 +120,39 @@ export type Appearance = z.infer<typeof AppearanceSchema>;
 export const PresenceFacingSchema = z.enum(['l', 'r']);
 export const PresenceAnimSchema = z.enum(['idle', 'run', 'jump', 'climb', 'sit', 'interact']);
 
+const PresenceCoord = z.number().int().min(-20000).max(20000);
+
+/**
+ * Only the fields that changed since the client's last message: `x`, `y` (whole pixels), `f` facing, `a` animation,
+ * `r` area. A full message (all five) goes out at least once per heartbeat; a change with no full state before it is
+ * ignored by the server.
+ */
 export const PresenceUpdateSchema = z
   .object({
-    x: z.number().finite().min(-20000).max(20000),
-    y: z.number().finite().min(-20000).max(20000),
-    vx: z.number().finite().optional(),
-    vy: z.number().finite().optional(),
-    facing: PresenceFacingSchema,
-    anim: PresenceAnimSchema,
-    area: z.string().regex(/^[a-z_]{1,24}$/),
+    x: PresenceCoord.optional(),
+    y: PresenceCoord.optional(),
+    f: PresenceFacingSchema.optional(),
+    a: PresenceAnimSchema.optional(),
+    r: z.string().regex(/^[a-z_]{1,24}$/).optional(),
   })
   .strict();
 export type PresenceUpdate = z.infer<typeof PresenceUpdateSchema>;
 
+/** One player in a batch: `u` username and the fields that changed since the last batch, or `o: true` once they went offline. */
 export const PlayerPresenceStateSchema = z.object({
-  username: z.string(),
-  x: z.number(),
-  y: z.number(),
-  vx: z.number().optional(),
-  vy: z.number().optional(),
-  facing: PresenceFacingSchema,
-  anim: PresenceAnimSchema,
-  area: z.string(),
-  offline: z.boolean().optional(),
+  u: z.string(),
+  x: z.number().int().optional(),
+  y: z.number().int().optional(),
+  f: PresenceFacingSchema.optional(),
+  a: PresenceAnimSchema.optional(),
+  r: z.string().optional(),
+  o: z.literal(true).optional(),
 });
 export type PlayerPresenceState = z.infer<typeof PlayerPresenceStateSchema>;
 
 export const PresenceStatePayloadSchema = z.object({
   t: Ms,
-  players: z.array(PlayerPresenceStateSchema),
+  p: z.array(PlayerPresenceStateSchema),
 });
 export type PresenceStatePayload = z.infer<typeof PresenceStatePayloadSchema>;
 
@@ -265,6 +269,8 @@ export const PlayerViewSchema = z.object({
     /** Fire Floor: `floor` starts burning at `burnAt`; whoever is still on it at `endsAt` costs the team instability. */
     fire: z.object({ id: z.number().int(), floor: z.enum(['upper', 'lower']), burnAt: Ms, endsAt: Ms }).nullable(),
   }),
+  /** Send presence at the fast rate even when standing still: a sabotage that judges where players stand is running. Same for the whole team. */
+  presenceFast: z.boolean(),
   hints: z.object({
     cooldownUntil: Ms,
     pending: z.array(z.object({ puzzleId: z.string(), readyAt: Ms })),
@@ -372,8 +378,8 @@ export const PLAY_C2S = {
   ),
   'presence:update': def(
     PresenceUpdateSchema,
-    'Send player facility position and animation state. Fire-and-forget; separate rate limit (max 20/s).',
-    { x: 120, y: 0, facing: 'r', anim: 'idle', area: 'corridor' },
+    'Your position and animation, volatile, no ack. Only the fields that changed; skipped when nothing changed, except the full state once a second (the heartbeat). Rate: 10/s while moving or while the view says `presenceFast`, 5/s otherwise (see "Presence"). Separate rate limit (max 20/s).',
+    { x: 120, y: 88, f: 'r', a: 'idle', r: 'corridor' },
   ),
   ping: def(z.object({ t: z.number().optional() }), 'Latency probe. The ack carries `serverNow`.', { t: 1731500000000 }),
 } as const;
@@ -577,10 +583,10 @@ export const PLAY_S2C = {
   ),
   'presence:state': def(
     PresenceStatePayloadSchema,
-    'Batched team facility presence broadcast (sent volatile at most 10/s).',
+    'Team presence, volatile, once per room tick (250 ms) when someone changed: only the players and fields that changed since the last batch, and every player in full every 2 s.',
     {
       t: 1731500000000,
-      players: [{ username: 'Asha', x: 120, y: 0, facing: 'r', anim: 'idle', area: 'corridor' }],
+      p: [{ u: 'Asha', x: 120, y: 88, f: 'r', a: 'idle', r: 'corridor' }, { u: 'Ben', x: 64 }, { u: 'Cleo', o: true }],
     },
   ),
 } as const;

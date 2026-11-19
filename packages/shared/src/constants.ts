@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export const ROLES = ['ENGINEER', 'OPERATOR', 'SAFETY_OFFICER', 'HACKER'] as const;
 export const RoleSchema = z.enum(ROLES);
