@@ -75,11 +75,13 @@ export function worldFrame(v: PlayerView, serverNow: number): WorldFrame | null 
     f.banner = { title: 'DETAINED', line, secs: s, urgent: s <= 5 };
   } else if (w.plates) {
     const pl = w.plates;
-    const next = pl.sequence.find((r) => !pl.done.includes(r)) ?? null;
+    // Only the reader has the order; for everyone else no plate is marked as next.
+    const seq = w.order;
+    const next = seq?.find((r) => !pl.done.includes(r)) ?? null;
     f.plates = pl.plates.map((p) => ({ x: p.x, y: p.y, role: p.role, state: pl.done.includes(p.role) ? 'done' : p.role === next ? 'next' : 'wait' }));
-    const order = pl.sequence.map((r) => (pl.done.includes(r) ? `[${SHORT[r]}]` : SHORT[r])).join(' > ');
     const s = secs(pl.endsAt);
-    f.banner = { title: 'PLATE ORDER', line: `${order}  STAY ON YOUR PLATE`, secs: s, urgent: s <= 5 };
+    const line = seq ? `${seq.map((r) => (pl.done.includes(r) ? `[${SHORT[r]}]` : SHORT[r])).join(' > ')}  TELL YOUR TEAM` : 'ASK YOUR TEAMMATE FOR THE ORDER';
+    f.banner = { title: 'PLATE ORDER', line, secs: s, urgent: s <= 5 };
   } else if (w.fire) {
     const fire = w.fire;
     const burning = serverNow >= fire.burnAt;
