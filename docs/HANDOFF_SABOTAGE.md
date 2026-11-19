@@ -11,7 +11,28 @@ Read docs/SABOTAGE_SPEC.md first. It has the full design, defaults and taunts.
 
 ## Status (the Phase 1 agent updates this at the end of its run)
 - Phase 1 (easy sabotages): DONE 2026-11-18, all on main, nothing pushed. Fake Victory, Humiliation Lock, Console Shuffle and Private Lies, with the shared plumbing and safety valves, the client UI, tests and the sabotage-storm load test. The client UI has NOT been looked at in a live browser (typecheck, unit tests and a production build only).
-- Phase 2 (hard sabotages): NOT STARTED
+- Phase 2 (hard sabotages): DONE 2026-11-19, all on main, nothing pushed. The hold mechanic, Corner Huddle, Detained, Plate Order and Fire Floor, with server-checked positions, the client UI, tests, the leak test and sabotage-storm with all eight at 400 and 500 players. The client UI has NOT been looked at in a live browser either (typecheck, unit tests, a physics test of the walk times and a production build only).
+
+### What Phase 2 built
+Server (`apps/server/src`):
+- `hold.ts`: the shared hold timer (`newHold`, `holdMark`, `holdSet`, `holdProgress`, `holdDoneAt`), zones on a floor (`floorZone`, `inZone`) and `Positions`, the one position per player the server believes (walking speed check).
+- `sabotageWorld.ts`: `holdHooks` (hold inputs, walking out, dropping out, the finish line), then the handlers `cornerHuddle`, `detained`, `plateOrder`, `fireFloor`. Each puts its world object (corner, cell, plates, floor) in its `SabotageRun`, so it exists only while the run does. All four have `resumes: false` and `endsOnPause: true`.
+- `sabotage.ts`: new optional handler hooks `endsOnPause`, `moved` (a believed position changed), `disconnected`, `tick` (runs before the Director's tick, only in the room with a sabotage), `pinned` (the prisoner), `blocks` (the error for a blocked console action) and `view` (`view(h, run, g, now)`); the host has `isOnline`, `pos` and `place`.
+- `room.ts`: `positions`, `holdInputs` (the hold and position limiter), `offerPos`, `place`, the `hold:start`, `hold:end` and `sabotage:pos` inputs in `sabotageInput`, `blocked`, `auxOpen` and `abilityUse` asking `sabotageBlocks`, presence ignored for a pinned player, and the sabotage tick before the Director's.
+- `director.ts`: deals any sabotage the room allows right now.
+
+Shared: `facility.ts` (`FACILITY`, `FLOOR_Y`, `floorOf`, `spawnSpot`; the client's `FAC` is this object), the four ids and events, twelve dialogue categories, `hold:start`, `hold:end`, `sabotage:pos`, and `PlayerView.sabotage.{huddle, detained, plates, fire}` (the same for the whole team). Error codes `not_in_zone` and `detained`.
+
+Client: `game/sabotageWorld.ts` (view to markers, zones, banner), `game/render.ts` (`worldUnder`, `cell`, `worldBanner`), `game/game.ts` (`worldInput`: hold with E or the mouse, `sabotage:pos` on stepping onto or off a marker; the prisoner is moved into the cell and frozen; a hold sabotage closes the console; toasts), `net/api.ts` (error texts), `hud/hud.ts` (labels).
+
+### Config keys added
+`hold.{holdSec, drainPerSec, inputsPerSec}`; `position.{maxSpeed, slackPx, floorSlackPx}`; `cornerHuddle.{zones, weight, harsh, minOnline, windowSec, failMode, failInstability, maxWalkSec, corners}`; `detained.{zones, weight, harsh, minOnline, durationSec, instability, rescuers, rescueReach, cells}`; `plateOrder.{zones, weight, harsh, minOnline, windowSec, timeoutInstability, wrongStepInstability, clusterChance, plateHalfW, sequences, spots}`; `fireFloor.{zones, weight, harsh, minOnline, warnSec, burnSec, perPlayer}`. The tuning guide is at the end of docs/SABOTAGE_SPEC.md.
+
+### Phase 2 tests
+- `apps/server/test/hold.test.ts`: the hold timer and `Positions`.
+- `apps/server/test/sabotageWorld.test.ts`: each of the four (gating, timing, success, fail, spoofed positions, hold races and jitter, dropouts, pause, restart), and the leak test for all four.
+- `apps/client/test/sabotageMap.test.ts`: the client physics walks to every corner, cell and plate spot from every start on both floors; plates are walkable, apart and off the spawns.
+- The Phase 1 tests read the id lists from `SABOTAGE_IDS`; `leak.test.ts` (the full-game run) switches the four world sabotages off because its bots never walk.
 
 ## Notes for the next agent
 
@@ -53,3 +74,10 @@ Load test: `scripts/loadtest.ts`, scenario `sabotage-storm` (also in `loadtest:a
 8. Load shedding reads the lag from a 20 ms timer. An idle Windows loop reads about 30 ms for it, so the manager subtracts the shortest beat seen since boot. In-process load tests share the loop with the clients, so they are pessimistic.
 9. Not done: the client UI was not looked at in a live browser; the optional wall-display banner was not built. The older load test FAILs in the report (submit-burst p95, crisis-storm tick p95, full-sim submit p95) were not touched. Re-run after Phase 1, full-sim fails only that same submit p95 check (280.5 ms; 620.2 ms in the report).
 10. Tooling: the client has its own `npm run typecheck -w @scram/client` and `npm test -w @scram/client`. The root `npm test` runs the server tests and the Python ones, and the root `npm run typecheck` does not cover the client. A PreToolUse hook asks for facts (importers, symbols, data, your instruction) before the first edit of each file; give them and repeat the edit. On this laptop `npm test` ends with 2 Python failures (`test_master_seed_rules`, `test_cli_refuses_bad_seeds`): with `SCRAM_MASTER_SEED` unset the generator falls back to the real `data/secrets/master_seed.txt`, so the "unset" case never fails. Run from a folder without that file, both pass. Not caused by this work; do not delete or read that file.
+
+### What the next agent must know (after Phase 2)
+1. Positions are the trust boundary. Only `Positions` in `hold.ts` decides where a player is, using the walking speed check. A player the server never saw starts at their console. Positions are kept over a disconnect, and spots off the map are refused. Never read a position straight from a client payload.
+2. A world sabotage ends on a pause or a restart and takes its object with it (`endsOnPause`, `resumes: false`). Nothing about it is saved except the run, and a restart drops the run.
+3. Load: the eight-sabotage storm passes at 400 and 500 players (docs/LOADTEST_REPORT.md, last section). At 500, steady play takes 17 of the 20 ms tick budget. Keep any new work per room and event-driven.
+4. Anything that plays a whole game without walking (full-sim bots, the full-game leak test) meets Corner Huddle, and a failed huddle is a meltdown from Zone 2. Switch the world sabotages off for such runs (`setSabotage(false, id)`, or `npm run admin -- sabotage off cornerHuddle`), or make the bots walk as `worldBots` in `scripts/loadtest.ts` does.
+5. Not done: no live browser check of the world UI (layout of the banner against the HUD, how E-to-hold feels, the fire overlay on slow phones), no wall-display banner, and the older crisis-storm tick FAIL is unchanged.
