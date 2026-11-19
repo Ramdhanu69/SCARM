@@ -1,6 +1,6 @@
 # SCRAM Sabotage Spec (MURPHY's new powers)
 
-Status: design agreed with Ram on 2026-11-18. Implemented in two phases (see the end). **Phase 1 (Fake Victory, Humiliation Lock, Console Shuffle, Private Lies, the safety valves and the sabotage-storm load test) is done as of 2026-11-18; Phase 2 is not started.** What Phase 1 changed or decided is listed under "Phase 1 notes" at the end; the build notes are in docs/HANDOFF_SABOTAGE.md. Every number below is a DEFAULT that lives in config and will be tuned after load tests. Do not hard-code any of them.
+Status: design agreed with Ram on 2026-11-18. Implemented in two phases (see the end). **Phase 1 (Fake Victory, Humiliation Lock, Console Shuffle, Private Lies, the safety valves and the sabotage-storm load test) is done as of 2026-11-18. Phase 2 (the hold mechanic, Corner Huddle, Detained, Plate Order and Fire Floor) is done as of 2026-11-19.** What each phase changed or decided is listed under "Phase 1 notes" and "Phase 2 notes" at the end, followed by a tuning guide; the build notes are in docs/HANDOFF_SABOTAGE.md. Every number below is a DEFAULT that lives in config and will be tuned after load tests. Do not hard-code any of them.
 
 ## Rules for every sabotage
 - Server-authoritative. The client only shows state and sends inputs; the server decides success and failure.
@@ -97,7 +97,7 @@ Others (write in the same voice): Fake Victory reveal ("Aww, you believed me. Ad
 
 ## Phases
 - Phase 1 (Sonnet 5.5, max effort): sabotage config and registry plumbing, then Fake Victory, Humiliation Lock, Console Shuffle, Private Lies, their dialogue, tests, the sabotage-storm scenario, and the handoff update. **DONE 2026-11-18.**
-- Phase 2 (Opus 5.5, high effort): hold mechanic, Corner Huddle, Detained, Plate Order, Fire Floor, their dialogue, tests, and a re-run of load tests at 400 and 500 players. Not started.
+- Phase 2 (Opus 5.5, high effort): hold mechanic, Corner Huddle, Detained, Plate Order, Fire Floor, their dialogue, tests, and a re-run of load tests at 400 and 500 players. **DONE 2026-11-19.**
 
 ## Phase 1 notes (decided or changed while building it)
 - Load shedding reads the lag from its own 20 ms timer (`manager.ts`, `loadShed.sampleMs`) and the gate takes the p95 of every sample of the last 5 s (`sabotageGate.ts`). A first version took the maximum of five one-second p95 readings; in the load test it sat at 30 to 35 ms all the time and the shedder never went off. `lagMs`, `windowSec` and `calmSec` are still the defaults above.
@@ -106,3 +106,30 @@ Others (write in the same voice): Fake Victory reveal ("Aww, you believed me. Ad
 - Console Shuffle: each online player takes the next seat among the roles that have an online player. A pause or a server restart ends it and everyone goes back to their own console.
 - Private Lies: the whisper is a socket-targeted `murphy:whisper` and is never kept in the lines that every player's view carries. The Safety Officer's Forecast shows the real next event type, so it can name an upcoming `private_lies`; this was left in as counterplay.
 - Not built: the optional wall-display banner for each sabotage.
+
+## Phase 2 notes (decided or changed while building it)
+- Where things live: `apps/server/src/hold.ts` (the hold timer, zones, and `Positions`), `apps/server/src/sabotageWorld.ts` (the four handlers), `packages/shared/src/facility.ts` (the map numbers, now shared so the server judges positions on the same map as the client), `apps/client/src/game/sabotageWorld.ts` and `render.ts` (drawing), `game.ts` (inputs).
+- Positions. The server keeps one believed position per player, fed by presence and by a reliable `sabotage:pos` the client sends when it steps onto or off a zone or plate. A report is believed only if the player could have walked there since the last believed one (`position.maxSpeed` 120 px/s, the run speed is 74, plus `slackPx` 24), so a modified client cannot teleport into a corner or onto a plate. A player the server has never seen starts at their own console, where the client puts them; positions are kept over a disconnect, and spots outside the facility are never believed. `hold:start` carries the position too.
+- Hold. `hold:start` is refused outside the zone (`not_in_zone`); walking out of the zone, dropping out or `hold:end` lets go. Progress fills while everyone needed holds and drains at `hold.drainPerSec` (2x) otherwise; it ends the sabotage once `holdSec` is filled. Who is needed can change without any input (a rescuer comes back online), so the room tick settles the hold again when that happens. Hold and position inputs have their own limit (`hold.inputsPerSec`, 8 per player per second), apart from the submit limit.
+- Corner Huddle. The true room corners are more than 5 s from some spawns, so the corners are the ladder and lift shafts on either floor (`cornerHuddle.corners`); the physics test in `apps/client/test/sabotageMap.test.ts` walks every start on both floors and the worst case is about 4.1 s, under `maxWalkSec` 5 and half the 10 s window. Required = everyone online when it starts; one who drops out is no longer needed, even once back. If nobody required is left online at the end, nothing happens.
+- Detained. The prisoner is put in the cell by the server (presence shows it to the team) and their own position reports are ignored; consoles, submits, hints, abilities and holds answer `detained`. Rescuers are any two online teammates (one if only one is left). A prisoner who reconnects is still in the cell.
+- Plate Order. A step counts when a player gets onto their own plate, judged on the believed position; walking over someone else's plate is fine. Out of turn: wrong-step instability and the order starts over; stepping off your plate before the end starts it over for free. A role that goes offline is skipped. Spots: four per role room (`plateOrder.spots`), clustered (four in one room) or spread (one in each) by `clusterChance`.
+- Fire Floor. Who is on the floor is judged on the believed position (the console floor if the server never had one). Players who dropped out do not count. There is no success to beat, only who is still there.
+- All four end on a pause or a server restart with no verdict, and their corner, cell, plates or fire go with them. The client closes an open console when a hold sabotage starts.
+- The full-game leak run in `leak.test.ts` switches the four world sabotages off (its bots never walk, so a failed Corner Huddle would end the game); `sabotageWorld.test.ts` has their own leak test.
+
+## Tuning guide
+Every number is in `apps/server/src/sabotage.config.ts`. Edit it, restart the server, and re-run the two checks below. Per-zone values are keyed by the zone players see (1 to 4).
+
+| If at rehearsal... | Change | Notes |
+| --- | --- | --- |
+| A sabotage feels too frequent or too rare | its `weight` (0 turns it off for good; `npm run admin -- sabotage off <id>` turns it off at once without a restart) | The Director's cadence and budget do not change. |
+| Teams cannot make the Corner Huddle | `cornerHuddle.windowSec[zone]`, or `failMode[zone]` to `'instability'` (adds `failInstability`) | Keep `maxWalkSec` at most half the shortest window; the map test fails otherwise. |
+| Holds break on bad Wi-Fi | `hold.drainPerSec` lower (1 = drains as fast as it fills), or `hold.holdSec` shorter | A release now drains 2x; at 0 nothing drains. |
+| Legit players get `not_in_zone` | `position.slackPx` up (24 now) | `maxSpeed` must stay above the run speed (74). Raising either makes teleport cheats a bit easier. |
+| The rescue is too easy or too hard | `detained.rescuers`, `rescueReach`, `durationSec`, `instability` | `cells` must stay walkable (map test). |
+| Plate Order is a coin toss | `plateOrder.windowSec`, `wrongStepInstability`, `clusterChance` (1 = always one room) | New spots must pass the map test (walkable, apart, off spawns). |
+| Fire Floor is free or brutal | `fireFloor.warnSec`, `burnSec`, `perPlayer` | |
+| The laptop is struggling | `startCapPerSecond` down, `loadShed.lagMs` down | The valves hold back new starts only. |
+
+Checks after a change: `npm test` (server), `npm test -w @scram/client` (the map test), and `npx tsx scripts/loadtest.ts --scenario sabotage-storm --sockets 500`.
