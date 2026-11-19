@@ -39,7 +39,7 @@ describe('world sabotages on the client', () => {
     expect(markerAt(v, 184, FLOOR_Y.upper)).toBe('zone');
     expect(markerAt(v, 184, FLOOR_Y.upper - 10)).toBe('');
     expect(markerAt(v, 220, FLOOR_Y.upper)).toBe('');
-    const p = view({ plates: { id: 3, plates: [{ role: 'HACKER', x: 44, y: FLOOR_Y.lower }], sequence: ['HACKER'], done: [], wrongs: 0, endsAt: 0 } });
+    const p = view({ plates: { id: 3, plates: [{ role: 'HACKER', x: 44, y: FLOOR_Y.lower }], done: [], wrongs: 0, endsAt: 0 } });
     expect(markerAt(p, 49, FLOOR_Y.lower)).toBe('plate:HACKER');
     expect(markerAt(p, 52, FLOOR_Y.lower)).toBe('');
   });
@@ -51,11 +51,20 @@ describe('world sabotages on the client', () => {
     expect(warn.fire).toEqual({ y: FLOOR_Y.lower, burning: false });
     expect(warn.banner).toMatchObject({ title: 'FIRE WARNING', secs: 7 });
     expect(worldFrame(view({ fire }), 9000)!.banner).toMatchObject({ title: 'FIRE FLOOR', secs: 19, urgent: true });
-    const plates = worldFrame(
-      view({ plates: { id: 3, plates: [{ role: 'HACKER', x: 44, y: FLOOR_Y.lower }, { role: 'ENGINEER', x: 24, y: FLOOR_Y.lower }], sequence: ['ENGINEER', 'HACKER'], done: ['ENGINEER'], wrongs: 0, endsAt: 30000 } }),
-      0,
-    )!;
+    const board = { id: 3, plates: [{ role: 'HACKER' as const, x: 44, y: FLOOR_Y.lower }, { role: 'ENGINEER' as const, x: 24, y: FLOOR_Y.lower }], done: ['ENGINEER' as const], wrongs: 0, endsAt: 30000 };
+    const plates = worldFrame(view({ plates: board, order: ['ENGINEER', 'HACKER'] }), 0)!;
     expect(plates.plates.map((p) => p.state)).toEqual(['next', 'done']);
     expect(plates.banner!.line).toContain('[ENG] > HAC');
+  });
+
+  it('shows the plate order to the reader only; everyone else is told to ask', () => {
+    const board = { id: 3, plates: [{ role: 'HACKER' as const, x: 44, y: FLOOR_Y.lower }, { role: 'ENGINEER' as const, x: 24, y: FLOOR_Y.lower }], done: [], wrongs: 0, endsAt: 30000 };
+    const reader = worldFrame(view({ plates: board, order: ['ENGINEER', 'HACKER'] }), 0)!;
+    expect(reader.banner!.line).toContain('ENG > HAC');
+    expect(reader.plates.map((p) => p.state)).toEqual(['wait', 'next']);
+    const other = worldFrame(view({ plates: board, order: null }), 0)!;
+    expect(other.banner!.line).toBe('ASK YOUR TEAMMATE FOR THE ORDER');
+    expect(other.banner!.line).not.toMatch(/ENG|HAC|SAF|OPR/);
+    expect(other.plates.every((p) => p.state === 'wait')).toBe(true);
   });
 });
