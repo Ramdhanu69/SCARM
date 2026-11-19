@@ -103,4 +103,13 @@ describe('trusted positions', () => {
     expect(p.get('a')).toBeNull();
     expect(p.offer('a', 20, 88, 30)).toBe(true);
   });
+
+  it('never believes a spot off the map, even as the first report', () => {
+    const p = new Positions();
+    expect(p.offer('a', -5, 88, 0)).toBe(false);
+    expect(p.offer('a', 100, 5000, 0)).toBe(false);
+    expect(p.offer('a', 500, 88, 0)).toBe(false);
+    expect(p.get('a')).toBeNull();
+    expect(p.offer('a', 100, 88, 0)).toBe(true);
+  });
 });

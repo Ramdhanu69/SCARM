@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { FLOOR_Y, floorOf, ROLES, spawnSpot, VARIANTS, type AnswersDev, type DirectorEventType, type Floor } from '@scram/shared';
+import { FLOOR_Y, floorOf, ROLES, spawnSpot, VARIANTS, type AnswersDev, type DirectorEventType, type Floor, type Role } from '@scram/shared';
 import { DIRECTOR } from '../src/director.config';
 import { holdNeedMs } from '../src/hold';
 import { LeakChecker } from '../src/leak';
@@ -177,15 +177,17 @@ describe('Plate Order', () => {
     expect(sabotageId(g.h)).toBe('plateOrder');
     const roleKey = (role: string): string => g.p[role as keyof typeof g.p];
     const plateOf = (role: string) => runOf(g.h).plates.find((p) => p.role === role)!;
+    /** 30 px from a plate, toward the middle of the map (so never off it). */
+    const beside = (x: number): number => x + (x > 216 ? -30 : 30);
     /** Walk up to a plate from 30 px away and report standing on it. */
     const onto = (key: string, plate: { x: number; y: number }): void => {
-      (g.h.room() as any).positions.place(key, plate.x - 30, plate.y, g.h.clock.now());
+      (g.h.room() as any).positions.place(key, beside(plate.x), plate.y, g.h.clock.now());
       g.h.clock.advance(300);
       g.h.act(key, 'sabotage:pos', { x: plate.x, y: plate.y });
     };
     const off = (key: string, plate: { x: number; y: number }): void => {
       g.h.clock.advance(300);
-      g.h.act(key, 'sabotage:pos', { x: plate.x + 30, y: plate.y });
+      g.h.act(key, 'sabotage:pos', { x: beside(plate.x), y: plate.y });
     };
     const stepRole = (role: string): void => onto(roleKey(role), plateOf(role));
     return { ...g, roleKey, plateOf, onto, off, stepRole };
@@ -257,6 +259,28 @@ describe('Plate Order', () => {
     expect(g.h.room().s.instability - before).toBeLessThan(0.5);
   });
 
+  it('a player the server never saw starts at their console, and a reconnect does not teleport anyone onto a plate', async () => {
+    const g = await plates();
+    // The plate farthest from its owner's console (another room, or another floor).
+    const far = (r: string): number => Math.hypot(g.plateOf(r).x - spawnSpot(r as Role).x, g.plateOf(r).y - spawnSpot(r as Role).y);
+    const role = [...ROLES].sort((x, y) => far(y) - far(x))[0];
+    expect(far(role)).toBeGreaterThan(60);
+    const key = g.roleKey(role);
+    const plate = g.plateOf(role);
+    (g.h.room() as any).positions.forget(key);
+    // The first report claims the plate: the server starts the player at their console instead, and the plate is too far.
+    g.h.act(key, 'sabotage:pos', { x: plate.x, y: plate.y });
+    // A believed step would show in done (its turn) or in wrongs (out of turn).
+    expect(runOf(g.h)).toMatchObject({ done: [], wrongs: 0 });
+    expect((g.h.room() as any).positions.get(key)).toEqual(spawnSpot(role as Role));
+    // Dropping out and back in keeps the position, so the plate is still a walk away.
+    g.h.room().disconnect(key);
+    g.h.room().connect(key);
+    g.h.clock.advance(100);
+    g.h.act(key, 'sabotage:pos', { x: plate.x, y: plate.y });
+    expect(runOf(g.h)).toMatchObject({ done: [], wrongs: 0 });
+  });
+
   it('a jump onto a plate faster than anyone can run is not believed', async () => {
     const g = await plates();
     const role = runOf(g.h).sequence[0];
@@ -320,6 +344,9 @@ describe('Fire Floor', () => {
   /** Starts with everyone standing at x 200 on the lower floor; returns the burning floor. */
   async function fire(zone = 3) {
     const g = await playing(zone);
+    // Everyone walks from their console to x 200 on the lower floor (the server starts them at their console).
+    for (const k of g.keys) stand(g.h, k, 200, 'lower');
+    g.h.clock.advance(4000);
     for (const k of g.keys) stand(g.h, k, 200, 'lower');
     arm(g.h, 'fire_floor');
     g.h.run(1500);
@@ -379,13 +406,15 @@ describe('Fire Floor', () => {
     expect(h.room().s.instability - before).toBeLessThan(1);
   });
 
-  it('a player who dropped out does not count; one back with no position counts by the floor of their console', async () => {
+  it('a player who dropped out does not count; one who comes back is where last seen; one never seen counts by the floor of their console', async () => {
     const { h, p, keys, floor, flee } = await fire();
     for (const k of keys) flee(k, other(floor));
-    // The engineer drops out for good; the hacker comes back and has not reported where they are yet.
+    // The engineer drops out for good. The operator drops out and comes back: still where last seen, off the fire.
+    // The server never had a position for the hacker (as for a client that never reported one).
     h.room().disconnect(p.ENGINEER);
-    h.room().disconnect(p.HACKER);
-    h.room().connect(p.HACKER);
+    h.room().disconnect(p.OPERATOR);
+    h.room().connect(p.OPERATOR);
+    (h.room() as any).positions.forget(p.HACKER);
     const hackerFloor = floorOf(spawnSpot('HACKER').y);
     const before = h.room().s.instability;
     h.run(total, 500);
