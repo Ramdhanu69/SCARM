@@ -7,6 +7,7 @@ import {
   EndingSchema,
   MurphyCategorySchema,
   PhaseSchema,
+  PRESENCE,
   RoleSchema,
   SabotageIdSchema,
   USERNAME_RE,
@@ -378,7 +379,7 @@ export const PLAY_C2S = {
   ),
   'presence:update': def(
     PresenceUpdateSchema,
-    'Your position and animation, volatile, no ack. Only the fields that changed; skipped when nothing changed, except the full state once a second (the heartbeat). Rate: 10/s while moving or while the view says `presenceFast`, 5/s otherwise (see "Presence"). Separate rate limit (max 20/s).',
+    `Your position and animation, volatile, no ack. Only the fields that changed; skipped when nothing changed, except the full state every ${1000 / PRESENCE.heartbeatHz} ms (the heartbeat). Rate: ${PRESENCE.fastHz}/s while moving or while the view says \`presenceFast\`, ${PRESENCE.slowHz}/s otherwise (see "Presence"). Separate rate limit (max ${PRESENCE.maxInPerSec}/s).`,
     { x: 120, y: 88, f: 'r', a: 'idle', r: 'corridor' },
   ),
   ping: def(z.object({ t: z.number().optional() }), 'Latency probe. The ack carries `serverNow`.', { t: 1731500000000 }),
@@ -584,7 +585,7 @@ export const PLAY_S2C = {
   ),
   'presence:state': def(
     PresenceStatePayloadSchema,
-    'Team presence, volatile, once per room tick (250 ms) when someone changed: only the players and fields that changed since the last batch, and every player in full every 2 s.',
+    `Team presence, volatile, once per room tick when someone changed: only the players and fields that changed since the last batch, and every player in full every ${PRESENCE.fullEveryMs} ms (see "Presence").`,
     {
       t: 1731500000000,
       p: [{ u: 'Asha', x: 120, y: 88, f: 'r', a: 'idle', r: 'corridor' }, { u: 'Ben', x: 64 }, { u: 'Cleo', o: true }],
