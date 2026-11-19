@@ -1200,7 +1200,7 @@ Example:
 
 ### `room:view` (server -> client)
 
-Full per-player view. Sent on every state change; drop any view whose `rev` is lower than the last one applied.
+Full per-player view. Sent on every state change; drop any view whose `rev` is lower than the last one applied. `sabotage.lock`, `sabotage.lie` and `sabotage.order` are set only in the view of the one player they are for and are null for everyone else. The Plate Order sequence (`sabotage.order`) is in no other message: not in `sabotage.plates`, no broadcast, no wall display, no MURPHY line.
 
 ```ts
 {
@@ -1318,6 +1318,7 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
       text: string
       endsAt: number
     } | null
+    order: Array<"ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER"> | null
     huddle: {
       id: int
       zone: {
@@ -1366,7 +1367,6 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
         x: number
         y: number
       }>
-      sequence: Array<"ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER">
       done: Array<"ENGINEER" | "OPERATOR" | "SAFETY_OFFICER" | "HACKER">
       wrongs: int
       endsAt: number
@@ -1553,6 +1553,7 @@ Example:
   "sabotage": {
     "lock": null,
     "lie": null,
+    "order": null,
     "huddle": null,
     "detained": null,
     "plates": null,

@@ -394,7 +394,7 @@ export const PLAY_S2C = {
   ),
   'room:view': def(
     PlayerViewSchema,
-    'Full per-player view. Sent on every state change; drop any view whose `rev` is lower than the last one applied.',
+    'Full per-player view. Sent on every state change; drop any view whose `rev` is lower than the last one applied. `sabotage.lock`, `sabotage.lie` and `sabotage.order` are set only in the view of the one player they are for and are null for everyone else. The Plate Order sequence (`sabotage.order`) is in no other message: not in `sabotage.plates`, no broadcast, no wall display, no MURPHY line.',
     {
       rev: 42,
       phase: 'PLAYING',
