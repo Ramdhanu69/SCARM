@@ -1,8 +1,8 @@
 // The /play socket: connection lifecycle, rev-gated views, clock sync, presence, typed events.
 import { io, type Socket } from 'socket.io-client';
 import type { z } from 'zod';
-import { PlayerViewSchema, type Ack, type PLAY_C2S, type PLAY_S2C, type PlayerView, type PresenceUpdate } from '@scram/shared';
-import { ClockModel, PresenceBuffer, PresenceSender, RevGate } from './sync';
+import { PlayerViewSchema, type Ack, type PLAY_C2S, type PLAY_S2C, type PlayerView } from '@scram/shared';
+import { ClockModel, PresenceBuffer, PresenceSender, RevGate, type PresenceLocal } from './sync';
 
 export type S2C = { [K in keyof typeof PLAY_S2C]: z.infer<(typeof PLAY_S2C)[K]['schema']> };
 export type C2S = { [K in keyof typeof PLAY_C2S]: z.input<(typeof PLAY_C2S)[K]['schema']> };
@@ -55,7 +55,7 @@ export class PlayClient {
 
   private socket: Socket | null = null;
   private readonly rev = new RevGate();
-  private readonly sender = new PresenceSender(100);
+  private readonly sender = new PresenceSender();
   private readonly handlers = new Map<string, Set<Handler<any>>>();
   private pingTimer: number | null = null;
   private gone = false;
@@ -204,11 +204,11 @@ export class PlayClient {
     });
   }
 
-  /** Call every frame with the local player's state; throttled to 10 Hz and sent only on change. */
-  sendPresence(p: PresenceUpdate, nowMs: number): void {
+  /** Call every frame with the local player's state; `quiet` while an overlay is open. The rate and contents are `PresenceSender`'s. */
+  sendPresence(p: PresenceLocal, nowMs: number, quiet: boolean): void {
     const s = this.socket;
     if (!s || !s.connected) return;
-    const out = this.sender.next(p, nowMs);
+    const out = this.sender.next(p, nowMs, { fast: this.view?.presenceFast === true, quiet });
     if (!out) return;
     this.stats.presenceOut++;
     s.volatile.emit('presence:update', out);
