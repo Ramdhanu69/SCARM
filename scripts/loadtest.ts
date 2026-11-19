@@ -704,7 +704,7 @@ async function steady(o: Opts): Promise<Result> {
     const timersNow = (): number => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
     const h0 = handles();
     const t0 = timersNow();
-    log(name, `holding the sockets for ${total} s (presence 10 Hz, ping every 5 s, occasional hint request and wrong answer)`);
+    log(name, `holding the sockets for ${total} s (adaptive presence, ping every 5 s, occasional hint request and wrong answer)`);
     for (let done = 0; done < total; ) {
       const step = soak ? Math.min(60, total - done) : total;
       await sleep(step * 1000);
@@ -1071,7 +1071,7 @@ const WORLD_IDS: readonly SabotageId[] = ['cornerHuddle', 'detained', 'plateOrde
 
 /**
  * The bots in sabotage-storm obey the world sabotages like players would: they walk (70 px/s, under the server's speed
- * limit, with presence at 10 Hz from `drive`), hold in the zone, step on their own plate when it is their turn and flee a
+ * limit, with presence from `drive`, fast while the view says `presenceFast`), hold in the zone, step on their own plate when it is their turn and flee a
  * burning floor (four in five do). Arriving somewhere is also reported reliably, as the client does, and a holder lets go
  * for a beat now and then, as a laggy client would. Returns the stop function.
  */
