@@ -179,7 +179,7 @@ describe('Plate Order', () => {
   const saved = { spots: c.spots, clusterChance: c.clusterChance };
   afterEach(() => Object.assign(c, saved));
 
-  type PlateRun = { plates: { role: string; x: number; y: number }[]; sequence: string[]; done: string[]; wrongs: number };
+  type PlateRun = { plates: { role: string; x: number; y: number }[]; sequence: string[]; reader: string; done: string[]; wrongs: number };
   const runOf = (h: H): PlateRun => h.room().s.sabotage as unknown as PlateRun;
 
   async function plates(zone = 1) {
@@ -221,7 +221,8 @@ describe('Plate Order', () => {
     expect(new Set(r.plates.map(roomOf)).size).toBe(4);
     expect(c.sequences.map((s) => s.join())).toContain(r.sequence.join());
     const v = spread.h.view(spread.p.ENGINEER).sabotage.plates!;
-    expect(v).toMatchObject({ plates: r.plates, sequence: r.sequence, done: [], wrongs: 0 });
+    expect(v).toMatchObject({ plates: r.plates, done: [], wrongs: 0 });
+    expect(v).not.toHaveProperty('sequence');
     expect(says(spread.h, 'sabotage_plateOrder_intro')).toBe(1);
 
     c.clusterChance = 1;
@@ -663,7 +664,7 @@ describe('world sabotages leak nothing', () => {
   const FIELDS: Record<(typeof WORLD)[number], string[]> = {
     huddle: ['endsAt', 'hold', 'id', 'zone'],
     detained: ['endsAt', 'hold', 'id', 'username', 'x', 'y', 'zone'],
-    plates: ['done', 'endsAt', 'id', 'plates', 'sequence', 'wrongs'],
+    plates: ['done', 'endsAt', 'id', 'plates', 'wrongs'],
     fire: ['burnAt', 'endsAt', 'floor', 'id'],
   };
   const HOLD = ['at', 'drainPerSec', 'filling', 'holdMs', 'holding', 'need', 'progressMs', 'required'];
@@ -683,9 +684,11 @@ describe('world sabotages leak nothing', () => {
     for (const k of keys) h.act(k, 'hold:start', { x: 184, y: FLOOR_Y.upper });
     h.run(1000);
 
-    // One view for everyone: no per-player part, only the documented fields, and no member keys.
+    // One view for everyone: no per-player part (except the Plate Order reader's own `order`), only the documented fields, and no member keys.
     const views = keys.map((k) => h.view(k).sabotage);
-    for (const v of views) expect(v).toEqual(views[0]);
+    const shared = (v: (typeof views)[number]) => ({ ...v, order: null });
+    for (const v of views) expect(shared(v)).toEqual(shared(views[0]));
+    expect(views.filter((v) => v.order).length).toBe(type === 'plate_order' ? 1 : 0);
     const world = views[0][field] as Record<string, unknown>;
     expect(Object.keys(world).sort()).toEqual(FIELDS[field]);
     if ('hold' in world) expect(Object.keys(world.hold as object).sort()).toEqual(HOLD);
@@ -706,7 +709,10 @@ describe('world sabotages leak nothing', () => {
     const other = h.room(1).team.id;
     const theirs = h.sent.filter((r) => r.teamId === other && r.event === 'room:view');
     expect(theirs.length).toBeGreaterThan(0);
-    for (const r of theirs) for (const w of WORLD) expect(r.payload.sabotage[w]).toBeNull();
+    for (const r of theirs) {
+      for (const w of WORLD) expect(r.payload.sabotage[w]).toBeNull();
+      expect(r.payload.sabotage.order).toBeNull();
+    }
     expect(h.sent.filter((r) => r.teamId === other && r.event === 'director:event')).toEqual([]);
     // No session ids or seeds in anything sent.
     const all = JSON.stringify(h.sent);
