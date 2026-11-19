@@ -567,16 +567,45 @@ interface Stats {
 const newStats = (): Stats => ({ ping: [], slowPing: [], acks: {}, fatal: 0 });
 const push = (a: number[], v: number): void => void (a.length < 200000 && a.push(v));
 
-/** Presence at 10 Hz from everyone, a ping every `pingMs` per player, and (optionally) the odd hint request and wrong answer. */
+/**
+ * Presence from everyone through the browser's own sender (PRESENCE rates: 10 Hz moving or when the view says
+ * `presenceFast`, 5 Hz idle, the 1 Hz heartbeat when still), a ping every `pingMs` per player, and (optionally) the
+ * odd hint request and wrong answer. A bot with no `pos` walks 3 s of every 10 back and forth by its console at 70 px/s
+ * and stands still the rest; one with a `pos` (the world bots) reports that spot.
+ */
 function drive(ps: Player[], st: Stats, o: { pingMs: number; actions: boolean }): () => void {
   const timers: NodeJS.Timeout[] = [];
+  const FRAME_MS = 50;
+  const walk = new Map<number, { x: number; dir: 1 | -1; lx: number; ly: number; movedAt: number }>();
   timers.push(
     setInterval(() => {
+      const now = performance.now();
       for (const p of ps) {
-        const at = p.pos ?? { x: Math.round(rnd(-100, 100)), y: Math.round(rnd(-100, 100)) };
-        fire(p, 'presence:update', { x: at.x, y: at.y, facing: Math.random() > 0.5 ? 'r' : 'l', anim: 'run', area: 'corridor' });
+        if (!isUp(p)) continue;
+        const home = spawnSpot(p.role);
+        let w = walk.get(p.i);
+        if (!w) walk.set(p.i, (w = { x: home.x, dir: 1, lx: NaN, ly: NaN, movedAt: -Infinity }));
+        let at = p.pos;
+        if (!at) {
+          if ((now / 1000 + p.i * 0.7) % 10 < 3) {
+            w.x += (w.dir * 70 * FRAME_MS) / 1000;
+            if (Math.abs(w.x - home.x) > 100) w.dir = w.dir === 1 ? -1 : 1;
+          }
+          at = { x: w.x, y: home.y };
+        }
+        if (at.x !== w.lx || at.y !== w.ly) w.movedAt = now;
+        if (at.x !== w.lx && !Number.isNaN(w.lx)) w.dir = at.x > w.lx ? 1 : -1;
+        w.lx = at.x;
+        w.ly = at.y;
+        // The world bots step every 100 ms: still "running" between two steps.
+        const out = p.presence.next(
+          { x: at.x, y: at.y, facing: w.dir === 1 ? 'r' : 'l', anim: now - w.movedAt < 250 ? 'run' : 'idle', area: 'corridor' },
+          now,
+          { fast: p.view?.presenceFast === true, quiet: false },
+        );
+        if (out) fire(p, 'presence:update', out);
       }
-    }, 100),
+    }, FRAME_MS),
   );
   let cursor = 0;
   const perTick = Math.max(1, Math.ceil((ps.length * 250) / o.pingMs));
