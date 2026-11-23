@@ -8,6 +8,7 @@ import {
   MurphyCategorySchema,
   PhaseSchema,
   PRESENCE,
+  PROTOCOL_VERSION,
   RoleSchema,
   SabotageIdSchema,
   USERNAME_RE,
@@ -408,7 +409,7 @@ export const PLAY_S2C = {
       protocolVersion: z.number().int(),
     }),
     'Sent once after a successful connection.',
-    { username: 'Asha', teamKey: 'team-01', teamName: 'Team 01', serverNow: 1731500000000, protocolVersion: 1 },
+    { username: 'Asha', teamKey: 'team-01', teamName: 'Team 01', serverNow: 1731500000000, protocolVersion: PROTOCOL_VERSION },
   ),
   'room:view': def(
     PlayerViewSchema,

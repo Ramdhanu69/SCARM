@@ -1208,7 +1208,7 @@ Example:
   "teamKey": "team-01",
   "teamName": "Team 01",
   "serverNow": 1731500000000,
-  "protocolVersion": 1
+  "protocolVersion": 2
 }
 ```
 

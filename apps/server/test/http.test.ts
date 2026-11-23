@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { io as connect, type Socket } from 'socket.io-client';
-import { PackSchema, PLAY_C2S, REST } from '@scram/shared';
+import { PackSchema, PLAY_C2S, PROTOCOL_VERSION, REST } from '@scram/shared';
 import { zodToJsonSchema } from 'zod-to-json-schema';
 import { createApp } from '../src/app';
 import { openDb } from '../src/base';
@@ -156,7 +156,7 @@ describe('sockets, files and the Black Box over the wire', () => {
     expect((await once<Error>(anon, 'connect_error')).message).toBe('unauthorized');
 
     const first = play(await login(1, 'Eve'));
-    expect(await once(first, 'session:ready')).toMatchObject({ username: 'Eve', teamKey: 'team-1', protocolVersion: 1 });
+    expect(await once(first, 'session:ready')).toMatchObject({ username: 'Eve', teamKey: 'team-1', protocolVersion: PROTOCOL_VERSION });
     const kicked = once(first, 'kicked');
     const second = play(await login(1, 'eve'));
     expect(await kicked).toEqual({ reason: 'logged_in_elsewhere' });
