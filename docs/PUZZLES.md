@@ -128,3 +128,16 @@ Solving a core puzzle awards an encrypted 6-letter **Fragment** to one of the te
 3. All 4 roles must insert their respective keys into the console (`scram:insertKey`).
 4. Once all 4 keys are inserted, the synchronized turn window opens: default 5 seconds (`scramWindowMs`), plus 4 seconds per missing human player (`scramWindowPerMissingMs`).
 5. All 4 keys must be turned via `scram:turn` within this window to trigger emergency shutdown and secure a **WIN**. If the window expires before all keys turn, reactor instability increases (+5) and keys reset.
+
+---
+
+## 6. Records and the Manual (zones that connect)
+
+1. **Collect (Zones 1 to 3).** Every core puzzle solved in the first three zones a team plays unlocks one named **record**, a small number such as "Coolant Constant: 7". Nothing in Zones 1 and 2 depends on records, so they stay exactly as easy as before. Metas unlock no record.
+2. **The Manual.** Each console has a small **Manual** tab (right-hand side of the console) listing the records it sees, name and value, and a short "New Manual entry" toast appears when one unlocks. A record is shown on the console that solved its puzzle only, but on every console while that console has nobody online. Operators can show every record to everyone (`GAME.records.visibility = 'team'`).
+3. **Use (Zones 3 and 4).** A Zone 3 or 4 puzzle whose answer is a whole number names one record from an earlier zone in its answer prompt and says what to do with it, for example: "Then add the Coolant Constant from your team's Manual to that number and enter the sum (format: 57)." The puzzle itself is the usual template; only the final number changes (plus or minus the record). Zone 3 uses records of Zones 1 and 2, Zone 4 those of Zones 1 to 3. Puzzles answered with bits, lists or codes (breaker panel, control rods, door lock, pump standoff) use no record. Because the record usually sits on a teammate's console, the team has to talk: "who has the Coolant Constant?"
+4. **Metas are not chained.** Each zone's meta still needs only its own fragments; making it also need the previous meta answer was left out (see docs/HANDOFF_SABOTAGE.md).
+
+## 7. Honeypot
+
+Every puzzle's console carries a hidden decoy answer, invisible to people but copied along when someone selects the whole console text and pastes it into an AI helper. It is never correct. Submitting it counts as an ordinary wrong answer and quietly flags the team for the operators (no visible reaction by default).
