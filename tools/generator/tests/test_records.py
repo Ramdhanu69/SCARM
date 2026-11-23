@@ -17,11 +17,11 @@ INT_TEMPLATES = sorted(t for t, tpl in CORE.items() if int_step(build_valid(tpl,
 FORMAT_END = re.compile(r"\(format: [^()]*\)\.?$")
 
 
-def team(key="team-01", master=1234):
+def team(key="team-01", master=1234, **config):
     """The team's pack at its first attempt that needs no redraw, as ``generate`` would pick it."""
     for attempt in range(12):
         try:
-            return build_team(master, key, attempt, Config(emit_answers=True), default_target(4))
+            return build_team(master, key, attempt, Config(emit_answers=True, **config), default_target(4))
         except Redraw:
             continue
     raise AssertionError(f"{key}: no pack in 12 attempts")
@@ -83,6 +83,24 @@ def test_records_come_from_the_seed_and_sit_on_the_first_three_zones(tb):
         assert [s.get("record") for _z, s in iter_slots(other.pack)] != mine
 
 
+def test_record_values_are_two_digits_by_default_and_the_range_is_configurable(tb):
+    values = lambda pack: [s["record"]["value"] for _z, s in iter_slots(pack) if "record" in s]
+    assert RECORD_VALUES == (11, 89) and Config().record_values == RECORD_VALUES
+    assert values(tb.pack) and all(10 <= v <= 99 for v in values(tb.pack))
+    # The transformed answers keep the format: a whole number written without sign or leading zeros, never negative.
+    pos = positions(tb.pack)
+    for zone, slot in iter_slots(tb.pack):
+        if pos[zone["id"]] >= RECORDS_USED_FROM:
+            for inst in slot["variants"].values():
+                for step in inst["answer"]["steps"]:
+                    if any(n in step["prompt"] for n in RECORD_NAMES):
+                        plain = tb.answers["answers"][inst["instanceId"]][step["stepId"]]
+                        assert plain == str(int(plain)) and int(plain) >= 0
+    narrow = team(record_values=(20, 24))
+    assert values(narrow.pack) and all(20 <= v <= 24 for v in values(narrow.pack))
+    assert lint_pack(narrow.pack, None) == []
+
+
 def test_later_zones_name_an_earlier_record_and_the_easy_zones_name_none(tb):
     pack = tb.pack
     pos = positions(pack)
@@ -112,7 +130,7 @@ def test_later_zones_name_an_earlier_record_and_the_easy_zones_name_none(tb):
 @pytest.mark.parametrize("op", ["add", "subtract"])
 def test_the_record_transform_is_checked_unique_and_in_range(template_id, op):
     template = CORE[template_id]
-    record = {"name": "Coolant Constant", "value": 2 if op == "subtract" else 7}
+    record = {"name": "Coolant Constant", "value": RECORD_VALUES[0] if op == "subtract" else 47}
     for seed in range(6):
         _params, raw = build_valid(template, np.random.default_rng(seed), VARIANT_K["normal"])
         i = int_step(raw)
