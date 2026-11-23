@@ -6,7 +6,7 @@
       "properties": {
         "schemaVersion": {
           "type": "number",
-          "const": 1
+          "const": 2
         },
         "teamKey": {
           "type": "string",
@@ -2706,6 +2706,10 @@
                                     "additionalProperties": false
                                   },
                                   "minItems": 1
+                                },
+                                "decoy": {
+                                  "type": "string",
+                                  "minLength": 1
                                 }
                               },
                               "required": [
@@ -5431,6 +5435,10 @@
                                     "additionalProperties": false
                                   },
                                   "minItems": 1
+                                },
+                                "decoy": {
+                                  "type": "string",
+                                  "minLength": 1
                                 }
                               },
                               "required": [
@@ -8156,6 +8164,10 @@
                                     "additionalProperties": false
                                   },
                                   "minItems": 1
+                                },
+                                "decoy": {
+                                  "type": "string",
+                                  "minLength": 1
                                 }
                               },
                               "required": [
@@ -8254,6 +8266,23 @@
                         "easy",
                         "normal",
                         "hard"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "record": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "value": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "value"
                       ],
                       "additionalProperties": false
                     }
@@ -10943,6 +10972,10 @@
                                   "additionalProperties": false
                                 },
                                 "minItems": 1
+                              },
+                              "decoy": {
+                                "type": "string",
+                                "minLength": 1
                               }
                             },
                             "required": [
@@ -13668,6 +13701,10 @@
                                   "additionalProperties": false
                                 },
                                 "minItems": 1
+                              },
+                              "decoy": {
+                                "type": "string",
+                                "minLength": 1
                               }
                             },
                             "required": [
@@ -16393,6 +16430,10 @@
                                   "additionalProperties": false
                                 },
                                 "minItems": 1
+                              },
+                              "decoy": {
+                                "type": "string",
+                                "minLength": 1
                               }
                             },
                             "required": [
@@ -16491,6 +16532,23 @@
                       "easy",
                       "normal",
                       "hard"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "record": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "value": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "name",
+                      "value"
                     ],
                     "additionalProperties": false
                   }
