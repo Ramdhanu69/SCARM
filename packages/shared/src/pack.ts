@@ -36,7 +36,12 @@ export const InstanceSchema = z.object({
       roles: z.array(RoleSchema).min(1),
     }),
   ),
-  answer: z.object({ type: z.enum(['single', 'multistep']), steps: z.array(StepSchema).min(1) }),
+  answer: z.object({
+    type: z.enum(['single', 'multistep']),
+    steps: z.array(StepSchema).min(1),
+    /** Honeypot: never an accepted answer. Shown, visually hidden, to the consoles that see this puzzle; submitting it is flagged. */
+    decoy: z.string().min(1).optional(),
+  }),
   fragment: z.object({ role: RoleSchema, text: z.string().min(1) }),
   hints: z.tuple([z.string(), z.string(), z.string()]),
   misleadingHint: z.string(),
