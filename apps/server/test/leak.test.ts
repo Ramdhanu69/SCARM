@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ROLES, VARIANTS, type AnswersDev, type Role } from '@scram/shared';
+import { normalizeAnswer, ROLES, VARIANTS, type AnswersDev, type Role } from '@scram/shared';
 import { LeakChecker } from '../src/leak';
 import { harness, ZONE_ORDER, type Fixture } from './helpers';
 
@@ -86,6 +86,47 @@ describe('information silos (leak test)', () => {
     for (const role of ROLES) expect(carries(role, h.room(0).team.id)).toBe(true);
     expect(carries('OPERATOR', h.room(1).team.id) && carries('SAFETY_OFFICER', h.room(1).team.id)).toBe(true);
     expect(views.some((s) => s.payload.inventory.length > 0)).toBe(true);
+    expect(views.some((s) => s.payload.blocks.some((b: { decoy?: string }) => b.decoy))).toBe(true);
+  });
+
+  it('keeps the honeypot decoy off the answers and off the consoles that do not see its puzzle', async () => {
+    const h = harness(1);
+    const fx = h.fixtures[0];
+    const lp = h.mgr.packs.get('team-1')!;
+    const id = h.room().team.id;
+    const inst = lp.slots.get('z3p1')!.slot.variants.normal;
+    const decoy = inst.answer.decoy!;
+    const dev = devAnswers('team-1', fx);
+    const fresh = (): LeakChecker => {
+      const c = new LeakChecker();
+      c.addTeam(id, lp, dev);
+      return c;
+    };
+    // The decoy is never a real answer, of any step of any instance, and the checker would notice if it were.
+    expect(fresh().violations).toEqual([]);
+    for (const steps of Object.values(dev.answers)) for (const a of Object.values(steps)) expect(normalizeAnswer({ kind: 'ordered_list' }, a)).not.toBe(normalizeAnswer({ kind: 'ordered_list' }, decoy));
+    const planted = new LeakChecker();
+    planted.addTeam(id, lp, { ...dev, answers: { ...dev.answers, [inst.instanceId]: { s1: decoy } } });
+    expect(planted.violations).toEqual([`${inst.instanceId}: the honeypot decoy equals a real answer`]);
+
+    // A console without readings for the puzzle does not see it: the decoy may not reach it, and the server does not send it.
+    inst.views.OPERATOR.blocks = [];
+    const c = fresh();
+    c.check(id, 'probe', { blocks: [{ decoy }] }, 'HACKER');
+    expect(c.violations).toEqual([]);
+    c.check(id, 'probe', { blocks: [{ decoy }] }, 'OPERATOR');
+    c.check(id, 'probe', { debug: decoy }, null);
+    expect(c.violations).toHaveLength(2);
+
+    const p = await h.startGame();
+    expect(h.room().s.puzzles.z3p1.variant).toBe('normal');
+    const entry = (key: string) => h.view(key).blocks.find((b) => b.puzzleId === 'z3p1')!;
+    expect(entry(p.HACKER).decoy).toBe(decoy);
+    expect(entry(p.OPERATOR).decoy).toBeUndefined();
+    const all = fresh();
+    for (const rec of h.sent) all.checkRecord(rec);
+    for (const key of Object.values(p)) all.check(id, 'room:view', h.view(key), h.view(key).you.console);
+    expect(all.violations).toEqual([]);
   });
 
   it('detects planted leaks of every kind', async () => {
