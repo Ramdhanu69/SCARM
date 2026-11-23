@@ -96,3 +96,24 @@ To provide a smooth learning curve and ensure teams do not drop out or stall on 
 - Console strings never equal puzzle titles, concepts, prompts, or hints.
 - File attachments (CSV, SQL, hexdumps) are written to `<team_dir>/files/<instanceId>/` with sanitized filenames.
 - Outbound responses are subject to role-based filtering: removing any one role's console view makes the puzzle mathematically unsolvable.
+
+---
+
+## 6. Honeypot and Records (pack schemaVersion 2)
+
+Both live in `scram_gen/records.py` and are laid on top of a finished slot in `packwriter.build_team`. They draw only from streams of their own (`decoy:<slot>`, `records`, `record:<slot>`, `recordUse:<slot>`), so everything under them is the bytes the generator made before. `tests/test_legacy_zones.py` proves it by building with `Config(honeypot_records=False)`, which writes the old schemaVersion 1 pack (the server refuses those; the flag exists only for that test).
+
+### Honeypot decoy
+- One per instance (every puzzle and meta, every variant, every team), stored as `answer.decoy` next to the answer hashes. Nothing else of the answer is plaintext.
+- Format: 16 digits of 0 and 1, starting with 1 (`1010011101000110`). It normalizes under every answer kind, is longer than any number or bit string answer (breaker panels have at most 14 breakers), and looks like none of the word, code or id-list answers, so it is never a likely slip.
+- Guard: the decoy is redrawn until no step's normalized answer equals it; `lint_pack` re-checks that its hash is in no step's `hashes`.
+
+### Records
+- Every core puzzle of the zones played first, second and third (`RECORD_ZONES`) carries `record: {name, value}` on its slot: a distinct name from `RECORD_NAMES` ("Coolant Constant", "Turbine Offset", ...) and a value 2 to 9, all from the team's seed. Metas carry none.
+- From the zone played third on (`RECORDS_USED_FROM`), a puzzle whose template has a whole-number step applies ONE record of a zone played before it: zone 3 uses records of zones 1 and 2, zone 4 those of zones 1 to 3. The transform is generic (`with_record`): the step's answer becomes the template's answer plus or minus the record's value, and its prompt says so in plain words before its "(format: N)" ending, e.g. "... in whole L/s. Then add the Coolant Constant from your team's Manual to that number and enter the sum (format: 57)." The ten templates are unchanged.
+- Templates with a whole-number step: `coolant_network`, `incident_db`, `legacy_controller`, `packet_forensics`, `power_budget`, `sensor_drift` (their first int step). `breaker_panel`, `control_rods`, `door_lock` and `pump_standoff` answer with bits, lists or codes and use no record.
+- Checks (`record_errors`, on every variant): the template's reference solver plus the record gives the new answer; the answer stays a whole number >= 0; no shown string equals it (the plaintext rule). Adding or subtracting a known number is one to one, so the template's uniqueness proof carries over. All other per-instance checks run on the template's own answer, as before. The candidates (record, add or subtract) are tried in a seeded order; if none passes, the puzzle simply uses no record (no redraw).
+- `answers.dev.json` holds the answers with the record applied (what a team must submit).
+
+### After this change
+The pack format changed: re-run `npm run gen:event` (and `npm run gen:dev` for dev packs), then `npx tsx scripts/preflight.ts --expect N`. A server given an old pack logs `pack rejected ... has schema version 1, this server needs 2` and that team cannot start.
