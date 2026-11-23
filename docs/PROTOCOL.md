@@ -1293,12 +1293,17 @@ Full per-player view. Sent on every state change; drop any view whose `rev` is l
     instanceId: string
     flooded: boolean
     blocks: Array<Block>
+    decoy?: string
   }>
   inventory: Array<{
     kind: "fragment" | "key"
     zoneId: string
     puzzleId: string
     text: string
+  }>
+  manual: Array<{
+    name: string
+    value: int
   }>
   abilities: Array<{
     id: "hold_the_line" | "forecast" | "field_repair" | "override"
@@ -1548,6 +1553,12 @@ Example:
       "zoneId": "Z2",
       "puzzleId": "z1p3",
       "text": "part 2 of 3: QXLT"
+    }
+  ],
+  "manual": [
+    {
+      "name": "Coolant Constant",
+      "value": 7
     }
   ],
   "abilities": [
