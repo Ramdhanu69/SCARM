@@ -18,8 +18,10 @@ from .template import BuiltInstance, Fragment, Template, Unsolvable
 # Longer than any bit string answer (breaker_panel has at most 14 breakers), so the decoy never has the shape of an
 # honest answer of any kind, yet it normalizes under every kind: a number, a word, a list token, a bit string.
 DECOY_DIGITS = 16
-# Play positions whose core puzzles unlock a record; a zone played later uses the records of the zones before it.
+# Play positions whose core puzzles unlock a record. From play position RECORDS_USED_FROM on, a puzzle with a
+# whole-number step applies one record of a zone played before it; the easy zones only collect.
 RECORD_ZONES = (1, 2, 3)
+RECORDS_USED_FROM = 3
 RECORD_NAMES = (
     "Coolant Constant", "Turbine Offset", "Rod Margin", "Pump Factor", "Valve Index", "Steam Bias",
     "Grid Constant", "Core Offset", "Relay Factor", "Shield Margin", "Flux Index", "Feed Bias",
