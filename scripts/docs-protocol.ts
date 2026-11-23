@@ -186,6 +186,11 @@ Where each player stands, sent volatile (may be dropped) and never acked. All th
 - Draw other players ${PRESENCE.interpDelayMs} ms in the past and glide between samples at most ${PRESENCE.maxGlideMs} ms apart.
 - Presence is not online status: that is \`room:view.members[].online\`, from the socket itself. Sabotages judge a position the server believes (the walking-speed check), never a report taken as is; stepping onto or off a plate or zone is also sent reliably with \`sabotage:pos\`.
 
+## Honeypot and the Manual
+
+- \`room:view.blocks[].decoy\` is a decoy answer (16 digits of 0 and 1), set only on a console that has readings for that puzzle. Clients hide it from people: off-screen, not \`display: none\`, worded as a note to automated assistants, so a select-all copy carries it. It is never an accepted answer: submitting it is an ordinary wrong answer (\`puzzle:result\` as usual), and the server records a \`honeypot_hit\` event for the operators. Nothing else changes unless the operators chose another \`GAME.honeypot.onHit\` (currently \`${GAME.honeypot.onHit}\`).
+- \`room:view.manual\` lists the records the team unlocked by solving puzzles in the first three zones played, as \`{ name, value }\`. A record is in the view of the console that solved its puzzle, and in every view while that console has nobody online (\`GAME.records.visibility\`, currently \`${GAME.records.visibility}\`). Later puzzles name a record in their step prompt ("add the Coolant Constant from your team's Manual"). The client shows a short "New Manual entry" toast when a name appears that it has not shown before.
+
 ## Enums
 
 | Name | Values |
