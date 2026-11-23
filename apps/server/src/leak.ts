@@ -43,6 +43,12 @@ export class LeakChecker {
             const found: string[] = [];
             leaves(inst.views[role].blocks, found);
             for (const s of found) own(s, role);
+            // The decoy may reach only the consoles that see the puzzle (have readings for it).
+            if (inst.answer.decoy && inst.views[role].blocks.length > 0) own(inst.answer.decoy, role);
+          }
+          const decoy = inst.answer.decoy?.trim().toLowerCase();
+          if (decoy && Object.values(dev?.answers[inst.instanceId] ?? {}).some((a) => a.trim().toLowerCase() === decoy)) {
+            this.violations.push(`${inst.instanceId}: the honeypot decoy equals a real answer`);
           }
         }
       }
