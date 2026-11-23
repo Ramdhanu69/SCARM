@@ -122,6 +122,8 @@ export interface RoomState {
   zoneIdx: number;
   puzzles: Record<string, PuzzleState>;
   inventory: { kind: 'fragment' | 'key'; role: Role; zoneId: string; puzzleId: string; text: string }[];
+  /** Records unlocked so far: the solved puzzle (its record's name and value are in the pack) and the console that solved it. */
+  records: { puzzleId: string; role: Role }[];
   abilities: Record<AbilityId, { usesLeft: number; cooldownUntil: number }>;
   hintCooldownUntil: number;
   pendingHints: { puzzleId: string; tier: number; at: number; by: string }[];
@@ -218,7 +220,7 @@ function freshState(): RoomState {
   return {
     v: 1, phase: 'LOBBY', ending: null, rev: 0, members: [], countdownEndsAt: null,
     startedAt: null, durationMs: 0, pausedAt: null, pausedTotal: 0, teamPaused: false, endGt: 0, winRemainingMs: null,
-    instability: 0, driftAt: 0, freezeUntil: 0, zoneIdx: 0, puzzles: {}, inventory: [],
+    instability: 0, driftAt: 0, freezeUntil: 0, zoneIdx: 0, puzzles: {}, inventory: [], records: [],
     abilities: Object.fromEntries(ABILITY_IDS.map((a) => [a, { usesLeft: 0, cooldownUntil: 0 }])) as RoomState['abilities'],
     hintCooldownUntil: 0, pendingHints: [], scram: { inserted: [], turns: {}, windowEndsAt: null },
     director: null, sabotage: null, fakeVictory: { count: 0, need: null, fireAt: null },
@@ -276,6 +278,7 @@ export class Room {
     // Snapshots from before the sabotages have neither field.
     state.sabotage ??= null;
     state.fakeVictory ??= { count: 0, need: null, fireAt: null };
+    state.records ??= [];
     room.s = state;
     // Downtime is not charged to the team: game time resumes exactly where the snapshot left it,
     // whatever the new process's clock reads.
@@ -813,6 +816,7 @@ export class Room {
     p.status = 'solved';
     p.solvedAt = g;
     s.inventory.push({ kind: ref.isMeta ? 'key' : 'fragment', role: inst.fragment.role, zoneId: ref.zone.id, puzzleId: slotId, text: inst.fragment.text });
+    if (ref.slot.record) s.records.push({ puzzleId: slotId, role: this.consoleOf(m)! });
     s.stats.solved++;
     s.stats.lastSolveGt = g;
     s.telemetry.lastSolveAt = g;
