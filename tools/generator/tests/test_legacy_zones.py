@@ -22,15 +22,11 @@ from pathlib import Path
 import pytest
 
 from scram_gen.easy import EASY_ZONES
-from scram_gen.packwriter import Config, canonical, default_target, generate
+from scram_gen.packwriter import Config, build_team, canonical, default_target, write_team
 from scram_gen.templates import EASY
 
 BASELINE = json.loads(Path(__file__).with_name("legacy_baseline.json").read_text(encoding="utf-8"))
 KEYS = sorted(BASELINE["teams"])
-
-
-def quiet(_message: str) -> None:
-    pass
 
 
 def sha(text: str) -> str:
@@ -46,10 +42,16 @@ def load(folder: Path, key: str) -> tuple[dict, dict]:
 
 @pytest.fixture(scope="module")
 def packs(tmp_path_factory) -> dict[str, Path]:
+    """Built with the honeypot and records layer off: it is drawn from streams of its own and laid on top of finished
+    slots, so what is under it must still be the old generator's bytes. (Such schemaVersion 1 packs are refused by the
+    server and by the schema check in ``generate``, so the teams are built directly; none needs a redraw.)"""
     made = {}
     for name, easy in (("classic", False), ("easy", True)):
         folder = tmp_path_factory.mktemp(name)
-        assert generate(BASELINE["masterSeed"], KEYS, folder, Config(emit_answers=True, easy_zones=easy), log=quiet) == 0
+        cfg = Config(emit_answers=True, easy_zones=easy, honeypot_records=False)
+        target = default_target(cfg.n_zones, easy_zones=easy)
+        for key in KEYS:
+            write_team(folder, build_team(BASELINE["masterSeed"], key, 0, cfg, target), True)
         made[name] = folder
     return made
 
