@@ -1418,6 +1418,26 @@ code.example {
   color: #8fa6d6;
 }
 
+/* The console's Manual: records unlocked by solved puzzles. */
+.manual {
+  margin-top: 10px;
+}
+
+.manual-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Honeypot note for AI helpers. Off-screen but still in the text, so select-all and copy include it (not display:none). */
+.ai-note {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .muted {
   color: #8fa6d6;
 }
