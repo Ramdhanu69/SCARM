@@ -81,6 +81,8 @@ export class Game {
   private beaconWarnUntil = 0;
   private endingAt = 0;
   private auxTotal = { readyAt: 0, total: 1 };
+  /** Manual entries already shown to this player (null until the first view), for the "New Manual entry" toast. */
+  private manualSeen: Set<string> | null = null;
   private emitAcc = 0;
   private debugOn = false;
   private fps = 60;
