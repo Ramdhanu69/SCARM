@@ -52,6 +52,8 @@ export const SlotSchema = z.object({
   parSeconds: z.number().int().positive(),
   difficulty: z.number().positive(),
   variants: z.object({ easy: InstanceSchema, normal: InstanceSchema, hard: InstanceSchema }),
+  /** The Manual entry this core puzzle unlocks when solved (zones played first to third). Later zones' prompts name it. */
+  record: z.object({ name: z.string().min(1), value: z.number().int() }).optional(),
 });
 export type Slot = z.infer<typeof SlotSchema>;
 
@@ -65,8 +67,11 @@ export const ZoneSchema = z.object({
 });
 export type Zone = z.infer<typeof ZoneSchema>;
 
+/** Version 2 added the honeypot decoys and the records. Older packs are refused: regenerate them. */
+export const PACK_SCHEMA_VERSION = 2;
+
 export const PackSchema = z.object({
-  schemaVersion: z.literal(1),
+  schemaVersion: z.literal(PACK_SCHEMA_VERSION),
   teamKey: z.string().min(1),
   zoneOrder: z.array(z.string()).min(3).max(5),
   zones: z.array(ZoneSchema).min(3).max(5),
