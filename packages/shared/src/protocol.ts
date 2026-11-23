@@ -218,10 +218,21 @@ export const PlayerViewSchema = z.object({
     }),
   ),
   consoleLocked: z.boolean(),
-  blocks: z.array(z.object({ puzzleId: z.string(), instanceId: z.string(), flooded: z.boolean(), blocks: z.array(BlockSchema) })),
+  blocks: z.array(
+    z.object({
+      puzzleId: z.string(),
+      instanceId: z.string(),
+      flooded: z.boolean(),
+      blocks: z.array(BlockSchema),
+      /** Honeypot: a decoy answer the client hides from people. Only on consoles that have readings for the puzzle. Submitting it is a wrong answer. */
+      decoy: z.string().optional(),
+    }),
+  ),
   inventory: z.array(
     z.object({ kind: z.enum(['fragment', 'key']), zoneId: z.string(), puzzleId: z.string(), text: z.string() }),
   ),
+  /** Records unlocked by solved puzzles: on the console that solved them, on every console while that one has nobody online. Later puzzles name them. */
+  manual: z.array(z.object({ name: z.string(), value: z.number().int() })),
   abilities: z.array(
     z.object({
       id: AbilityIdSchema,
@@ -456,6 +467,7 @@ export const PLAY_S2C = {
         },
       ],
       inventory: [{ kind: 'fragment', zoneId: 'Z2', puzzleId: 'z1p3', text: 'part 2 of 3: QXLT' }],
+      manual: [{ name: 'Coolant Constant', value: 7 }],
       abilities: [{ id: 'field_repair', role: 'ENGINEER', usesLeft: 3, cooldownUntil: 0, usable: true }],
       effects: [],
       sabotage: { lock: null, lie: null, order: null, huddle: null, detained: null, plates: null, fire: null },
