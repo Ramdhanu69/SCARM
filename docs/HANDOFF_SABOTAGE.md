@@ -14,6 +14,7 @@ Read docs/SABOTAGE_SPEC.md first. It has the full design, defaults and taunts.
 - Phase 2 (hard sabotages): DONE 2026-11-19, all on main, nothing pushed. The hold mechanic, Corner Huddle, Detained, Plate Order and Fire Floor, with server-checked positions, the client UI, tests, the leak test and sabotage-storm with all eight at 400 and 500 players. The client UI has NOT been looked at in a live browser either (typecheck, unit tests, a physics test of the walk times and a production build only).
 
 - Plate Order reader change: DONE 2026-11-19, on main, nothing pushed, nothing run (the owner runs the tests, typecheck and load tests). The required sequence now goes to ONE random online player (the reader), not the team. See "Plate Order reader" below.
+- Honeypot and records: DONE 2026-11-23, on main, nothing pushed, nothing run (no test, typecheck, load test or generator run). A decoy answer in every console, and records that Zones 1 to 3 unlock and Zones 3 and 4 use. Pack schemaVersion 2: the event packs must be regenerated. See "Honeypot and records" at the end.
 - Adaptive presence: DONE 2026-11-19, on main, nothing pushed, nothing run. Presence is sent at 10/s or 5/s by the rules in `PRESENCE`, as changed fields only, with a 1/s heartbeat when still; the server batches only changes; the view's `presenceFast` puts the team on the fast rate during the world sabotages. Protocol version 2. See "Presence rates" at the end.
 
 ### Plate Order reader (after Phase 2)
