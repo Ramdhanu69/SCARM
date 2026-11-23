@@ -4,6 +4,7 @@ import { ABILITY_IDS, ROLES, type AbilityId, type PlayerView, type Role } from '
 import { sfx } from '../engine/audio';
 import { Stage, VIEW_H, VIEW_W } from '../engine/canvas';
 import { Input } from '../engine/input';
+import { newManualEntry } from '../console/manual';
 import { openConsole } from '../console/overlay';
 import { openScram } from '../console/scram';
 import { clearBorrowed } from '../console/store';
@@ -213,6 +214,9 @@ export class Game {
     }
     this.hud.setView(v, this.client.clock.now(Date.now()));
     this.syncBanner();
+    const manual = newManualEntry(this.manualSeen, v.manual);
+    this.manualSeen = manual.seen;
+    if (manual.fresh) this.hud.toast('New Manual entry', 'info');
 
     // An overlay that no longer matches the state closes itself.
     if (this.open?.kind === 'console' && (v.phase !== 'PLAYING' || !v.you.console)) this.closeOverlay();
