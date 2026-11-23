@@ -19,6 +19,13 @@ export interface Fixture {
 
 export const ZONE_ORDER = ['Z3', 'Z1', 'Z4', 'Z2'];
 
+/** The fixture's honeypot decoy of an instance: 16 digits of 0 and 1, like the generator's, and unique per instance. */
+export const decoyOf = (instanceId: string): string => `1${[...crypto.createHash('sha256').update(instanceId).digest()].slice(0, 15).map((b) => b & 1).join('')}`;
+/** The fixture's records: the core puzzles of the zones played first to third (Z3, Z1, Z4) unlock one each. */
+export const RECORD_SLOTS: Record<string, { name: string; value: number }> = Object.fromEntries(
+  ZONE_ORDER.slice(0, 3).flatMap((z, zi) => [1, 2].map((p) => [`${z.toLowerCase()}p${p}`, { name: `Record ${z}-${p}`, value: zi * 2 + p + 1 }])),
+);
+
 /** A tiny hand-built pack with known answers and role-exclusive strings, written to `<packsDir>/<teamKey>`. */
 export function writePack(packsDir: string, teamKey: string): Fixture {
   const salt = `salt-${teamKey}-0000`;
@@ -60,6 +67,7 @@ export function writePack(packsDir: string, teamKey: string): Fixture {
           stepId: `s${i + 1}`, prompt: `Step ${i + 1}`, normalizer: { kind: 'ordered_list' as const },
           hashes: [hashAnswer(salt, instanceId, `s${i + 1}`, normalizeAnswer({ kind: 'ordered_list' }, a))],
         })),
+        decoy: decoyOf(instanceId),
       },
       fragment,
       hints: ['hint one', 'hint two', 'hint three'],
@@ -73,6 +81,7 @@ export function writePack(packsDir: string, teamKey: string): Fixture {
       slotId, templateId: 'fixture', titles: { reactor: `Reactor ${slotId}`, cs: `CS ${slotId}` }, concept: `Concept ${slotId}`,
       parSeconds: 600, difficulty: 10,
       variants: { easy: instance(slotId, 'easy', steps, fragment), normal: instance(slotId, 'normal', steps, fragment), hard: instance(slotId, 'hard', steps, fragment) },
+      ...(RECORD_SLOTS[slotId] ? { record: RECORD_SLOTS[slotId] } : {}),
     };
   };
   const zones = [1, 2, 3, 4].map((i) => {
@@ -91,7 +100,7 @@ export function writePack(packsDir: string, teamKey: string): Fixture {
     };
   });
   const pack: Pack = {
-    schemaVersion: 1, teamKey, zoneOrder: ZONE_ORDER, zones,
+    schemaVersion: 2, teamKey, zoneOrder: ZONE_ORDER, zones,
     final: { keyHashesByRole: Object.fromEntries(ROLES.map((r) => [r, hashKey(salt, r, keys[r])])) },
     difficulty: { target: 120, total: 120 }, uniquenessHash: crypto.createHash('sha256').update(teamKey).digest('hex'), salt,
   };
