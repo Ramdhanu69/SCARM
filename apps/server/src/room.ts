@@ -1489,7 +1489,20 @@ export class Room {
           const hide = isAux ? this.hidden(inst, con) : null;
           list = hide ? inst.views[con].blocks.filter((b) => !hide.has(b.id)) : inst.views[con].blocks;
         }
-        blocks.push({ puzzleId: slotId, instanceId: inst.instanceId, flooded, blocks: list });
+        // A console that has no readings for this puzzle does not see it, so it gets no decoy either.
+        const decoy = this.d.game.honeypot.enabled && !flooded && inst.views[con].blocks.length > 0 ? inst.answer.decoy : undefined;
+        blocks.push({ puzzleId: slotId, instanceId: inst.instanceId, flooded, blocks: list, ...(decoy ? { decoy } : {}) });
+      }
+    }
+
+    // A record is shown on the console that solved its puzzle, or on every console while that one has nobody online.
+    const manual: PlayerView['manual'] = [];
+    if (inGame && s.records.length > 0) {
+      const team = this.d.game.records.visibility === 'team';
+      const manned = new Set(s.members.filter((x) => this.online.has(x.key)).map((x) => this.consoleOf(x)));
+      for (const r of s.records) {
+        const rec = lp.slots.get(r.puzzleId)!.slot.record!;
+        if (team || r.role === con || !manned.has(r.role)) manual.push({ name: rec.name, value: rec.value });
       }
     }
 
@@ -1526,6 +1539,7 @@ export class Room {
       consoleLocked,
       blocks,
       inventory: s.inventory.filter((i) => i.role === con).map(({ kind, zoneId, puzzleId, text }) => ({ kind, zoneId, puzzleId, text })),
+      manual,
       abilities: ABILITY_IDS.map((id) => ({
         id, role: ABILITY_ROLE[id], usesLeft: s.abilities[id].usesLeft, cooldownUntil: wall(s.abilities[id].cooldownUntil),
         usable: s.phase === 'PLAYING' && con === ABILITY_ROLE[id] && s.abilities[id].usesLeft > 0 && s.abilities[id].cooldownUntil <= g,
