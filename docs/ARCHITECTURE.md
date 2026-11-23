@@ -56,6 +56,8 @@ SCRAM enforces strict console specialization. No player station receives puzzle 
 2. **Hash-Only Answers**: The server never stores or transmits plaintext answers or solution algorithms. Only salted SHA-256 step hashes are loaded into memory.
 3. **Black Box Siloing**: Detailed solving timelines and post-mortems (`GET /api/blackbox`) are locked until the team's game enters the `ENDED` phase.
 4. **Spectator Sanitization**: The `/screen` spectator feed streams only high-level status metrics (team name, zone index, solved puzzle count, gauge instability, status). Puzzle titles, prompts, files, and clues are strictly excluded.
+5. **Honeypot**: Each instance's `answer.decoy` (pack schemaVersion 2) is the one plaintext next to the answer hashes. `viewFor` puts it on a puzzle's `blocks` entry only for a console that has readings for that puzzle; the client hides it off-screen. On a wrong submit, `Room.submit` compares the normalized answer with the normalized decoy (one string compare, only on the wrong-answer path) and records a `honeypot_hit` event. The team's own Black Box leaves that event out; operators see it in the admin Black Box and the `events` table.
+6. **Records and the Manual**: A slot's `record` (name, value) stays in the pack until its puzzle is solved. `RoomState.records` keeps which records are unlocked and the console that solved each one; `viewFor` builds `view.manual` from it (that console's records, plus those of consoles with nobody online). No other message carries a record value.
 
 ---
 
