@@ -51,8 +51,8 @@ def content_hash(built: BuiltInstance) -> str:
     return hashlib.sha256(canonical_dump(built).encode("utf-8")).hexdigest()
 
 
-def finalize(built: BuiltInstance, instance_id: str, salt: str, fragment: dict, sensitivity: list[dict]) -> dict:
-    """The pack's Instance object. Plaintext answers stop here: only salted hashes go in."""
+def finalize(built: BuiltInstance, instance_id: str, salt: str, fragment: dict, sensitivity: list[dict], decoy: str | None = None) -> dict:
+    """The pack's Instance object. Plaintext answers stop here: only salted hashes go in, next to the honeypot decoy."""
     return {
         "instanceId": instance_id,
         "requiredRoles": built.required_roles,
@@ -72,6 +72,7 @@ def finalize(built: BuiltInstance, instance_id: str, salt: str, fragment: dict, 
                 }
                 for s in built.steps
             ],
+            **({"decoy": decoy} if decoy is not None else {}),
         },
         "fragment": {"role": fragment["role"], "text": fragment["text"]},
         "hints": list(built.hints),
