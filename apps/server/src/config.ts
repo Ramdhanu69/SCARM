@@ -144,5 +144,12 @@ export const GAME = {
   hint: { cooldownMs: 90000, delayMs: 8000 },
   socket: { eventsPerWindow: 30, windowMs: 5000, maxPayloadBytes: 16384 },
   murphyRecent: 5,
+  /**
+   * The decoy answer hidden in every console (docs/HANDOFF_SABOTAGE.md, "Honeypot and records"). Submitting it is a normal
+   * wrong answer plus a `honeypot_hit` event. `onHit` adds nothing visible (`flag`), a MURPHY line, or `penalty` instability.
+   */
+  honeypot: { enabled: true, onHit: 'flag' as 'flag' | 'flag+murphy' | 'flag+penalty', penalty: 5 },
+  /** Who sees a record: the console that solved its puzzle (`role`; the whole team while that console has nobody online) or everyone. */
+  records: { visibility: 'role' as 'role' | 'team' },
 };
 export type GameConfig = typeof GAME;
