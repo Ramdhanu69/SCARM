@@ -8,7 +8,7 @@ import pytest
 from scram_gen.hashing import answer_hash
 from scram_gen.model import build_valid
 from scram_gen.normalize import normalize_answer
-from scram_gen.packwriter import Config, build_team, default_target, iter_slots, lint_pack
+from scram_gen.packwriter import Config, Redraw, build_team, default_target, iter_slots, lint_pack
 from scram_gen.records import DECOY_DIGITS, RECORD_NAMES, RECORD_VALUES, RECORD_ZONES, RECORDS_USED_FROM, apply_op, int_step, record_errors, with_record
 from scram_gen.template import VARIANT_K
 from scram_gen.templates import CORE
@@ -18,7 +18,13 @@ FORMAT_END = re.compile(r"\(format: [^()]*\)\.?$")
 
 
 def team(key="team-01", master=1234):
-    return build_team(master, key, 0, Config(emit_answers=True), default_target(4))
+    """The team's pack at its first attempt that needs no redraw, as ``generate`` would pick it."""
+    for attempt in range(12):
+        try:
+            return build_team(master, key, attempt, Config(emit_answers=True), default_target(4))
+        except Redraw:
+            continue
+    raise AssertionError(f"{key}: no pack in 12 attempts")
 
 
 def positions(pack):
