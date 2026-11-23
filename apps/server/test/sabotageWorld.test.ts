@@ -551,9 +551,10 @@ describe('Corner Huddle', () => {
     g.h.run(holdNeedMs() + 300);
     expect(g.h.room().s.sabotage).toBeNull();
     for (const k of g.keys) expect(g.h.last('room:view', k).presenceFast).toBe(false);
-    // The rate rides on room:view; the only new events are the sabotage's own.
+    // The rate rides on room:view; the only new events are the sabotage's own. presence:state is the ordinary
+    // per-tick batch of the positions set above, not a message for the toggle.
     const added = [...new Set(g.h.sent.map((s) => s.event))].filter((e) => !before.has(e));
-    expect(added.filter((e) => e.startsWith('presence'))).toEqual([]);
+    expect(added.filter((e) => e.startsWith('presence') && e !== 'presence:state')).toEqual([]);
   });
 
   it('a sabotage that does not judge positions leaves presenceFast off', async () => {
