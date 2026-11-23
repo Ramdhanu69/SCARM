@@ -74,3 +74,5 @@ SCRAM enforces strict console specialization. No player station receives puzzle 
   1. Append-only event log (`events` table) records every action with millisecond timestamps.
   2. Snapshot log (`snapshots` table) holds current JSON room states.
 - On startup or post-restore restart, `RoomManager.init()` loads all rooms directly from their latest snapshot. Game downtime while the server was down is not charged to teams.
+- Unlocked records live in that snapshot (`RoomState.records`, no table of their own), so a restart or a reconnect shows the same Manual. A snapshot from before records restores with none.
+- `loadPack` refuses a pack whose `schemaVersion` is not the current one (2) with a "regenerate the packs" message; the manager logs it as `pack rejected` and the team has no pack until `npm run gen:event` is re-run.
