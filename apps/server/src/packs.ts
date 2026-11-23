@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   answerHashInput,
   keyHashInput,
+  PACK_SCHEMA_VERSION,
   PackSchema,
   ROLES,
   type Instance,
