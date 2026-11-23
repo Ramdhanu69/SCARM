@@ -96,7 +96,11 @@ export function indexPack(pack: Pack, dir: string): LoadedPack {
 
 /** Reads and validates `<dir>/pack.json`. Never touches answers.dev.json. */
 export function loadPack(dir: string): LoadedPack {
-  const pack = PackSchema.parse(JSON.parse(fs.readFileSync(path.join(dir, 'pack.json'), 'utf8')));
+  const raw = JSON.parse(fs.readFileSync(path.join(dir, 'pack.json'), 'utf8'));
+  if (raw?.schemaVersion !== PACK_SCHEMA_VERSION) {
+    throw new Error(`pack in ${dir} has schema version ${raw?.schemaVersion}, this server needs ${PACK_SCHEMA_VERSION}: regenerate the packs (npm run gen:event)`);
+  }
+  const pack = PackSchema.parse(raw);
   const errs = lintPack(pack, dir);
   if (errs.length) throw new Error(`invalid pack in ${dir}: ${errs.slice(0, 5).join('; ')}`);
   return indexPack(pack, dir);
