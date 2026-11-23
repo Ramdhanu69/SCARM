@@ -12,6 +12,7 @@ import { clear, confirmDialog, copyButton, el } from '../ui/dom';
 import { bitCountFromBlocks, candidateIds, parseAnswerFormat } from './answer';
 import { blockToText, renderBlock } from './blocks';
 import { briefingFor, nameRoles, ROLE_NAME, stepsFor, templateOf } from './guide';
+import { manualTab } from './manual';
 import { ConsoleStore, consoleStoreKey } from './store';
 import { statusText, teamStatus } from './team';
 import { toolsPanel, type ToolsPanel } from './tools';
@@ -71,8 +72,9 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   const teamBox = el('section', {});
   const hintsBox = el('section', {});
   const invBox = el('section', {});
+  const manualBox = el('section', {});
   const toolsBox = el('div', {});
-  side.append(teamBox, hintsBox, invBox, toolsBox);
+  side.append(teamBox, hintsBox, invBox, manualBox, toolsBox);
 
   let view = client.view!;
   let selected: string | null = null;
@@ -89,7 +91,8 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   const seenKey = `scram.briefSeen.${view.team.key}`;
   const seen = loadSeen(seenKey);
   let tutorialOpen = false;
-  const sig = { nav: '', head: '', brief: '', check: '', steps: '', blocks: '', hints: '', inv: '', team: '' };
+  const sig = { nav: '', head: '', brief: '', check: '', steps: '', blocks: '', hints: '', inv: '', manual: '', team: '' };
+  let manualOpen = true;
   /** Countdown labels refreshed by the timer: each returns its text for the current server time. */
   let tickers: { node: HTMLElement; text: (now: number) => string }[] = [];
   const ticker = (group: string, node: HTMLElement, text: (now: number) => string): HTMLElement => {
@@ -552,6 +555,17 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     }
   }
 
+  // ---- right: the Manual (records this console sees)
+  function renderManual(v: PlayerView): void {
+    const s = JSON.stringify([v.manual, v.you.console]);
+    if (s === sig.manual) return;
+    sig.manual = s;
+    clear(manualBox);
+    const tab = manualTab(v.manual, manualOpen);
+    tab.addEventListener('toggle', () => (manualOpen = tab.open));
+    manualBox.append(tab);
+  }
+
   function render(v: PlayerView): void {
     view = v;
     const con = v.you.console;
@@ -583,6 +597,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     renderTeam(v);
     renderHints(v, p);
     renderInventory(v);
+    renderManual(v);
     // The first puzzle ever opened in this tab gets the four-step tutorial on top.
     if (!tutorialOpen && p?.status === 'open' && !tutorialDone()) {
       tutorialOpen = true;
