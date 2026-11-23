@@ -117,3 +117,15 @@ Both live in `scram_gen/records.py` and are laid on top of a finished slot in `p
 
 ### After this change
 The pack format changed: re-run `npm run gen:event` (and `npm run gen:dev` for dev packs), then `npx tsx scripts/preflight.ts --expect N`. A server given an old pack logs `pack rejected ... has schema version 1, this server needs 2` and that team cannot start.
+
+## 7. Output folder (`--out <dir>`)
+`dev` and `generate` both require `--out <dir>`: the packs directory. The generator creates it if needed and writes one sub-folder per team (`<dir>/<teamKey>/pack.json` and `files/`, plus `answers.dev.json` with `--emit-answers`) and the audit reports in `<dir>/reports/`. A team's folder that already exists in `<dir>` is deleted and rewritten, so `npm run gen:event` and `npm run gen:dev` (both `--out data/packs`) replace the packs the server reads. To try the generator without touching `data/packs`, write to a temp folder (PowerShell, from the repo root):
+
+```powershell
+$out = Join-Path $env:TEMP 'scram-packs-test'
+node scripts/py.mjs -m scram_gen dev --teams 2 --master-seed 1234 --out $out --emit-answers
+node scripts/py.mjs -m scram_gen report --packs $out
+Remove-Item -Recurse -Force $out
+```
+
+`report --packs <dir>` re-validates what is in that folder.
