@@ -769,7 +769,8 @@ export class Room {
     if (data.stepId !== undefined && data.stepId !== step.stepId) return result(false, step.stepId, 0, 0, 'wrong_step');
     this.ctx.puzzle = title(ref.slot);
     const salt = this.d.pack()!.pack.salt;
-    const hash = hashAnswer(salt, inst.instanceId, step.stepId, normalizeAnswer(step.normalizer, data.answer));
+    const normalized = normalizeAnswer(step.normalizer, data.answer);
+    const hash = hashAnswer(salt, inst.instanceId, step.stepId, normalized);
     if (step.hashes.includes(hash)) {
       p.solvedSteps++;
       p.streak = 0;
@@ -780,11 +781,15 @@ export class Room {
       this.commit(now);
       return r;
     }
+    // Only a wrong answer can be the decoy: the generator never lets the decoy be an accepted answer.
+    const decoy = q.honeypot.enabled ? inst.answer.decoy : undefined;
+    const honeypot = decoy !== undefined && normalized === normalizeAnswer(step.normalizer, decoy);
     p.streak = g - p.lastWrongAt <= q.gauge.wrongStreakWindowMs ? p.streak + 1 : 1;
     p.lastWrongAt = g;
     let penalty = Math.min(q.gauge.wrongCap, q.gauge.wrongBase * q.gauge.wrongEscalation ** (p.streak - 1));
     if (ref.isMeta) penalty *= q.gauge.metaWrongMult;
     if (s.director?.active?.type === 'panic_mode') penalty *= q.gauge.panicWrongMult;
+    if (honeypot && q.honeypot.onHit === 'flag+penalty') penalty += q.honeypot.penalty;
     this.bump(penalty);
     p.wrongTimes = [...p.wrongTimes.filter((t) => g - t < q.submit.lockoutWindowMs), g];
     if (p.wrongTimes.length >= q.submit.lockoutWrongs) {
@@ -796,8 +801,10 @@ export class Room {
     s.telemetry.lastMistakeAt = g;
     s.stats.wrongs++;
     this.record('submit_wrong', { puzzleId: data.puzzleId, stepId: step.stepId, by: m.username, penalty, lockedOut: p.lockedUntil > g });
+    // The audit entry: the events row carries the team and the time; the team's own Black Box leaves it out.
+    if (honeypot) this.record('honeypot_hit', { puzzleId: data.puzzleId, stepId: step.stepId, role: this.consoleOf(m), by: m.username });
     const dir = s.director!;
-    if (g - s.murphy.lastPostMistakeAt >= 120000 && !dir.active && !dir.next?.said) {
+    if ((honeypot && q.honeypot.onHit === 'flag+murphy') || (g - s.murphy.lastPostMistakeAt >= 120000 && !dir.active && !dir.next?.said)) {
       s.murphy.lastPostMistakeAt = g;
       this.say('post_mistake', 'talk', now);
     }
