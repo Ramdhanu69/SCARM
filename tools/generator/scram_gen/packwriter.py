@@ -21,7 +21,7 @@ from .hashing import answer_hash, key_hash
 from .helpers import shuffled, token
 from .model import build_valid, content_hash, finalize
 from .normalize import normalize_answer
-from .records import OPS, RECORD_NAMES, RECORD_ZONES, RECORDS_USED_FROM, int_step, make_decoy, make_record, record_errors, with_record
+from .records import OPS, RECORD_NAMES, RECORD_VALUES, RECORD_ZONES, RECORDS_USED_FROM, int_step, make_decoy, make_record, record_errors, with_record
 from .sampler import ParamSampler
 from .seeds import hash32, instance_id, pack_salt, slot_stream, stream
 from .template import ROLES, VARIANT_K, VARIANTS
@@ -54,6 +54,8 @@ class Config:
     # Decoys and records (schemaVersion 2). False writes the schemaVersion 1 pack the server refuses; only
     # tests/test_legacy_zones.py uses it, to prove the puzzles under the new layer are byte for byte the old ones.
     honeypot_records: bool = True
+    # Inclusive range of the records' values; the transform's checks reject any value that goes wrong for a puzzle.
+    record_values: tuple[int, int] = RECORD_VALUES
 
 
 @dataclass
@@ -136,7 +138,7 @@ def build_team(master: int, team_key: str, attempt: int, cfg: Config, target: fl
             if position[zone_id] in RECORD_ZONES:
                 for j in range(len(templates_of[zone_id])):
                     sid = f"z{zone_id[1:].lower()}p{j + 1}"
-                    records[sid] = (position[zone_id], make_record(stream(master, team_key, "record:" + sid, *ext), next(names)))
+                    records[sid] = (position[zone_id], make_record(stream(master, team_key, "record:" + sid, *ext), next(names), cfg.record_values))
 
     def pick_record(template, slot_id: str, builds: dict, uses: list[dict], fragments: list[dict] | None) -> dict | None:
         """The three variants with one record applied, or None when the puzzle has no whole-number step or no

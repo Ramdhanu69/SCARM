@@ -26,7 +26,9 @@ RECORD_NAMES = (
     "Coolant Constant", "Turbine Offset", "Rod Margin", "Pump Factor", "Valve Index", "Steam Bias",
     "Grid Constant", "Core Offset", "Relay Factor", "Shield Margin", "Flux Index", "Feed Bias",
 )
-RECORD_VALUES = (2, 9)
+# The default inclusive range of a record's value (``Config.record_values``): two digits, so a team cannot guess it
+# in a few tries, yet easy to add or subtract in the head.
+RECORD_VALUES = (11, 89)
 OPS = ("add", "subtract")
 _FORMAT = re.compile(r"\s*\(format:[^()]*\)\.?\s*$")
 
@@ -39,8 +41,8 @@ def make_decoy(rng: np.random.Generator, built: BuiltInstance) -> str:
             return text
 
 
-def make_record(rng: np.random.Generator, name: str) -> dict:
-    return {"name": name, "value": int(rng.integers(RECORD_VALUES[0], RECORD_VALUES[1] + 1))}
+def make_record(rng: np.random.Generator, name: str, values: tuple[int, int] = RECORD_VALUES) -> dict:
+    return {"name": name, "value": int(rng.integers(values[0], values[1] + 1))}
 
 
 def int_step(built: BuiltInstance) -> int | None:
