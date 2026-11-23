@@ -589,14 +589,14 @@ export class RoomManager {
 
   // ---------------------------------------------------------------- Black Box
 
-  /** Per-team report built from the append-only events of the latest game. */
-  blackbox(room: Room) {
+  /** Per-team report built from the append-only events of the latest game. Honeypot flags are for the operators only. */
+  blackbox(room: Room, admin = false) {
     this.persist(false);
     const id = room.team.id;
     const rows = this.db.all<{ ts: number; kind: string; payload: string }>(
       `SELECT ts, kind, payload FROM events WHERE team_id = ? AND id >= (SELECT COALESCE(MAX(id), 0) FROM events WHERE team_id = ? AND kind = 'game_start') ORDER BY id`,
       id, id,
-    );
+    ).filter((r) => admin || r.kind !== 'honeypot_hit');
     const timeline: Record<string, any>[] = rows.map((r) => ({ ts: r.ts, kind: r.kind, ...(JSON.parse(r.payload) as Record<string, unknown>) }));
     const of = (kind: string) => timeline.filter((e) => e.kind === kind);
     const wrongByPuzzle: Record<string, number> = {};

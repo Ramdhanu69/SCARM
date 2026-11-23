@@ -134,7 +134,7 @@ export function buildHttp(
     const room = mgr.byKey.get(req.params.teamKey);
     if (!room || (!admin && auth!.room !== room)) return void res.status(admin ? 404 : 403).json({ error: admin ? 'unknown_team' : 'forbidden' });
     if (room.s.phase !== 'ENDED') return void res.status(409).json({ error: 'game_not_ended' });
-    return mgr.blackbox(room);
+    return mgr.blackbox(room, admin);
   });
 
   route('GET', '/api/join-info', () => ({ port: getPort(), urls: lanUrls(getPort()) }));
