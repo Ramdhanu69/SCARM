@@ -33,4 +33,13 @@ describe('sliceAt', () => {
     expect(slice(90, 3, 9.5, 10)).toBe(-1);
     expect(slice(90, 3, 10.5, 10)).toBe(1);
   });
+
+  it('splits the wheel into a top and a bottom half for two slices', () => {
+    expect(slice(0, 2)).toBe(0);
+    expect(slice(180, 2)).toBe(1);
+    expect(slice(89, 2)).toBe(0);
+    expect(slice(91, 2)).toBe(1);
+    expect(slice(269, 2)).toBe(1);
+    expect(slice(271, 2)).toBe(0);
+  });
 });
