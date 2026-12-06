@@ -2248,6 +2248,96 @@ tr[data-mark='3'] .tbl-mark {
   pointer-events: auto;
 }
 
+/*
+ * The idle circle: 32 logical pixels shown at 64 px. Calm until it is wanted: its disc is dimmed, and
+ * on hover, on focus and while the wheel is out it lights the way a slice does, cyan with a dark icon.
+ */
+.side-fab {
+  position: absolute;
+  right: 0;
+  top: calc(50% - 32px);
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ice);
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.side-fab-disc {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.side-fab .wheel-icon {
+  position: relative;
+}
+
+.side-fab-lit {
+  display: none;
+  opacity: 1;
+}
+
+.side-fab:hover .side-fab-lit,
+.side-fab:focus-visible .side-fab-lit,
+.side-fab[aria-expanded='true'] .side-fab-lit {
+  display: block;
+}
+
+.side-fab:hover,
+.side-fab:focus-visible,
+.side-fab[aria-expanded='true'] {
+  color: var(--ink0);
+}
+
+.side-fab:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 3px;
+}
+
+/* The circle's badges sit on its edge: teammates online top left, team hints left underneath, and an amber dot top right when MOTHER or the Manual has something new. */
+.side-badge {
+  position: absolute;
+  padding: 0 3px;
+  background: var(--ink0);
+  border: 1px solid var(--steel);
+  color: var(--ice);
+  font-family: var(--pixel);
+  font-size: 16px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+
+.side-badge-team {
+  top: -4px;
+  left: -6px;
+}
+
+.side-badge-hints {
+  bottom: -12px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.side-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 10px;
+  height: 10px;
+  background: var(--amber);
+  box-shadow: 0 0 0 2px var(--ink0);
+}
+
 /* --ring-size is the ring's canvas size in logical pixels (RING.size in console/wheel.ts), set by createRing; it is shown at a whole-number scale. */
 .wheel {
   position: absolute;
