@@ -362,7 +362,8 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
   back.addEventListener('keydown', (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const digit = Number(e.key);
-    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1);
+    if (e.key === 'Escape') close();
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1);
     else if (digit >= 1 && digit <= count) choose(digit - 1);
     else return; // Enter and Space press the focused slice button themselves
