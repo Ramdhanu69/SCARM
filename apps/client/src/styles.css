@@ -1385,6 +1385,13 @@ code.example {
   border-color: var(--red);
 }
 
+/* MOTHER's latest hint leads its section, in larger type with a cyan edge. */
+.hint-latest {
+  border-left-color: var(--cyan);
+  font-size: 17px;
+  line-height: 1.45;
+}
+
 .hint-card .hint-tier {
   display: block;
   font-family: var(--pixel);
