@@ -3,7 +3,7 @@
 import { confirmDialog, el } from '../ui/dom';
 import { calc, convert, formatNumber, guessBase, type Base } from './calc';
 import type { ConsoleStore } from './store';
-import { createWheel, TOOL_INFO, toolsButton, type ToolId } from './wheel';
+import type { ToolId } from './wheel';
 
 const NOTES_MAX = 4000;
 const HISTORY = 4;
@@ -116,7 +116,7 @@ function converter(): Converter {
 }
 
 export interface ToolBodies {
-  /** The content of each tool in a `.tool-body` box, hidden until it is shown. The wheel's floating panel holds them. */
+  /** The content of each tool in a `.tool-body` box, hidden until it is shown. The console wheel's box holds them. */
   bodies: Record<ToolId, HTMLElement>;
   /** Puts `seed` into the converter and focuses the field it fits. */
   loadConverter(seed: string): void;
@@ -132,79 +132,3 @@ export function toolBodies(store: ConsoleStore): ToolBodies {
   };
 }
 
-/** The floating panel next to the Tools button: a title bar with a Close button over the tool bodies. Hidden until a tool is shown. */
-export function toolWindow(bodies: Record<ToolId, HTMLElement>): { node: HTMLElement; title: HTMLElement; close: HTMLButtonElement } {
-  const title = el('h4', { class: 'section-title tool-panel-title', id: 'tool-panel-title' });
-  const close = el('button', { class: 'btn btn-ghost btn-small', type: 'button', text: 'Close', title: 'Close (Esc)' });
-  const node = el(
-    'section',
-    { class: 'tool-panel', role: 'group', 'aria-labelledby': 'tool-panel-title', hidden: true },
-    el('header', { class: 'panel-head tool-panel-head' }, title, el('span', { class: 'spacer' }), close),
-    ...TOOL_INFO.map((t) => bodies[t.id]),
-  );
-  return { node, title, close };
-}
-
-export interface ToolsPanel {
-  node: HTMLElement;
-  /** Opens the converter and loads `seed` (the text the player selected) into it. */
-  openConverter(seed: string): void;
-}
-
-export function toolsPanel(store: ConsoleStore): ToolsPanel {
-  const { bodies, loadConverter } = toolBodies(store);
-  const { node: panel, title, close } = toolWindow(bodies);
-  const button = toolsButton();
-  const node = el('section', { class: 'tools', 'aria-label': 'Tools' }, button, panel);
-
-  /** Shows one tool in the floating panel (or none) and keeps which one in the console's store, so a reload brings it back. */
-  const show = (id: ToolId | null, focus: boolean): void => {
-    store.set('tool:open', id ?? undefined);
-    panel.hidden = id === null;
-    for (const t of TOOL_INFO) bodies[t.id].hidden = t.id !== id;
-    if (id === null) return;
-    title.textContent = TOOL_INFO.find((t) => t.id === id)!.label;
-    if (focus) bodies[id].querySelector<HTMLElement>('textarea, input')?.focus();
-  };
-  const wheel = createWheel({ items: TOOL_INFO, host: node, button, onChoose: (id) => show(id, true) });
-  button.addEventListener('click', (e) => wheel.open(e.detail === 0)); // detail 0: Enter or Space, not the mouse
-  const hide = (): void => {
-    show(null, false);
-    button.focus();
-  };
-  close.addEventListener('click', hide);
-  // Esc inside the panel closes the panel only; the console behind it stays open.
-  panel.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape') return;
-    e.preventDefault();
-    e.stopPropagation();
-    hide();
-  });
-
-  // T opens the wheel from anywhere in this console, unless the player is typing or the tutorial is on top.
-  const onKey = (e: KeyboardEvent): void => {
-    if (!node.isConnected) {
-      document.removeEventListener('keydown', onKey); // this console was replaced or closed
-      return;
-    }
-    if (e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || wheel.isOpen) return;
-    const target = e.target;
-    if (!(target instanceof Element) || !node.closest('.overlay')?.contains(target)) return;
-    if (target.closest('input, textarea, select, [contenteditable="true"], .tutorial')) return;
-    e.preventDefault();
-    wheel.open(true);
-  };
-  document.addEventListener('keydown', onKey);
-
-  const saved = TOOL_INFO.find((t) => t.id === store.get<string>('tool:open'))?.id;
-  if (saved) show(saved, false);
-
-  return {
-    node,
-    openConverter(seed) {
-      wheel.close();
-      show('convert', false);
-      loadConverter(seed);
-    },
-  };
-}
