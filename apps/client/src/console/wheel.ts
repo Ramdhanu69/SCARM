@@ -1,5 +1,6 @@
 // The tools wheel: a GTA-style radial menu for the console tools. This file holds the pure geometry,
 // the table of tools with their pixel icons, and the DOM of the wheel. Nothing here touches the server.
+import { ctx2d, makeCanvas } from '../engine/canvas';
 import { svg } from '../ui/dom';
 
 /** One id per tool. The wheel shows one slice per entry of TOOL_INFO, in table order. */
@@ -149,4 +150,20 @@ export function iconSvg(rows: Bitmap): SVGSVGElement {
     { class: 'wheel-icon', viewBox: `0 0 ${rows[0]!.length} ${rows.length}`, 'shape-rendering': 'crispEdges', 'aria-hidden': 'true', focusable: 'false' },
     svg('path', { d: iconPath(rows), fill: 'currentColor' }),
   );
+}
+
+/** A square canvas painted pixel by pixel. `colour(x, y)` is a #rrggbb string, or null to leave the pixel clear. */
+function paint(size: number, colour: (x: number, y: number) => string | null): HTMLCanvasElement {
+  const canvas = makeCanvas(size, size);
+  const ctx = ctx2d(canvas);
+  const img = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const c = colour(x, y);
+      if (!c) continue;
+      img.data.set([parseInt(c.slice(1, 3), 16), parseInt(c.slice(3, 5), 16), parseInt(c.slice(5, 7), 16), 255], (y * size + x) * 4);
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return canvas;
 }
