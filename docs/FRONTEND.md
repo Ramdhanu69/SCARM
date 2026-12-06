@@ -58,7 +58,8 @@ in, the ring keys, and the tool table), `side` (the console wheel's `SIDE_INFO`,
 | 1 2 3 4                | Use an ability (only the one of your console works) |
 | M                      | Mute / unmute                                       |
 | H                      | Controls help                                       |
-| T                      | Tools wheel (in a console, when no field has focus) |
+| T                      | Tools ring (in a console, when no field has focus)  |
+| 1 to 5 (in a console)  | Open Team, MOTHER, Items, Manual, or the tools ring |
 | F3 or backtick         | Debug overlay                                       |
 
 Typing in a form field never moves the character. Every HUD control is also a real button, so the
