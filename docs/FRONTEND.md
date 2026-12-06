@@ -43,7 +43,8 @@ npm run lint                       # root lint covers the client
 Test files in `apps/client/test`: `sync` (state sync), `blocks` (block renderers), `answer` (answer
 formats), `guide` (briefings and checklists), `table` (sort, search, marks), `diagram` (table to
 graph, connections, arrow routing, the view), `calc` (calculator and base converter), `store`
-(per-console storage and teammate status), `join` (join address and the Copy link button).
+(per-console storage and teammate status), `join` (join address and the Copy link button), `wheel` (which wedge of the tools wheel a point is
+in, and the tool table).
 
 ## Player controls
 
