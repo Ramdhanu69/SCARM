@@ -1,5 +1,7 @@
-// The tools wheel: a GTA-style radial menu for the console tools. This file holds the pure geometry,
-// the table of tools with their pixel icons, and the DOM of the wheel. Nothing here touches the server.
+// The wheel engine: a GTA-style radial menu. This file holds the slice config, the pure geometry
+// (sliceAt), the ring keys, the drawing of rings and discs, the DOM of one ring (createRing), and the
+// table of tools with their pixel icons. The console wheel in sideWheel.ts builds both of its rings
+// from it. Nothing here touches the server.
 import { ctx2d, makeCanvas } from '../engine/canvas';
 import { PAL } from '../gfx/palette';
 import { el, svg } from '../ui/dom';
@@ -33,11 +35,6 @@ export type ToolInfo = SliceConfig<ToolId>;
 /** The wheel takes 2 to 8 slices; the layout is worked out from the count. */
 export const MIN_SLICES = 2;
 export const MAX_SLICES = 8;
-
-/** The ring is drawn on a canvas of WHEEL_SIZE logical pixels; the hub (a dead zone) and the rim are radii in the same units. */
-export const WHEEL_SIZE = 160;
-export const HUB_RADIUS = 28;
-export const RIM_RADIUS = 76;
 
 /**
  * The sizes of a ring, in logical pixels: the square canvas it is drawn on, the hub (a dead zone in the
