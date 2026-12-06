@@ -219,6 +219,22 @@ export function sliceCentre(i: number, count: number): { left: number; top: numb
   return { left: 50 + Math.sin(angle) * reach, top: 50 - Math.cos(angle) * reach };
 }
 
+// ---------------------------------------------------------------- the round button
+
+/** Diameter of the round Tools button, in logical pixels. */
+export const BUTTON_SIZE = 17;
+
+/** A pixel circle with a one pixel rim, painted in the idle or the lit colours of the ring. */
+function drawDisc(lit: boolean): HTMLCanvasElement {
+  const mid = BUTTON_SIZE / 2;
+  const set = lit ? LIT : IDLE;
+  return paint(BUTTON_SIZE, (x, y) => {
+    const r = Math.hypot(x + 0.5 - mid, y + 0.5 - mid);
+    if (r >= mid) return null;
+    return r >= mid - 1 ? set.rim : set.fill;
+  });
+}
+
 // ---------------------------------------------------------------- the wheel
 
 export interface WheelOptions {
