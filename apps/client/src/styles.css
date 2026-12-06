@@ -2470,6 +2470,32 @@ tr[data-mark='3'] .tbl-mark {
   color: var(--ink0);
 }
 
+/* The panel of the chosen tool floats above the round button, over the console. It uses the .panel-head bar. */
+.tool-panel {
+  position: absolute;
+  right: 14px;
+  bottom: 92px;
+  z-index: 3;
+  width: min(340px, calc(100% - 28px));
+  max-height: calc(100% - 120px);
+  overflow: auto;
+  background: var(--ink1);
+  border: 1px solid var(--white);
+  box-shadow: var(--glow);
+}
+
+.tool-panel-head {
+  padding: 6px 10px;
+}
+
+.tool-panel-title {
+  margin: 0;
+}
+
+.tool-panel .tool-body {
+  padding-top: 10px;
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
