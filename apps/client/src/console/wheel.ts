@@ -75,3 +75,33 @@ const ICON_CONVERT: Bitmap = [
   '..#.........',
   '...#........',
 ];
+
+// ---------------------------------------------------------------- the tools
+
+/** One entry per slice, in the order they sit on the wheel (first at the top, then clockwise). */
+export const TOOL_INFO: readonly ToolInfo[] = [
+  {
+    id: 'notes',
+    label: 'Notes',
+    icon: ICON_NOTES,
+    what: 'Private scratchpad.',
+    does: 'Keeps your text after a reload; teammates cannot see it.',
+    useIt: 'Write down codes, readings and what MOTHER said.',
+  },
+  {
+    id: 'calc',
+    label: 'Calculator',
+    icon: ICON_CALC,
+    what: 'Expression calculator.',
+    does: 'Handles + - * / ^ mod xor and or << >> and brackets; 0x and 0b numbers; shows hex and binary of the result.',
+    useIt: 'Any puzzle that needs arithmetic or a record from your Manual.',
+  },
+  {
+    id: 'convert',
+    label: 'Converter',
+    icon: ICON_CONVERT,
+    what: 'Hex, decimal and binary converter.',
+    does: 'Type in any field and the others follow; several values at once work.',
+    useIt: 'Binary and hex puzzles. Select text in a puzzle to load it here.',
+  },
+];
