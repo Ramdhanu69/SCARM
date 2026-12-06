@@ -2388,6 +2388,16 @@ tr[data-mark='3'] .tbl-mark {
   color: var(--white);
 }
 
+/* On a wide screen the tooltip sits beside the wheel instead of under it. */
+@media (min-width: 1200px) {
+  .wheel-tip {
+    position: absolute;
+    top: 50%;
+    left: calc(100% + 24px);
+    transform: translateY(-50%);
+  }
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
