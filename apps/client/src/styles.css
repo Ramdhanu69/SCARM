@@ -2410,6 +2410,12 @@ tr[data-mark='3'] .tbl-mark {
   }
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .wheel-tip-text {
+    animation: none;
+  }
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
