@@ -259,11 +259,11 @@ export function sliceCentre(g: RingGeometry, i: number, count: number): { left: 
 /** Diameter of the round Tools button, in logical pixels. */
 export const BUTTON_SIZE = 17;
 
-/** A pixel circle with a one pixel rim, painted in the idle or the lit colours of the ring. */
-function drawDisc(lit: boolean): HTMLCanvasElement {
-  const mid = BUTTON_SIZE / 2;
+/** A pixel circle `size` logical pixels across with a one pixel rim, painted in the idle or the lit colours of the ring. */
+export function drawDisc(size: number, lit: boolean): HTMLCanvasElement {
+  const mid = size / 2;
   const set = lit ? LIT : IDLE;
-  return paint(BUTTON_SIZE, (x, y) => {
+  return paint(size, (x, y) => {
     const r = Math.hypot(x + 0.5 - mid, y + 0.5 - mid);
     if (r >= mid) return null;
     return r >= mid - 1 ? set.rim : set.fill;
@@ -272,9 +272,9 @@ function drawDisc(lit: boolean): HTMLCanvasElement {
 
 /** The round pixel button that opens the wheel: the idle disc, the lit disc (shown by CSS on hover and focus) and the word Tools. */
 export function toolsButton(): HTMLButtonElement {
-  const idle = drawDisc(false);
+  const idle = drawDisc(BUTTON_SIZE, false);
   idle.className = 'tools-fab-disc pix';
-  const lit = drawDisc(true);
+  const lit = drawDisc(BUTTON_SIZE, true);
   lit.className = 'tools-fab-disc tools-fab-lit pix';
   return el(
     'button',
