@@ -4,7 +4,9 @@
 // the chosen section. The sections are built and kept up to date by overlay.ts and tools.ts; this file
 // only moves their nodes into its box.
 import { el } from '../ui/dom';
-import { ICON_BACK, ICON_HUB, IDLE, nextStage, sideSlices, TOOLS_SLICE, type RingName, type SideStatus, type Stage, type StageEvent } from './side';
+import { ICON_BACK, ICON_CLOSE, ICON_HUB, IDLE, nextStage, SIDE_INFO, sideSlices, TOOLS_SLICE, type RingName, type SideId, type SideStatus, type Stage, type StageEvent } from './side';
+import type { ConsoleStore } from './store';
+import { toolBodies } from './tools';
 import { createRing, drawDisc, iconSvg, RING, TOOL_INFO, type Ring } from './wheel';
 
 /** Diameter of the idle circle, in logical pixels. It is shown at twice that: 64 px. */
@@ -45,31 +47,74 @@ function circleLabel(s: SideStatus): string {
   return `Console wheel: ${s.online} of ${s.seats} online, ${s.hintsLeft} of ${s.hintsLimit} hints left${news.length ? `, ${news.join(', ')}` : ''}`;
 }
 
+interface Box {
+  node: HTMLElement;
+  title: HTMLElement;
+  body: HTMLElement;
+  back: HTMLButtonElement;
+  close: HTMLButtonElement;
+}
+
+/** The square box a section opens in: BACK at the top left, the section's name, a close button, and the section under them. */
+function sectionBox(): Box {
+  const back = el('button', { class: 'btn btn-small side-box-back', type: 'button', title: 'Back to the wheel (Esc)' }, iconSvg(ICON_BACK), el('span', { text: 'Back' }));
+  const title = el('h4', { class: 'side-box-title', id: 'side-box-title' });
+  const close = el('button', { class: 'btn btn-ghost btn-small side-box-close', type: 'button', title: 'Close', 'aria-label': 'Close' }, iconSvg(ICON_CLOSE));
+  const body = el('div', { class: 'side-box-body' });
+  const node = el('section', { class: 'side-box', role: 'group', 'aria-labelledby': 'side-box-title', tabindex: -1, hidden: true }, el('header', { class: 'side-box-head' }, back, title, close), body);
+  return { node, title, body, back, close };
+}
+
+/** The sections of the console ring that open in the box. Tools opens the tools ring instead. */
+export type SectionId = Exclude<SideId, 'tools'>;
+
 export interface SideWheelOptions {
   /** The console panel. The wheel is fixed over the game, but lives in the panel so its focus trap and Esc reach it. */
   host: HTMLElement;
+  /** The sections the console builds and keeps up to date. The box shows them as they are. */
+  sections: Record<SectionId, HTMLElement>;
+  /** The console's store, for the tools. */
+  store: ConsoleStore;
+  /** A section was shown in the box, so what is new in it has been seen. */
+  onShow(id: SectionId): void;
 }
 
 export interface SideWheel {
   /** New badges and descriptions from the live view. */
   update(s: SideStatus): void;
+  /** The section the box shows, if any. */
+  readonly shown: SectionId | null;
   /** Takes the wheel out of the console. */
   remove(): void;
 }
 
-export function createSideWheel({ host }: SideWheelOptions): SideWheel {
+export function createSideWheel({ host, sections, store, onShow }: SideWheelOptions): SideWheel {
+  const { bodies } = toolBodies(store);
   const rings: Record<RingName, Ring<string>> = {
     side: createRing({ name: 'side', label: 'Console', slices: sideSlices(NO_STATUS), geometry: RING, hub: { icon: ICON_HUB, text: '', label: 'Close the wheel' } }),
     tools: createRing({ name: 'tools', label: 'Tools', slices: TOOL_INFO, geometry: RING, hub: { icon: ICON_BACK, text: 'Back', label: 'Back to the console wheel' } }),
   };
   const circle = idleCircle();
-  const node = el('div', { class: 'side-wheel', 'data-stage': 'idle', 'data-ring': 'side' }, rings.side.node, rings.tools.node, circle.node, rings.side.tip, rings.tools.tip);
+  const box = sectionBox();
+  const node = el('div', { class: 'side-wheel', 'data-stage': 'idle', 'data-ring': 'side' }, rings.side.node, rings.tools.node, circle.node, rings.side.tip, rings.tools.tip, box.node);
   host.append(node);
 
   let stage: Stage = IDLE;
   const expanded = (): boolean => stage.kind === 'ring' || stage.kind === 'preview';
+  const shownSection = (): SectionId | null => (stage.kind === 'open' && stage.ring === 'side' ? (SIDE_INFO[stage.slice]!.id as SectionId) : null);
 
-  /** Shows the stage: which ring is out, which slice is lit. Everything is drawn already; this only flips classes and flags. */
+  /** Puts the open section, or the open tool, into the box. The node is moved, not copied: it keeps what was typed in it. */
+  const fillBox = (): void => {
+    const tool = stage.ring === 'tools' ? TOOL_INFO[stage.slice]! : null;
+    const section = shownSection();
+    const content = tool ? bodies[tool.id] : sections[section!];
+    content.hidden = false;
+    if (box.body.firstElementChild !== content) box.body.replaceChildren(content);
+    box.title.textContent = tool ? tool.fullName : SIDE_INFO[stage.slice]!.fullName;
+    if (section) onShow(section);
+  };
+
+  /** Shows the stage: which ring is out, which slice is lit, what the box holds. Everything is drawn already; this only flips classes and flags. */
   const render = (): void => {
     node.dataset.stage = stage.kind;
     node.dataset.ring = stage.ring;
@@ -79,6 +124,8 @@ export function createSideWheel({ host }: SideWheelOptions): SideWheel {
       rings[name].light(on && stage.kind === 'preview' ? stage.slice : -1);
     }
     circle.node.setAttribute('aria-expanded', String(stage.kind !== 'idle'));
+    box.node.hidden = stage.kind !== 'open';
+    if (stage.kind === 'open') fillBox();
   };
   const go = (e: StageEvent): void => {
     const next = nextStage(stage, e, TOOLS_SLICE);
@@ -112,6 +159,8 @@ export function createSideWheel({ host }: SideWheelOptions): SideWheel {
     if (e.detail !== 0 && expanded()) return;
     go({ type: 'hub' });
   });
+  box.back.addEventListener('click', () => go({ type: 'back' }));
+  box.close.addEventListener('click', () => go({ type: 'close' }));
   const onDown = (e: PointerEvent): void => {
     if (expanded() && !node.contains(e.target as Node)) go({ type: 'outside' });
   };
@@ -124,6 +173,9 @@ export function createSideWheel({ host }: SideWheelOptions): SideWheel {
       circle.hints.textContent = `${s.hintsLeft}/${s.hintsLimit}`;
       circle.dot.hidden = !(s.newHint || s.newRecord);
       circle.node.setAttribute('aria-label', circleLabel(s));
+    },
+    get shown() {
+      return shownSection();
     },
     remove() {
       host.removeEventListener('pointerdown', onDown);
