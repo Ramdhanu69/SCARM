@@ -1,0 +1,20 @@
+// The tools wheel: a GTA-style radial menu for the console tools. This file holds the pure geometry,
+// the table of tools with their pixel icons, and the DOM of the wheel. Nothing here touches the server.
+
+/** One id per tool. The wheel shows one slice per entry of TOOL_INFO, in table order. */
+export type ToolId = 'notes' | 'calc' | 'convert';
+
+/** Pixel art as rows of text: `#` is a pixel, anything else is empty. Every row has the same length. */
+export type Bitmap = readonly string[];
+
+export interface ToolInfo {
+  id: ToolId;
+  label: string;
+  icon: Bitmap;
+  /** What the tool is. */
+  what: string;
+  /** What it does. */
+  does: string;
+  /** Where in the game it helps. */
+  useIt: string;
+}
