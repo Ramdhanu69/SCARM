@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sliceAt, TOOL_INFO, type ToolId } from '../src/console/wheel';
+import { createRing, ringKey, RING, sliceAt, stepSlice, TOOL_INFO, type ToolId } from '../src/console/wheel';
 
 // Typed so that adding a ToolId without listing it here is a compile error.
 const TOOL_IDS = Object.keys({ notes: true, calc: true, convert: true } satisfies Record<ToolId, true>) as ToolId[];
@@ -46,12 +46,97 @@ describe('sliceAt', () => {
     expect(slice(271, 2)).toBe(0);
   });
 
+  it('finds each of the five console wedges at its centre: 0, 72, 144, 216 and 288 degrees', () => {
+    for (let k = 0; k < 5; k++) expect(slice(k * 72, 5)).toBe(k);
+  });
+
+  it('switches between the five console wedges at 36 degrees either side of each centre', () => {
+    expect(slice(35, 5)).toBe(0);
+    expect(slice(37, 5)).toBe(1);
+    expect(slice(107, 5)).toBe(1);
+    expect(slice(109, 5)).toBe(2);
+    expect(slice(323, 5)).toBe(4);
+    expect(slice(325, 5)).toBe(0);
+    // Exactly on a boundary belongs to the slice clockwise of it. 45 degrees is exact in floating point.
+    expect(sliceAt(1, -1, 4, 0)).toBe(1);
+  });
+
+  it('keeps the hub of the console ring a dead zone', () => {
+    expect(slice(72, 5, RING.hub - 0.5, RING.hub)).toBe(-1);
+    expect(slice(72, 5, RING.hub + 0.5, RING.hub)).toBe(1);
+  });
+
   it('finds every wedge centre for eight slices and switches at 22.5 degrees', () => {
     for (let k = 0; k < 8; k++) expect(slice(k * 45, 8)).toBe(k);
     expect(slice(22, 8)).toBe(0);
     expect(slice(23, 8)).toBe(1);
     expect(slice(337, 8)).toBe(7);
     expect(slice(338, 8)).toBe(0);
+  });
+});
+
+describe('createRing().pointed', () => {
+  // The ring shown at twice its logical size, with its box at the top-left of the page.
+  const scale = 2;
+  const ring = createRing({ name: 'test', label: 'Test', slices: TOOL_INFO.slice(0, 3).concat(TOOL_INFO.slice(0, 2)).map((t, i) => ({ ...t, id: `s${i}` })), geometry: RING, hub: { icon: TOOL_INFO[0]!.icon, text: '', label: 'Back' } });
+  ring.node.getBoundingClientRect = () => ({ left: 0, top: 0, width: RING.size * scale, height: RING.size * scale }) as DOMRect;
+  const pointer = (deg: number, r: number): MouseEvent => {
+    const [dx, dy] = at(deg, r * scale);
+    const mid = (RING.size * scale) / 2;
+    return { clientX: mid + dx, clientY: mid + dy } as MouseEvent;
+  };
+
+  it('finds the slice of each wedge centre between the hub and the rim', () => {
+    const mid = (RING.hub + RING.rim) / 2;
+    for (let k = 0; k < 5; k++) expect(ring.pointed(pointer(k * 72, mid))).toBe(k);
+  });
+
+  it('answers -1 in the hub and null outside the rim', () => {
+    expect(ring.pointed(pointer(0, 0))).toBe(-1);
+    expect(ring.pointed(pointer(90, RING.hub - 1))).toBe(-1);
+    expect(ring.pointed(pointer(72, RING.rim + 1))).toBeNull();
+    expect(ring.pointed(pointer(200, RING.rim + RING.reach + 4))).toBeNull();
+  });
+
+  it('lets only the lit slice reach past the rim', () => {
+    ring.light(1);
+    expect(ring.pointed(pointer(72, RING.rim + 2))).toBe(1);
+    expect(ring.pointed(pointer(144, RING.rim + 2))).toBeNull();
+    expect(ring.pointed(pointer(72, RING.rim + RING.reach + 1))).toBeNull();
+    ring.light(-1);
+    expect(ring.pointed(pointer(72, RING.rim + 2))).toBeNull();
+  });
+});
+
+describe('ringKey and stepSlice', () => {
+  const key = (k: string, more: Partial<KeyboardEvent> = {}): Parameters<typeof ringKey>[0] => ({ key: k, shiftKey: false, ctrlKey: false, metaKey: false, altKey: false, ...more });
+
+  it('moves with the arrows and Tab, goes back with Esc and chooses with a number key', () => {
+    expect(ringKey(key('ArrowRight'), 5)).toEqual({ move: 1 });
+    expect(ringKey(key('ArrowDown'), 5)).toEqual({ move: 1 });
+    expect(ringKey(key('ArrowLeft'), 5)).toEqual({ move: -1 });
+    expect(ringKey(key('ArrowUp'), 5)).toEqual({ move: -1 });
+    expect(ringKey(key('Tab'), 5)).toEqual({ move: 1 });
+    expect(ringKey(key('Tab', { shiftKey: true }), 5)).toEqual({ move: -1 });
+    expect(ringKey(key('Escape'), 5)).toBe('back');
+    expect(ringKey(key('1'), 5)).toEqual({ choose: 0 });
+    expect(ringKey(key('5'), 5)).toEqual({ choose: 4 });
+  });
+
+  it('leaves Enter, Space, numbers past the ring, 0 and modified keys alone', () => {
+    expect(ringKey(key('Enter'), 5)).toBeNull();
+    expect(ringKey(key(' '), 5)).toBeNull();
+    expect(ringKey(key('4'), 3)).toBeNull();
+    expect(ringKey(key('0'), 5)).toBeNull();
+    expect(ringKey(key('2', { ctrlKey: true }), 5)).toBeNull();
+  });
+
+  it('steps round the ring, starting at the first or the last from no slice', () => {
+    expect(stepSlice(-1, 1, 5)).toBe(0);
+    expect(stepSlice(-1, -1, 5)).toBe(4);
+    expect(stepSlice(4, 1, 5)).toBe(0);
+    expect(stepSlice(0, -1, 5)).toBe(4);
+    expect(stepSlice(2, 1, 5)).toBe(3);
   });
 });
 
