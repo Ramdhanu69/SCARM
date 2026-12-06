@@ -1,5 +1,6 @@
 // The tools wheel: a GTA-style radial menu for the console tools. This file holds the pure geometry,
 // the table of tools with their pixel icons, and the DOM of the wheel. Nothing here touches the server.
+import { svg } from '../ui/dom';
 
 /** One id per tool. The wheel shows one slice per entry of TOOL_INFO, in table order. */
 export type ToolId = 'notes' | 'calc' | 'convert';
@@ -121,4 +122,31 @@ export function sliceAt(dx: number, dy: number, count: number, innerRadius: numb
   if (angle < 0) angle += turn;
   const width = turn / count;
   return Math.floor((angle + width / 2) / width) % count;
+}
+
+// ---------------------------------------------------------------- drawing
+
+/** The bitmap as one SVG path: a rectangle for each run of pixels in a row. */
+export function iconPath(rows: Bitmap): string {
+  const parts: string[] = [];
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length; x++) {
+      if (row[x] !== '#') continue;
+      let end = x;
+      while (row[end + 1] === '#') end++;
+      const run = end - x + 1;
+      parts.push(`M${x} ${y}h${run}v1h-${run}z`);
+      x = end;
+    }
+  });
+  return parts.join('');
+}
+
+/** A crisp, pixel-exact icon. It takes the text colour (`currentColor`), so a lit slice recolours it. */
+export function iconSvg(rows: Bitmap): SVGSVGElement {
+  return svg(
+    'svg',
+    { class: 'wheel-icon', viewBox: `0 0 ${rows[0]!.length} ${rows.length}`, 'shape-rendering': 'crispEdges', 'aria-hidden': 'true', focusable: 'false' },
+    svg('path', { d: iconPath(rows), fill: 'currentColor' }),
+  );
 }
