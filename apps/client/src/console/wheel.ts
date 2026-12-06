@@ -317,6 +317,126 @@ function tipText(info: SliceConfig, id: string): HTMLElement {
   return el('div', { class: 'wheel-tip-text', id, hidden: true }, el('p', { class: 'wheel-tip-name', text: info.fullName }), body);
 }
 
+/** What a screen reader says for a slice: its full name, and its badge when it has one. */
+const sliceLabel = (info: SliceConfig): string => (info.badge ? `${info.fullName}, ${info.badge}` : info.fullName);
+
+export interface RingOptions<Id extends string> {
+  /** Names the ring in the page: `data-ring` and the prefix of its element ids. */
+  name: string;
+  /** What a screen reader calls the menu. */
+  label: string;
+  /** One slice per entry, up to MAX_SLICES, in ring order. */
+  slices: readonly SliceConfig<Id>[];
+  geometry: RingGeometry;
+  /** The button in the hub: its icon, a short word under it (may be empty) and what a screen reader calls it. */
+  hub: { icon: Bitmap; text: string; label: string };
+}
+
+export interface Ring<Id extends string> {
+  /** The ring: its canvases, the hub button and a menu with one menuitem per slice. */
+  node: HTMLElement;
+  /** The description box of the lit slice, hidden while no slice is lit. The caller places it. */
+  tip: HTMLElement;
+  menu: HTMLElement;
+  hub: HTMLButtonElement;
+  /** One menuitem button per slice, in ring order. */
+  items: readonly HTMLButtonElement[];
+  ids: readonly Id[];
+  /** Where a pointer is: a slice index, -1 in the hub, or null outside the ring. The reach of the lit slice counts as inside. */
+  pointed(e: MouseEvent): number | null;
+  /** Lights slice `i`, or none for -1: shows its reaching layer, marks its button and shows its text. Nothing is redrawn. */
+  light(i: number): void;
+  /** New descriptions and badges for the same slices in the same order. Only text changes. */
+  setTexts(slices: readonly SliceConfig<Id>[]): void;
+}
+
+/**
+ * One ring of the wheel engine, built once. Pointer hits are decided by angle (`pointed`, from `sliceAt`),
+ * not by the slice buttons, which let the pointer through; they carry focus, the keyboard and the
+ * accessible names. What a pointer or a key does is up to the caller.
+ */
+export function createRing<Id extends string>({ name, label, slices, geometry: g, hub }: RingOptions<Id>): Ring<Id> {
+  const list = slices.slice(0, MAX_SLICES);
+  const count = list.length;
+  const tipId = (id: string): string => `${name}-tip-${id}`;
+
+  const badges = list.map((info) => el('span', { class: 'wheel-badge', text: info.badge ?? '', hidden: !info.badge }));
+  const items = list.map((info, i) => {
+    const { left, top } = sliceCentre(g, i, count);
+    return el(
+      'button',
+      {
+        class: 'wheel-slice',
+        type: 'button',
+        role: 'menuitem',
+        tabindex: -1,
+        'aria-label': sliceLabel(info),
+        'aria-keyshortcuts': String(i + 1),
+        'aria-describedby': tipId(info.id),
+        'data-slice': String(i),
+        style: { left: `${left}%`, top: `${top}%` },
+      },
+      iconSvg(info.icon),
+      el('span', { class: 'wheel-label', text: info.label }),
+      badges[i],
+    );
+  });
+  const menu = el('div', { class: 'wheel-menu', role: 'menu', 'aria-label': label, tabindex: -1 }, ...items);
+  const hubButton = el('button', { class: 'wheel-hub', type: 'button', tabindex: -1, 'aria-label': hub.label }, iconSvg(hub.icon), hub.text ? el('span', { class: 'wheel-label', text: hub.text }) : null);
+
+  // The idle ring, and on top of it one lit ring per slice, each shown by toggling `hidden`. All drawn once.
+  const idle = drawRing(g, count, null);
+  idle.className = 'wheel-canvas pix';
+  const lits = list.map((_, i) => {
+    const c = drawRing(g, count, i);
+    c.className = 'wheel-canvas wheel-lit pix';
+    c.hidden = true;
+    return c;
+  });
+  const node = el('div', { class: 'wheel', 'data-ring': name, style: { '--ring-size': String(g.size) } }, idle, ...lits, hubButton, menu);
+
+  // One block of text per slice. A block is shown by clearing its `hidden`, which starts its fade-in again each time.
+  const texts = list.map((info) => tipText(info, tipId(info.id)));
+  const tip = el('div', { class: 'wheel-tip', 'data-ring': name, hidden: true }, ...texts);
+
+  let lit = -1;
+  return {
+    node,
+    tip,
+    menu,
+    hub: hubButton,
+    items,
+    ids: list.map((info) => info.id),
+    pointed(e) {
+      const box = node.getBoundingClientRect();
+      const toLogical = g.size / box.width;
+      const dx = (e.clientX - box.left - box.width / 2) * toLogical;
+      const dy = (e.clientY - box.top - box.height / 2) * toLogical;
+      const r = Math.hypot(dx, dy);
+      const i = sliceAt(dx, dy, count, g.hub);
+      if (r >= g.rim + g.reach || (r >= g.rim && i !== lit)) return null; // past the rim only the lit slice reaches
+      return i;
+    },
+    light(i) {
+      lit = i;
+      lits.forEach((c, k) => (c.hidden = k !== i));
+      items.forEach((b, k) => b.classList.toggle('is-lit', k === i));
+      texts.forEach((t, k) => (t.hidden = k !== i));
+      tip.hidden = i < 0;
+    },
+    setTexts(next) {
+      next.slice(0, count).forEach((info, i) => {
+        const badge = info.badge ?? '';
+        if (badges[i]!.textContent !== badge) badges[i]!.textContent = badge;
+        badges[i]!.hidden = !badge;
+        items[i]!.setAttribute('aria-label', sliceLabel(info));
+        const line = texts[i]!.querySelector('.wheel-tip-line');
+        if (line && typeof info.description === 'string' && line.textContent !== info.description) line.textContent = info.description;
+      });
+    },
+  };
+}
+
 export interface WheelOptions {
   /** One slice per entry, up to MAX_SLICES, in wheel order. */
   items: readonly ToolInfo[];
