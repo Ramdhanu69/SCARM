@@ -276,7 +276,6 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     if (s === sig.team) return;
     sig.team = s;
     clear(teamBox);
-    teamBox.append(el('h4', { class: 'section-title', text: 'Your team' }));
     const list = el('ul', { class: 'team-list' });
     for (const r of rows) {
       const name = r.username ?? r.aux ?? null;
@@ -539,7 +538,6 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     if (s === sig.inv) return;
     sig.inv = s;
     clear(invBox);
-    invBox.append(el('h4', { class: 'section-title', text: 'Items on this console' }));
     if (v.inventory.length === 0) return void invBox.append(el('p', { class: 'muted', text: 'Nothing yet. Solved puzzles deliver fragments here; a solved zone meta delivers a SCRAM key.' }));
     const zoneNo = (id: string): number => v.zones.findIndex((z) => z.id === id) + 1;
     for (const item of v.inventory) {
