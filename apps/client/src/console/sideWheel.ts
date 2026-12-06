@@ -7,7 +7,7 @@ import { el } from '../ui/dom';
 import { ICON_BACK, ICON_CLOSE, ICON_HUB, IDLE, nextStage, pageCount, pageOfItem, PAGING, SIDE_INFO, sideSlices, TOOLS_SLICE, type Paging, type RingName, type SideId, type SideStatus, type Stage, type StageEvent } from './side';
 import type { ConsoleStore } from './store';
 import { toolBodies } from './tools';
-import { createRing, drawDisc, iconSvg, RING, TOOL_INFO, type Ring } from './wheel';
+import { createRing, drawDisc, iconSvg, RING, ringKey, stepSlice, TOOL_INFO, type Ring, type RingKey } from './wheel';
 
 /** Diameter of the idle circle, in logical pixels. It is shown at twice that: 64 px. */
 const CIRCLE_SIZE = 32;
@@ -213,6 +213,35 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
   });
   box.back.addEventListener('click', () => go({ type: 'back' }));
   box.close.addEventListener('click', () => go({ type: 'close' }));
+
+  // Keys inside the wheel: on a ring the shared ring keys (arrows and Tab walk the slices, a number
+  // chooses, Esc goes back); anywhere else in it Esc goes back one stage. Handled keys stop here, so they
+  // reach neither the console behind (whose Esc would close it) nor the game.
+  node.addEventListener('keydown', (e) => {
+    const r = rings[stage.ring];
+    const key: RingKey | null = expanded() && r.node.contains(e.target as Node) ? ringKey(e, r.items.length) : e.key === 'Escape' && stage.kind !== 'idle' ? 'back' : null;
+    if (!key) return;
+    if (key === 'back') go({ type: 'back' });
+    else if ('choose' in key) go({ type: 'choose', slice: key.choose });
+    else r.items[stepSlice(stage.kind === 'preview' ? stage.slice : -1, key.move, r.items.length)]!.focus();
+    e.preventDefault();
+    e.stopPropagation();
+  });
+  // Shortcuts from anywhere in the console, unless the player is typing or the tutorial is on top:
+  // 1 to 5 open a section, T the tools ring, Esc goes back one stage while the wheel is out.
+  const onKey = (e: KeyboardEvent): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+    if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .tutorial')) return;
+    const digit = Number(e.key);
+    if (e.key === 'Escape' && stage.kind !== 'idle') go({ type: 'back' });
+    else if (Number.isInteger(digit) && digit >= 1 && digit <= SIDE_INFO.length) go({ type: 'jump', slice: digit - 1 });
+    else if (e.key.toLowerCase() === 't') go({ type: 'tools' });
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  host.addEventListener('keydown', onKey);
+
   const onDown = (e: PointerEvent): void => {
     if (expanded() && !node.contains(e.target as Node)) go({ type: 'outside' });
   };
@@ -231,6 +260,7 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
       return shownSection();
     },
     remove() {
+      host.removeEventListener('keydown', onKey);
       host.removeEventListener('pointerdown', onDown);
       node.remove();
     },
