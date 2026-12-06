@@ -1129,22 +1129,15 @@ textarea {
 .console-body {
   min-height: 0;
   display: grid;
-  grid-template-columns: 228px minmax(0, 1fr) 264px;
+  grid-template-columns: 228px minmax(0, 1fr);
 }
 
-.console-nav,
-.console-side {
+/* The puzzle list is set apart by its darker background alone. */
+.console-nav {
   min-height: 0;
   overflow: auto;
   padding: 12px;
   background: var(--ink0);
-}
-
-/* The side columns are set apart by their darker background alone. */
-.console-side {
-  display: grid;
-  gap: 20px;
-  align-content: start;
 }
 
 .console-main {
