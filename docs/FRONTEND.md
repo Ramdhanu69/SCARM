@@ -163,8 +163,9 @@ reads: your team, hints, items, tools.
   - *Calculator*: the result appears as you type, with its hex and binary form. `+ - * / ^ mod xor
     and or << >>` and brackets; numbers as `42`, `0x2A` or `0b101010`. `Keep` (or Enter) moves the
     line to a list of the last four. It is a small parser in `console/calc.ts`, not `eval`.
-  - *Hex / dec / bin*: type in any of the three fields and the other two follow. Several values
-    separated by spaces convert together (`A9 D9 D6`).
+  - *Converter* (hex / dec / bin): type in any of the three fields and the other two follow.
+    Several values separated by spaces convert together (`A9 D9 D6`). The `Convert` button on
+    code blocks opens it with the selected text loaded (`openConverter`).
 - **Answer.** `parseAnswerFormat()` in `console/answer.ts` reads `step.format` and the
   `(format: EXAMPLE)` at the end of the prompt, and `console/widgets.ts` builds a matching widget:
 
