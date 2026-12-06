@@ -3,7 +3,7 @@
 import { confirmDialog, el } from '../ui/dom';
 import { calc, convert, formatNumber, guessBase, type Base } from './calc';
 import type { ConsoleStore } from './store';
-import { TOOL_INFO, type ToolId } from './wheel';
+import { createWheel, TOOL_INFO, toolsButton, type ToolId } from './wheel';
 
 const NOTES_MAX = 4000;
 const HISTORY = 4;
@@ -159,22 +159,36 @@ export interface ToolsPanel {
 }
 
 export function toolsPanel(store: ConsoleStore): ToolsPanel {
-  const conv = converter();
-  const convBox = section(store, 'convert', 'Hex / dec / bin', false, ...conv.nodes);
-  const node = el(
-    'section',
-    { class: 'tools', 'aria-label': 'Tools' },
-    el('h4', { class: 'section-title', text: 'Tools' }),
-    section(store, 'notes', 'Notes', true, ...notes(store)),
-    section(store, 'calc', 'Calculator', false, ...calculator()),
-    convBox,
-  );
+  const { bodies, loadConverter } = toolBodies(store);
+  const { node: panel, title, close } = toolWindow(bodies);
+  const button = toolsButton();
+  const node = el('section', { class: 'tools', 'aria-label': 'Tools' }, button, panel);
+
+  /** Shows one tool in the floating panel (or none) and keeps which one in the console's store, so a reload brings it back. */
+  const show = (id: ToolId | null, focus: boolean): void => {
+    store.set('tool:open', id ?? undefined);
+    panel.hidden = id === null;
+    for (const t of TOOL_INFO) bodies[t.id].hidden = t.id !== id;
+    if (id === null) return;
+    title.textContent = TOOL_INFO.find((t) => t.id === id)!.label;
+    if (focus) bodies[id].querySelector<HTMLElement>('textarea, input')?.focus();
+  };
+  const wheel = createWheel({ items: TOOL_INFO, host: node, button, onChoose: (id) => show(id, true) });
+  button.addEventListener('click', (e) => wheel.open(e.detail === 0)); // detail 0: Enter or Space, not the mouse
+  close.addEventListener('click', () => {
+    show(null, false);
+    button.focus();
+  });
+
+  const saved = TOOL_INFO.find((t) => t.id === store.get<string>('tool:open'))?.id;
+  if (saved) show(saved, false);
+
   return {
     node,
     openConverter(seed) {
-      convBox.open = true;
-      convBox.scrollIntoView({ block: 'nearest' });
-      conv.load(seed);
+      wheel.close();
+      show('convert', false);
+      loadConverter(seed);
     },
   };
 }
