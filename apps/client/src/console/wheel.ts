@@ -195,3 +195,19 @@ function ringPart(x: number, y: number, count: number): { part: Part; slice: num
 /** Ring colours from the game palette. A lit slice is cyan with a white stepped edge; the rest stay in the dim blues. */
 const IDLE = { rim: PAL.azure, side: PAL.blue, gap: PAL.ink0, fill: PAL.navy, fleck: PAL.steel };
 const LIT = { rim: PAL.white, side: PAL.white, fill: PAL.cyan, fleck: PAL.ice };
+
+/**
+ * The ring as a small canvas, drawn once. `lit` null draws every slice idle; a slice number draws only
+ * that slice in the lit colours and leaves the rest clear, to be stacked over the idle ring and shown
+ * by toggling it, so hovering never redraws anything.
+ */
+export function drawRing(count: number, lit: number | null): HTMLCanvasElement {
+  const set = lit === null ? IDLE : LIT;
+  return paint(WHEEL_SIZE, (x, y) => {
+    const p = ringPart(x, y, count);
+    if (!p || (lit !== null && (p.slice !== lit || p.part === 'gap'))) return null;
+    if (p.part === 'gap') return IDLE.gap;
+    if (p.part === 'fill') return x % 4 === 0 && y % 4 === 0 ? set.fleck : set.fill;
+    return set[p.part];
+  });
+}
