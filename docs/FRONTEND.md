@@ -320,7 +320,8 @@ src/
     guide.ts         puzzle type lookup, briefing copy and checklist steps per type and role
     store.ts         what a console remembers (sessionStorage, one entry per team and console)
     team.ts          teammate status from room:view members and presence
-    tools.ts         notes, calculator, hex/dec/bin converter
+    tools.ts         notes, calculator, hex/dec/bin converter, and the floating panel that shows one
+    wheel.ts         the tools wheel: sliceAt (hit test by angle), TOOL_INFO, pixel icons, ring canvas, DOM
     calc.ts          pure logic: expression parser and base conversion
     tutorial.ts      first-time tutorial
     scram.ts         SCRAM panel
