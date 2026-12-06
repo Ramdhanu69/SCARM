@@ -208,13 +208,13 @@ type Part = 'rim' | 'side' | 'gap' | 'fill';
 /**
  * What the ring pixel (x, y) is made of, and which slice owns it: the gap between two slices, the
  * stripe on either side of a gap, the rim along the hub and the outer edge, or plain fill.
- * Null for a pixel in the hub or outside the ring.
+ * Null for a pixel in the hub or outside the ring, whose outer edge is at radius `outer`.
  */
-function ringPart(x: number, y: number, count: number): { part: Part; slice: number } | null {
-  const dx = x + 0.5 - WHEEL_SIZE / 2;
-  const dy = y + 0.5 - WHEEL_SIZE / 2;
+function ringPart(x: number, y: number, count: number, g: RingGeometry, outer: number): { part: Part; slice: number } | null {
+  const dx = x + 0.5 - g.size / 2;
+  const dy = y + 0.5 - g.size / 2;
   const r = Math.hypot(dx, dy);
-  if (r < HUB_RADIUS || r >= RIM_RADIUS) return null;
+  if (r < g.hub || r >= outer) return null;
   const slice = sliceAt(dx, dy, count, 0);
   const turn = Math.PI * 2;
   const width = turn / count;
@@ -222,7 +222,7 @@ function ringPart(x: number, y: number, count: number): { part: Part; slice: num
   const off = Math.abs((((Math.atan2(dx, -dy) - slice * width) + Math.PI * 3) % turn) - Math.PI);
   const edge = r * Math.sin(width / 2 - Math.min(off, width / 2));
   if (edge < 1) return { part: 'gap', slice };
-  if (r >= RIM_RADIUS - 1 || r < HUB_RADIUS + 1) return { part: 'rim', slice };
+  if (r >= outer - 1 || r < g.hub + 1) return { part: 'rim', slice };
   return { part: edge < 2 ? 'side' : 'fill', slice };
 }
 
@@ -237,8 +237,9 @@ const LIT = { rim: PAL.white, side: PAL.white, fill: PAL.cyan, fleck: PAL.ice };
  */
 export function drawRing(count: number, lit: number | null): HTMLCanvasElement {
   const set = lit === null ? IDLE : LIT;
+  const g: RingGeometry = { size: WHEEL_SIZE, hub: HUB_RADIUS, rim: RIM_RADIUS, reach: 0 };
   return paint(WHEEL_SIZE, (x, y) => {
-    const p = ringPart(x, y, count);
+    const p = ringPart(x, y, count, g, g.rim);
     if (!p || (lit !== null && (p.slice !== lit || p.part === 'gap'))) return null;
     if (p.part === 'gap') return IDLE.gap;
     if (p.part === 'fill') return x % 4 === 0 && y % 4 === 0 ? set.fleck : set.fill;
