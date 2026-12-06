@@ -2369,8 +2369,20 @@ tr[data-mark='3'] .tbl-mark {
   margin: 0;
 }
 
+/* The text of the lit tool fades in over 120ms. Showing a block again (it is toggled with `hidden`) restarts it. */
+@keyframes wheel-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
 .wheel-tip-text {
   margin: 0;
+  animation: wheel-fade 120ms linear;
 }
 
 .wheel-tip-text dt {
