@@ -217,3 +217,88 @@ export const ICON_CLOSE: Bitmap = [
   '............',
   '............',
 ];
+
+// ---------------------------------------------------------------- stages
+
+/** The console ring, or the tools ring it opens in the same place. */
+export type RingName = 'side' | 'tools';
+
+/**
+ * Where the wheel is. `idle`: the small circle. `ring`: the full ring with short names. `preview`: one
+ * slice reaches out with its description. `open`: the box of a section (or of a tool) is open. `slice`
+ * is the slice previewed or open, -1 otherwise.
+ */
+export interface Stage {
+  kind: 'idle' | 'ring' | 'preview' | 'open';
+  ring: RingName;
+  slice: number;
+}
+
+export const IDLE: Stage = { kind: 'idle', ring: 'side', slice: -1 };
+
+export type StageEvent =
+  /** The pointer entered the idle circle. */
+  | { type: 'enter' }
+  /** The pointer left the ring. */
+  | { type: 'leave' }
+  /** The pointer or the focus is on a slice of the ring shown, or on its hub (-1). */
+  | { type: 'point'; slice: number }
+  /** A click, or Enter, on a slice of the ring shown. */
+  | { type: 'choose'; slice: number }
+  /** A number key: a slice of the console ring, from any stage. */
+  | { type: 'jump'; slice: number }
+  /** The T key: the tools ring, from any stage. */
+  | { type: 'tools' }
+  /** A click on the idle circle or on the hub of a ring, or Enter or Space on the circle. */
+  | { type: 'hub' }
+  /** The BACK button, or Esc. */
+  | { type: 'back' }
+  /** The close button of the box. */
+  | { type: 'close' }
+  /** A press outside the wheel and the box. */
+  | { type: 'outside' };
+
+const ring = (name: RingName): Stage => ({ kind: 'ring', ring: name, slice: -1 });
+
+/** One stage back: a box goes back to its ring, the tools ring to the console ring, the console ring to the circle. */
+function back(s: Stage): Stage {
+  if (s.kind === 'open') return ring(s.ring);
+  if (s.kind === 'idle' || s.ring === 'side') return IDLE;
+  return ring('side');
+}
+
+/** Choosing slice `slice` of ring `name`: the tools slice of the console ring opens the tools ring, any other slice its box. */
+function choose(name: RingName, slice: number, toolsSlice: number): Stage {
+  return name === 'side' && slice === toolsSlice ? ring('tools') : { kind: 'open', ring: name, slice };
+}
+
+/**
+ * The stage after `e`. `toolsSlice` is the slice of the console ring that opens the tools ring.
+ * An open box stays open when the pointer leaves or the player clicks elsewhere: it holds the tools,
+ * which are used next to the puzzle. Esc treats the ring and the preview as one stage.
+ */
+export function nextStage(s: Stage, e: StageEvent, toolsSlice: number): Stage {
+  const expanded = s.kind === 'ring' || s.kind === 'preview';
+  switch (e.type) {
+    case 'enter':
+      return s.kind === 'idle' ? ring('side') : s;
+    case 'leave':
+    case 'outside':
+      return expanded ? IDLE : s;
+    case 'point':
+      if (!expanded) return s;
+      return e.slice >= 0 ? { kind: 'preview', ring: s.ring, slice: e.slice } : ring(s.ring);
+    case 'choose':
+      return expanded && e.slice >= 0 ? choose(s.ring, e.slice, toolsSlice) : s;
+    case 'jump':
+      return choose('side', e.slice, toolsSlice);
+    case 'tools':
+      return ring('tools');
+    case 'hub':
+      return s.kind === 'idle' ? ring('side') : back(s);
+    case 'back':
+      return back(s);
+    case 'close':
+      return IDLE;
+  }
+}
