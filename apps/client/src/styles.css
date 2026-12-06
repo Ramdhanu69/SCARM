@@ -2299,15 +2299,13 @@ tr[data-mark='3'] .tbl-mark {
   pointer-events: none;
 }
 
-/* One slice: icon over label, centred on its wedge (left and top are set per slice). At least 44px for touch. */
+/* One slice: icon over label, centred on its wedge (left and top are set per slice). */
 .wheel-slice {
   position: absolute;
   transform: translate(-50%, -50%);
   display: grid;
   justify-items: center;
   gap: 4px;
-  min-width: 44px;
-  min-height: 44px;
   padding: 4px;
   background: none;
   border: 0;
@@ -2338,6 +2336,18 @@ tr[data-mark='3'] .tbl-mark {
 
 .wheel-slice.is-lit:focus-visible {
   outline-color: var(--ink0);
+}
+
+/* A count on a slice (7/10 hints, 3 online) sits at the top right of its icon, dark on light so it reads on both the idle and the lit wedge. */
+.wheel-badge {
+  position: absolute;
+  top: 0;
+  left: calc(50% + 8px);
+  padding: 0 3px;
+  background: var(--ice);
+  color: var(--ink0);
+  font-size: 16px;
+  line-height: 16px;
 }
 
 /*
