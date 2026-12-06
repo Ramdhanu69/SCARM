@@ -13,9 +13,9 @@ import { bitCountFromBlocks, candidateIds, parseAnswerFormat } from './answer';
 import { blockToText, renderBlock } from './blocks';
 import { briefingFor, nameRoles, ROLE_NAME, stepsFor, templateOf } from './guide';
 import { manualRecords } from './manual';
+import { createSideWheel, type SideWheel } from './sideWheel';
 import { ConsoleStore, consoleStoreKey } from './store';
 import { statusText, teamStatus } from './team';
-import { toolsPanel, type ToolsPanel } from './tools';
 import { showTutorial, tutorialDone } from './tutorial';
 import { answerWidget } from './widgets';
 
@@ -58,8 +58,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   overlay.body.className = 'console-body';
   const nav = el('nav', { class: 'console-nav', 'aria-label': 'Puzzles' });
   const main = el('div', { class: 'console-main' });
-  const side = el('aside', { class: 'console-side', 'aria-label': 'Team, hints, items and tools' });
-  overlay.body.append(nav, main, side);
+  overlay.body.append(nav, main);
   const title = overlay.head.querySelector('.panel-title') as HTMLElement;
   const panel = overlay.root.querySelector('.panel') as HTMLElement;
 
@@ -69,19 +68,21 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   const blocksBox = el('div', { class: 'console-info' });
   const stepsBox = el('div', {});
   main.append(head, briefBox, checkBox, blocksBox, stepsBox);
-  const teamBox = el('section', {});
-  const hintsBox = el('section', {});
-  const invBox = el('section', {});
-  const manualBox = el('section', {});
-  const toolsBox = el('div', {});
-  side.append(teamBox, hintsBox, invBox, manualBox, toolsBox);
+  // The sections behind the console wheel. Kept up to date here and shown in the wheel's box when chosen.
+  const teamBox = el('section', { class: 'side-section' });
+  const hintsBox = el('section', { class: 'side-section' });
+  const invBox = el('section', { class: 'side-section' });
+  const manualBox = el('section', { class: 'side-section' });
 
   let view = client.view!;
   let selected: string | null = null;
   let consoleRole: Role | null = null;
   /** Notes, ticks and marks of the console that is open. Replaced when the console changes. */
   let store = new ConsoleStore(consoleStoreKey(view.team.key, 'none'), null);
-  let tools: ToolsPanel | null = null;
+  let wheel: SideWheel | null = null;
+  /** Hints and Manual records seen in the wheel's box, for its new-entry dot. Null until the first view fills them. */
+  let seenHints: Set<string> | null = null;
+  let seenRecords: Set<string> | null = null;
   const drafts = new Map<string, string>();
   const feedback = new Map<string, { text: string; kind: 'good' | 'bad' | 'warn' }>();
   /** Per puzzle: the block tab that is open, and whether the supplemental blocks are shown. */
@@ -464,7 +465,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
           renderBlock(current, {
             plain: true,
             state: store.scope(`block:${current.id}`),
-            convert: (seed) => tools?.openConverter(seed),
+            convert: (seed) => wheel?.openConverter(seed),
             download: token
               ? (name) =>
                   downloadFile(token, entry.instanceId, name).catch((e: unknown) => {
@@ -561,6 +562,29 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     manualBox.append(manualRecords(v.manual));
   }
 
+  // ---- the console wheel: its badges and descriptions, and whether MOTHER or the Manual has something new
+  function renderWheel(v: PlayerView): void {
+    if (!wheel) return;
+    const hints = v.hints.delivered.map((h) => `${h.puzzleId}:${h.tier}`);
+    const records = v.manual.map((r) => r.name);
+    // The first view only learns what is there, so nothing old shows as new after a reload.
+    const hintsSeen = (seenHints ??= new Set(hints));
+    const recordsSeen = (seenRecords ??= new Set(records));
+    if (wheel.shown === 'mother') for (const k of hints) hintsSeen.add(k);
+    if (wheel.shown === 'manual') for (const k of records) recordsSeen.add(k);
+    const rows = teamStatus(v, client.presence.sample(now()));
+    wheel.update({
+      online: rows.filter((r) => r.online).length,
+      seats: rows.length,
+      hintsLeft: v.hints.teamLeft,
+      hintsLimit: v.hints.teamLimit,
+      items: v.inventory.length,
+      records: v.manual.length,
+      newHint: hints.some((k) => !hintsSeen.has(k)),
+      newRecord: records.some((k) => !recordsSeen.has(k)),
+    });
+  }
+
   function render(v: PlayerView): void {
     view = v;
     const con = v.you.console;
@@ -575,9 +599,10 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
       for (const k of Object.keys(sig) as (keyof typeof sig)[]) sig[k] = '';
       title.textContent = con ? `${ROLE_LABEL[con]} console` : 'Console';
       store = con ? new ConsoleStore(consoleStoreKey(v.team.key, con)) : new ConsoleStore(consoleStoreKey(v.team.key, 'none'), null);
-      tools = con ? toolsPanel(store) : null;
-      clear(toolsBox);
-      if (tools) toolsBox.append(tools.node);
+      wheel?.remove();
+      seenHints = null;
+      seenRecords = null;
+      wheel = con ? createSideWheel({ host: panel, sections: { team: teamBox, mother: hintsBox, items: invBox, manual: manualBox }, store, onShow: () => renderWheel(view) }) : null;
     }
     overlay.setSub(con ? `${v.you.isAux ? 'Aux console  /  ' : ''}${ROLE_ROOM[con]}` : '');
     const cur = find(v, selected);
@@ -593,6 +618,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     renderHints(v, p);
     renderInventory(v);
     renderManual(v);
+    renderWheel(v);
     // The first puzzle ever opened in this tab gets the four-step tutorial on top.
     if (!tutorialOpen && p?.status === 'open' && !tutorialDone()) {
       tutorialOpen = true;
