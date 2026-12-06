@@ -18,3 +18,7 @@ export interface ToolInfo {
   /** Where in the game it helps. */
   useIt: string;
 }
+
+/** The wheel takes 2 to 8 slices; the layout is worked out from the count. */
+export const MIN_SLICES = 2;
+export const MAX_SLICES = 8;
