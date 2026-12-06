@@ -1118,10 +1118,17 @@ textarea {
 
 /* ------------------------------------------------------------------ console overlay */
 
+/*
+ * The console leaves a gutter on its right for the console wheel's idle circle (64 px, 20 px from the
+ * panel), so the circle sits over the game and never covers a puzzle. 88 px of margin moves the panel
+ * left of centre; the --dock value on .side-wheel follows the same numbers.
+ */
 .console-panel {
   position: relative;
-  width: min(1360px, 97vw);
+  width: min(1360px, calc(100vw - 120px));
+  max-width: none;
   height: min(900px, 94vh);
+  margin-right: 88px;
   font-size: 16px;
   line-height: 1.5;
 }
