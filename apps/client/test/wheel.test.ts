@@ -21,4 +21,10 @@ describe('sliceAt', () => {
     expect(slice(299, 3)).toBe(2);
     expect(slice(301, 3)).toBe(0);
   });
+
+  it('answers for the whole wedge, near the hub and far out', () => {
+    expect(slice(100, 3, 15)).toBe(1);
+    expect(slice(100, 3, 500)).toBe(1);
+    expect(slice(20, 3, 15)).toBe(0);
+  });
 });
