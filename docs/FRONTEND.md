@@ -75,8 +75,8 @@ game is playable with Tab and Enter apart from walking.
    hat. Stand on the ready pad; when everyone with a role is ready the countdown starts.
 3. **Facility.** Each role has a console in its own room. E opens it: puzzle list on the left; in
    the middle the briefing, the "Do this now" checklist, the puzzle's information blocks and the
-   answer; on the right the team status, hints, inventory and tools (see
-   [The role console](#the-role-console)). A role nobody claimed shows as an AUX
+   answer; the team status, hints, inventory, Manual and tools are behind the console wheel docked
+   at its right edge (see [The role console](#the-role-console)). A role nobody claimed shows as an AUX
    console that any player can open (with a switch cooldown).
 4. **Crises.** MURPHY pops in at the top of the screen, a telegraph banner counts down, then the
    event runs (aftershock, pipe burst, panic mode, locked console, power flicker). Abilities on the
