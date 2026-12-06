@@ -151,8 +151,8 @@ reads: your team, hints, items, tools.
   button in the bottom-right corner of the console panel opens a pixel wheel (Notes at the top, then
   Calculator and Converter clockwise). Click or tap the button, or press `T` when no field has
   focus. Pointing at a slice, or focusing it, lights it cyan and shows a box beside the wheel with
-  what the tool is, what it does and where in the game it helps (text from `TOOL_INFO`; the text
-  fades in over 120 ms, not with `prefers-reduced-motion`). Click or tap a slice, press its number
+  what the tool is, what it does and where in the game it helps (text from `TOOL_INFO`; it fades in
+  over 120 ms unless `prefers-reduced-motion` is set). Click or tap a slice, press its number
   key or Enter to open that tool in a floating panel above the button; one tool is open at a time.
   Arrow keys and Tab move between slices. Esc, a click outside the ring or choosing a slice closes
   the wheel and focus returns to the button; Esc inside the panel closes the panel. The wheel is
