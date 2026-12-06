@@ -39,6 +39,23 @@ export const WHEEL_SIZE = 160;
 export const HUB_RADIUS = 28;
 export const RIM_RADIUS = 76;
 
+/**
+ * The sizes of a ring, in logical pixels: the square canvas it is drawn on, the hub (a dead zone in the
+ * middle), the outer rim, and how far past the rim a lit slice reaches.
+ */
+export interface RingGeometry {
+  size: number;
+  hub: number;
+  rim: number;
+  reach: number;
+}
+
+/**
+ * Both rings of the console wheel. Drawn on 124 logical pixels and shown at twice that, so the ring is
+ * 220 px across and a lit slice reaches to 244.
+ */
+export const RING: RingGeometry = { size: 124, hub: 20, rim: 55, reach: 6 };
+
 // ---------------------------------------------------------------- icons (12x12, hand made)
 
 const ICON_NOTES: Bitmap = [
