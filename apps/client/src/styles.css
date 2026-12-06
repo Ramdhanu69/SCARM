@@ -2461,12 +2461,12 @@ tr[data-mark='3'] .tbl-mark {
 }
 
 /*
- * The tooltip is a pixel box. Its border is copies of the box moved one step (3px) up, down, left and
- * right as box-shadows, which leaves the corners notched; a dimmer second step sits outside the first.
+ * The description box is a pixel box. Its border is copies of the box moved one step (3px) up, down,
+ * left and right as box-shadows, which leaves the corners notched; a dimmer second step sits outside the
+ * first. On the console wheel it sits left of the ring, centred on it, and never takes the pointer.
  */
 .wheel-tip {
   --step: 3px;
-  width: min(340px, 90vw);
   padding: 12px 14px;
   background: var(--ink1);
   color: var(--ice);
@@ -2484,7 +2484,27 @@ tr[data-mark='3'] .tbl-mark {
     0 calc(var(--step) * 2) 0 0 var(--blue);
 }
 
-.wheel-tip-idle {
+.side-wheel .wheel-tip {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 16px);
+  transform: translateY(-50%);
+  width: 280px;
+  pointer-events: none;
+}
+
+.wheel-tip-name {
+  margin: 0 0 6px;
+  color: var(--cyan);
+  text-transform: uppercase;
+}
+
+.wheel-tip-line {
+  margin: 0;
+  color: var(--white);
+}
+
+.wheel-tip-terms {
   margin: 0;
 }
 
@@ -2517,16 +2537,6 @@ tr[data-mark='3'] .tbl-mark {
 .wheel-tip-text dd {
   margin: 0;
   color: var(--white);
-}
-
-/* On a wide screen the tooltip sits beside the wheel instead of under it. */
-@media (min-width: 1200px) {
-  .wheel-tip {
-    position: absolute;
-    top: 50%;
-    left: calc(100% + 24px);
-    transform: translateY(-50%);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
