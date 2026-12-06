@@ -2546,9 +2546,15 @@ tr[data-mark='3'] .tbl-mark {
   color: var(--white);
 }
 
+/* Reduced motion: the ring appears and goes at once, and the description shows without fading in. */
 @media (prefers-reduced-motion: reduce) {
   .wheel-tip-text {
     animation: none;
+  }
+
+  .side-wheel .wheel,
+  .side-wheel .wheel.is-shown {
+    transition: none;
   }
 }
 
