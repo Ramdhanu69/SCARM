@@ -235,6 +235,21 @@ function drawDisc(lit: boolean): HTMLCanvasElement {
   });
 }
 
+/** The round pixel button that opens the wheel: the idle disc, the lit disc (shown by CSS on hover and focus) and the word Tools. */
+export function toolsButton(): HTMLButtonElement {
+  const idle = drawDisc(false);
+  idle.className = 'tools-fab-disc pix';
+  const lit = drawDisc(true);
+  lit.className = 'tools-fab-disc tools-fab-lit pix';
+  return el(
+    'button',
+    { class: 'tools-fab', type: 'button', title: 'Tools (T)', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-keyshortcuts': 'T' },
+    idle,
+    lit,
+    el('span', { class: 'tools-fab-text', text: 'Tools' }),
+  );
+}
+
 // ---------------------------------------------------------------- the wheel
 
 export interface WheelOptions {
