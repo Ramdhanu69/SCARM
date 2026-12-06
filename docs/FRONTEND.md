@@ -206,7 +206,7 @@ Operator console do not show on the Safety Officer console. Calculator history i
 | `block:<blockId>:marks`    | Row index to mark number (1 to 3)                 |
 | `block:<blockId>:sort`, `:q` | Sorted column and direction, search text        |
 | `block:<blockId>:sel`, `:view` | Picked diagram node, `table` when the table view is on |
-| `tool:<name>`              | Whether a tool section is open                    |
+| `tool:open`                | Id of the tool in the floating panel (`notes`, `calc`, `convert`) |
 
 ### Join address
 
