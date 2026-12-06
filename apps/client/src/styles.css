@@ -2131,11 +2131,6 @@ tr[data-mark='3'] .tbl-mark {
   color: #8fa6d6;
 }
 
-/* Only room at the end of the side column: the round button floats over the corner of the console panel. */
-.tools {
-  height: 56px;
-}
-
 .tool-body {
   display: grid;
   gap: 6px;
