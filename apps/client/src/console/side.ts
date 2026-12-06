@@ -316,6 +316,17 @@ export interface Paging {
   lead: number;
 }
 
+/**
+ * The sections that page, sized for the 360 px box. MOTHER: the latest hint, the counter and the ask
+ * button on the first page, then one older hint a page. Items four a page, Manual records six a page.
+ * TEAM always fits on one.
+ */
+export const PAGING: Partial<Record<SideId, Paging>> = {
+  mother: { items: '.hint-older', per: 1, lead: 1 },
+  items: { items: '.inv-item', per: 4, lead: 0 },
+  manual: { items: '.manual-list > li', per: 6, lead: 0 },
+};
+
 /** How many pages `n` items take. Never less than one. */
 export function pageCount(n: number, p: Paging): number {
   return Math.max(1, p.lead + Math.ceil(n / p.per));
