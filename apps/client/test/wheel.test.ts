@@ -42,4 +42,12 @@ describe('sliceAt', () => {
     expect(slice(269, 2)).toBe(1);
     expect(slice(271, 2)).toBe(0);
   });
+
+  it('finds every wedge centre for eight slices and switches at 22.5 degrees', () => {
+    for (let k = 0; k < 8; k++) expect(slice(k * 45, 8)).toBe(k);
+    expect(slice(22, 8)).toBe(0);
+    expect(slice(23, 8)).toBe(1);
+    expect(slice(337, 8)).toBe(7);
+    expect(slice(338, 8)).toBe(0);
+  });
 });
