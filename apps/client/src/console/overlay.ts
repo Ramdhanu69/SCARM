@@ -492,16 +492,14 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     sig.hints = s;
     dropTickers('hints');
     clear(hintsBox);
-    hintsBox.append(
-      el('h4', { class: 'section-title', text: 'Hints from MOTHER' }),
-      el('p', { class: 'muted hint-budget', text: `Team hints left: ${teamLeft} of ${teamLimit}, shared by every puzzle.` }),
-    );
+    hintsBox.append(el('p', { class: 'muted hint-budget', text: `Team hints left: ${teamLeft} of ${teamLimit}, shared by every puzzle.` }));
     if (!p || p.status === 'locked') return void hintsBox.append(el('p', { class: 'muted', text: 'Select an open puzzle.' }));
-    for (const h of mine.sort((a, b) => a.tier - b.tier)) {
+    // The latest hint first and large; the older ones each get a page of their own in the wheel's box.
+    for (const [i, h] of mine.sort((a, b) => b.tier - a.tier).entries()) {
       hintsBox.append(
         el(
           'div',
-          { class: 'hint-card', 'data-bad': String(h.revealedBad) },
+          { class: `hint-card ${i === 0 ? 'hint-latest' : 'hint-older'}`, 'data-bad': String(h.revealedBad) },
           el('span', { class: 'hint-tier', text: `Hint ${h.tier + 1}${h.revealedBad ? ' (MURPHY tampered with this one)' : ''}` }),
           h.text,
         ),
