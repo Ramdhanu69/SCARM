@@ -89,8 +89,9 @@ game is playable with Tab and Enter apart from walking.
 
 ### The role console
 
-The middle column reads top to bottom: briefing, checklist, information, answer. The right column
-reads: your team, hints, items, tools.
+The puzzle list is on the left and the main column, which takes the rest of the width, reads top
+to bottom: briefing, checklist, information, answer. Your team, hints, items, the Manual and the
+tools are behind the console wheel (see [The console wheel](#the-console-wheel)).
 
 - **Briefing.** A collapsible panel: the goal, three "Your job" lines for this role and puzzle
   type, a "Talk to your team" list naming who holds the other pieces (with usernames), and the
