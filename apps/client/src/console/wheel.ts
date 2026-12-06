@@ -239,7 +239,7 @@ export interface Wheel {
   readonly isOpen: boolean;
 }
 
-export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
+export function createWheel({ items, host, button, onChoose }: WheelOptions): Wheel {
   const list = items.slice(0, MAX_SLICES);
   const count = list.length;
   let isOpen = false;
@@ -334,6 +334,7 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
     hover = -1;
     focused = -1;
     refresh();
+    button.focus();
   };
   const choose = (i: number): void => {
     close();
