@@ -2327,6 +2327,20 @@ tr[data-mark='3'] .tbl-mark {
   height: calc(12px * var(--wheel-scale));
 }
 
+/* The lit slice has a cyan wedge behind it (the lit canvas), so its icon and label go dark. */
+.wheel-slice.is-lit {
+  color: var(--ink0);
+}
+
+.wheel-slice:focus-visible {
+  outline: 2px solid var(--white);
+  outline-offset: 2px;
+}
+
+.wheel-slice.is-lit:focus-visible {
+  outline-color: var(--ink0);
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
