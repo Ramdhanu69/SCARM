@@ -272,7 +272,7 @@ export function sliceCentre(g: RingGeometry, i: number, count: number): { left: 
   return { left: 50 + Math.sin(angle) * reach, top: 50 - Math.cos(angle) * reach };
 }
 
-// ---------------------------------------------------------------- the round button
+// ---------------------------------------------------------------- the disc
 
 /** A pixel circle `size` logical pixels across with a one pixel rim, painted in the idle or the lit colours of the ring. */
 export function drawDisc(size: number, lit: boolean): HTMLCanvasElement {
@@ -285,7 +285,7 @@ export function drawDisc(size: number, lit: boolean): HTMLCanvasElement {
   });
 }
 
-// ---------------------------------------------------------------- the wheel
+// ---------------------------------------------------------------- one ring
 
 /** The text of one slice for the description box: its full name, then its description as a line or as terms. Hidden until the slice is lit. */
 function tipText(info: SliceConfig, id: string): HTMLElement {
