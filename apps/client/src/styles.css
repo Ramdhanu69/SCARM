@@ -2492,7 +2492,7 @@ tr[data-mark='3'] .tbl-mark {
   top: 50%;
   right: calc(100% + 16px);
   transform: translateY(-50%);
-  width: 280px;
+  width: 340px;
   pointer-events: none;
 }
 
