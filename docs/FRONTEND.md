@@ -186,6 +186,72 @@ tools are behind the console wheel (see [The console wheel](#the-console-wheel))
 `sessionStorage` keys: `scram.tutorialDone` (tutorial seen) and `scram.briefSeen.<teamKey>` (the
 console/puzzle pairs whose briefing has been opened).
 
+#### The console wheel
+
+The right side of the console is a round pixel menu instead of a column (`console/sideWheel.ts`,
+data and stages in `console/side.ts`, ring engine in `console/wheel.ts`). The console panel leaves a
+gutter on its right, and the wheel floats there over the game, fixed in place, below dialogs, the
+tutorial and MURPHY. Its five slices, clockwise from the top: TEAM, MOTHER, ITEMS, MANUAL, TOOLS.
+
+1. **Idle.** A 64 px circle, 20 px right of the console panel and level with its middle. It is dim
+   until pointed at, and carries three badges: teammates online (top left), team hints left such
+   as `7/10` (below), and an amber dot (top right) when MOTHER delivered a hint or the Manual got a
+   record since you last opened that section. It never covers the puzzle.
+2. **Ring.** When the pointer enters the circle, the 220 px ring grows out of it to the left
+   (160 ms) and every slice shows its icon, its short name and its count. The circle stays as the
+   anchor. Moving the pointer out of the wheel puts the ring away again.
+3. **Preview.** Pointing at a slice, or focusing it, makes that slice reach 12 px further out (a
+   pre-drawn layer) and fades in a pixel box left of the ring with its full name and a line or two
+   from `SIDE_INFO`, such as "7 of 10 team hints left. Ask when stuck; each hint uses one and adds
+   instability."
+4. **Box.** Clicking a slice opens a square box (360 x 360, smaller on a small screen) left of the
+   circle, with BACK at the top left, the section's name and a close button. BACK and Esc return
+   to the ring; close returns to the idle circle. The box stays open while you click on the puzzle,
+   so a tool can be used beside it. Sections never scroll; long ones page with PREV, NEXT and one
+   dot per page (`PAGING` in `console/side.ts`):
+
+   | Slice  | Box                                                                        |
+   | ------ | -------------------------------------------------------------------------- |
+   | TEAM   | The team list with presence, on one page                                   |
+   | MOTHER | Hints left for the team, the latest hint in large type and the request button first; then one older hint per page |
+   | ITEMS  | The items on this console, four per page                                   |
+   | MANUAL | The records this console sees, six per page                                |
+   | TOOLS  | Not a box: the tools ring opens in the same place (see Tools above)        |
+
+   The box shows the console's own section nodes (built in `console/overlay.ts`, `console/team.ts`
+   and `console/manual.ts`), moved into it, so they keep updating while it is open.
+
+Keys, when the console is open and no text field has focus:
+
+| Key                        | Does                                                          |
+| -------------------------- | ------------------------------------------------------------- |
+| Tab                        | Reaches the idle circle like any button                       |
+| Enter or Space on the circle | Brings the ring out, focus on the ring                      |
+| Arrows, Tab, Shift+Tab     | Walk the slices of the ring; the focused slice is previewed   |
+| Enter or Space on a slice  | Opens it                                                      |
+| 1 to 5                     | Open TEAM, MOTHER, ITEMS, MANUAL directly, or the tools ring  |
+| T                          | The tools ring, from any stage                                |
+| Esc                        | One stage back: box to ring, tools ring to console ring, ring to circle |
+
+On a ring, Tab never leaves it; in a box, Tab stays in the box. When the wheel goes back to the
+circle, focus returns to the circle if it was in the wheel. A ring brought out by the pointer never
+takes focus from a field. The ring is a `role="menu"` with a `menuitem` per slice, named by its
+full name and count; the circle has `aria-expanded` and a label that reads out its badges. With
+`prefers-reduced-motion` the ring appears without growing and the text does not fade.
+
+Every ring is drawn once on a 124 x 124 canvas shown at twice that size: the idle ring, and one
+reaching layer per slice that is shown by toggling it. There is no animation loop; a pointer move
+only works out an angle (`sliceAt`, with a dead zone in the hub) and flips a few flags. The stages
+are a pure function, `nextStage` in `console/side.ts`, tested on its own.
+
+**Adding a slice.** Add its id to `SideId` and an entry to `SIDE_INFO` in `console/side.ts`: a
+short label, a full name, a 12 x 12 icon, `describe(status)` for the description and
+`badge(status)` for the count. Then give it a section in `createSideWheel`'s `sections` (built and
+updated in `console/overlay.ts` like the others) and, if it can grow long, a `PAGING` entry. The
+ring takes 2 to 8 slices and works out the wedges from the count; the number keys follow the
+order of `SIDE_INFO`. Adding a tool is the same with `TOOL_INFO` in `console/wheel.ts` and a body
+in `console/tools.ts`.
+
 #### What a console remembers
 
 Notes, checklist ticks, row marks, table sort and search, the picked diagram node, the table or
