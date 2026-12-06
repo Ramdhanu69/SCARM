@@ -1,6 +1,7 @@
 // The tools wheel: a GTA-style radial menu for the console tools. This file holds the pure geometry,
 // the table of tools with their pixel icons, and the DOM of the wheel. Nothing here touches the server.
 import { ctx2d, makeCanvas } from '../engine/canvas';
+import { PAL } from '../gfx/palette';
 import { svg } from '../ui/dom';
 
 /** One id per tool. The wheel shows one slice per entry of TOOL_INFO, in table order. */
@@ -190,3 +191,7 @@ function ringPart(x: number, y: number, count: number): { part: Part; slice: num
   if (r >= RIM_RADIUS - 1 || r < HUB_RADIUS + 1) return { part: 'rim', slice };
   return { part: edge < 2 ? 'side' : 'fill', slice };
 }
+
+/** Ring colours from the game palette. A lit slice is cyan with a white stepped edge; the rest stay in the dim blues. */
+const IDLE = { rim: PAL.azure, side: PAL.blue, gap: PAL.ink0, fill: PAL.navy, fleck: PAL.steel };
+const LIT = { rim: PAL.white, side: PAL.white, fill: PAL.cyan, fleck: PAL.ice };
