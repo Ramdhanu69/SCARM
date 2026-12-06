@@ -2248,20 +2248,39 @@ tr[data-mark='3'] .tbl-mark {
   pointer-events: auto;
 }
 
-/* 160 is WHEEL_SIZE in console/wheel.ts: the ring is drawn at that size and scaled by a whole number. */
+/* --ring-size is the ring's canvas size in logical pixels (RING.size in console/wheel.ts), set by createRing; it is shown at a whole-number scale. */
 .wheel {
-  --wheel-scale: 2;
-  position: relative;
-  width: calc(160px * var(--wheel-scale));
-  height: calc(160px * var(--wheel-scale));
-  pointer-events: auto;
-  touch-action: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(var(--ring-size) * var(--wheel-scale) * 1px);
+  height: calc(var(--ring-size) * var(--wheel-scale) * 1px);
 }
 
-@media (min-width: 540px) and (min-height: 780px), (min-width: 1200px) and (min-height: 560px) {
-  .wheel {
-    --wheel-scale: 3;
-  }
+/*
+ * A ring comes out of the idle circle: it grows from the circle's centre (280 px in, half way down) to
+ * full size in 160 ms, and goes back the same way. At rest it has no transform, so its pixels stay whole.
+ */
+.side-wheel .wheel {
+  transform-origin: 280px 50%;
+  transform: scale(0.25);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 160ms ease-out,
+    opacity 120ms linear,
+    visibility 0s linear 160ms;
+}
+
+.side-wheel .wheel.is-shown {
+  transform: none;
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 160ms ease-out,
+    opacity 120ms linear;
 }
 
 .wheel-canvas {
