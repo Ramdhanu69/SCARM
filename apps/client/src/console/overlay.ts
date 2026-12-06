@@ -12,7 +12,7 @@ import { clear, confirmDialog, copyButton, el } from '../ui/dom';
 import { bitCountFromBlocks, candidateIds, parseAnswerFormat } from './answer';
 import { blockToText, renderBlock } from './blocks';
 import { briefingFor, nameRoles, ROLE_NAME, stepsFor, templateOf } from './guide';
-import { manualTab } from './manual';
+import { manualRecords } from './manual';
 import { ConsoleStore, consoleStoreKey } from './store';
 import { statusText, teamStatus } from './team';
 import { toolsPanel, type ToolsPanel } from './tools';
@@ -92,7 +92,6 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
   const seen = loadSeen(seenKey);
   let tutorialOpen = false;
   const sig = { nav: '', head: '', brief: '', check: '', steps: '', blocks: '', hints: '', inv: '', manual: '', team: '' };
-  let manualOpen = true;
   /** Countdown labels refreshed by the timer: each returns its text for the current server time. */
   let tickers: { node: HTMLElement; text: (now: number) => string }[] = [];
   const ticker = (group: string, node: HTMLElement, text: (now: number) => string): HTMLElement => {
@@ -563,9 +562,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     if (s === sig.manual) return;
     sig.manual = s;
     clear(manualBox);
-    const tab = manualTab(v.manual, manualOpen);
-    tab.addEventListener('toggle', () => (manualOpen = tab.open));
-    manualBox.append(tab);
+    manualBox.append(manualRecords(v.manual));
   }
 
   function render(v: PlayerView): void {
