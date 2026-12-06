@@ -373,9 +373,13 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
   });
 
   return {
-    open() {
+    open(byKeyboard) {
+      if (isOpen) return;
       isOpen = true;
       back.hidden = false;
+      // Focus has to move in, or Esc and the arrows would go to the button instead of the wheel.
+      if (byKeyboard) slices[0]?.focus();
+      else menu.focus();
     },
     close,
     get isOpen() {
