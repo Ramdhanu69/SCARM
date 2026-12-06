@@ -160,6 +160,27 @@ export function sliceAt(dx: number, dy: number, count: number, innerRadius: numb
   return Math.floor((angle + width / 2) / width) % count;
 }
 
+// ---------------------------------------------------------------- keyboard
+
+/** What a key does on an open ring: move the focus one slice, choose a slice by its number, or go back. */
+export type RingKey = { move: 1 | -1 } | { choose: number } | 'back';
+
+/** The ring's meaning of a key, or null for a key the ring leaves alone (Enter and Space press the focused slice button themselves). */
+export function ringKey(e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'altKey'>, count: number): RingKey | null {
+  if (e.ctrlKey || e.metaKey || e.altKey) return null;
+  if (e.key === 'Escape') return 'back';
+  if (e.key === 'ArrowRight' || e.key === 'ArrowDown') return { move: 1 };
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') return { move: -1 };
+  if (e.key === 'Tab') return { move: e.shiftKey ? -1 : 1 }; // Tab walks the slices too, so focus never leaves the ring
+  const digit = Number(e.key);
+  return Number.isInteger(digit) && digit >= 1 && digit <= count ? { choose: digit - 1 } : null;
+}
+
+/** The slice one step (1 clockwise, -1 back) from `from`, wrapping around. From no slice (-1), 1 starts at the first and -1 at the last. */
+export function stepSlice(from: number, delta: 1 | -1, count: number): number {
+  return from < 0 ? (delta > 0 ? 0 : count - 1) : (from + delta + count) % count;
+}
+
 // ---------------------------------------------------------------- drawing
 
 /** The bitmap as one SVG path: a rectangle for each run of pixels in a row. */
@@ -429,22 +450,16 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
   });
   slices.forEach((b, i) => b.addEventListener('click', () => choose(i)));
 
-  /** Focus the next (1) or previous (-1) slice, wrapping around. From no slice, 1 starts at the first and -1 at the last. */
-  const move = (delta: number): void => {
-    const next = focused < 0 ? (delta > 0 ? 0 : count - 1) : (focused + delta + count) % count;
-    hover = -1; // the keyboard takes over from a pointer that is resting somewhere
-    slices[next]!.focus();
-  };
   // Keys the wheel handles do not reach the console behind it or the game.
   back.addEventListener('keydown', (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey) return;
-    const digit = Number(e.key);
-    if (e.key === 'Escape') close();
-    else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1);
-    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1);
-    else if (e.key === 'Tab') move(e.shiftKey ? -1 : 1); // Tab walks the slices too, so focus never leaves the wheel
-    else if (digit >= 1 && digit <= count) choose(digit - 1);
-    else return; // Enter and Space press the focused slice button themselves
+    const key = ringKey(e, count);
+    if (!key) return;
+    if (key === 'back') close();
+    else if ('choose' in key) choose(key.choose);
+    else {
+      hover = -1; // the keyboard takes over from a pointer that is resting somewhere
+      slices[stepSlice(focused, key.move, count)]!.focus();
+    }
     e.preventDefault();
     e.stopPropagation();
   });
