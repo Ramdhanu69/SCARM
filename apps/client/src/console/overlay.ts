@@ -1,6 +1,6 @@
 // The role console: puzzle list, a briefing, the puzzle's blocks (one at a time, behind tabs), the
-// answer steps; behind the console wheel the team, MOTHER hints, items and the Manual. Re-rendered in pieces keyed by signatures
-// so a new `room:view` never steals focus, typed text or scroll position.
+// answer steps; behind the console wheel the team, MOTHER hints, items and the Manual. Re-rendered in
+// pieces keyed by signatures so a new `room:view` never steals focus, typed text or scroll position.
 import type { PlayerView, Role } from '@scram/shared';
 import { sfx } from '../engine/audio';
 import { ROLE_LABEL, ROLE_ROOM } from '../game/world';
