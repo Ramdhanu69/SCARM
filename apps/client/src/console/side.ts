@@ -302,3 +302,26 @@ export function nextStage(s: Stage, e: StageEvent, toolsSlice: number): Stage {
       return IDLE;
   }
 }
+
+// ---------------------------------------------------------------- pages
+
+/**
+ * How a section is cut into pages, so the box never scrolls: the items it matches (`items`, a selector),
+ * `per` to a page, after `lead` pages that hold the rest of the section. With `lead` 0 the rest shows on
+ * every page.
+ */
+export interface Paging {
+  items: string;
+  per: number;
+  lead: number;
+}
+
+/** How many pages `n` items take. Never less than one. */
+export function pageCount(n: number, p: Paging): number {
+  return Math.max(1, p.lead + Math.ceil(n / p.per));
+}
+
+/** The page item `i` is on. */
+export function pageOfItem(i: number, p: Paging): number {
+  return p.lead + Math.floor(i / p.per);
+}
