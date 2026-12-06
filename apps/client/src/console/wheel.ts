@@ -105,3 +105,20 @@ export const TOOL_INFO: readonly ToolInfo[] = [
     useIt: 'Binary and hex puzzles. Select text in a puzzle to load it here.',
   },
 ];
+
+// ---------------------------------------------------------------- geometry
+
+/**
+ * Which slice a point belongs to, from its offset (dx right, dy down) from the centre of the wheel.
+ * Slice 0 is centred straight up and the rest follow clockwise, each a wedge of 360 / count degrees,
+ * so the whole wedge answers, not a box around its icon. A point closer than `innerRadius` is in the
+ * hub and answers -1. A point exactly on a boundary belongs to the slice clockwise of it.
+ */
+export function sliceAt(dx: number, dy: number, count: number, innerRadius: number): number {
+  if (Math.hypot(dx, dy) < innerRadius) return -1;
+  const turn = Math.PI * 2;
+  let angle = Math.atan2(dx, -dy); // 0 is up, positive is clockwise
+  if (angle < 0) angle += turn;
+  const width = turn / count;
+  return Math.floor((angle + width / 2) / width) % count;
+}
