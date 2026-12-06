@@ -10,6 +10,23 @@ export type ToolId = 'notes' | 'calc' | 'convert';
 /** Pixel art as rows of text: `#` is a pixel, anything else is empty. Every row has the same length. */
 export type Bitmap = readonly string[];
 
+/** A term and its text in a slice description, such as What and "Private scratchpad." */
+export type Term = readonly [term: string, text: string];
+
+/** One slice of a ring. A ring is data-driven: one slice per entry, the first at the top, then clockwise. */
+export interface SliceConfig<Id extends string = string> {
+  id: Id;
+  /** Short name on the ring. */
+  label: string;
+  /** Full name, at the top of the description box. */
+  fullName: string;
+  icon: Bitmap;
+  /** One or two short lines, or term and text pairs (What, Does, Use it). */
+  description: string | readonly Term[];
+  /** A few characters on the slice, such as 7/10. Empty or missing for none. */
+  badge?: string;
+}
+
 export interface ToolInfo {
   id: ToolId;
   label: string;
