@@ -3,7 +3,7 @@
 // enters the circle; one slice reaching out with its description when pointed at; and a square box with
 // the chosen section. The sections are built and kept up to date by overlay.ts and tools.ts; this file
 // only moves their nodes into its box.
-import { el } from '../ui/dom';
+import { el, trapFocus } from '../ui/dom';
 import { ICON_BACK, ICON_CLOSE, ICON_HUB, IDLE, nextStage, pageCount, pageOfItem, PAGING, SIDE_INFO, sideSlices, TOOLS_SLICE, type Paging, type RingName, type SideId, type SideStatus, type Stage, type StageEvent } from './side';
 import type { ConsoleStore } from './store';
 import { toolBodies } from './tools';
@@ -179,11 +179,25 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
     box.node.hidden = stage.kind !== 'open';
     if (stage.kind === 'open') fillBox();
   };
-  const go = (e: StageEvent): void => {
+  /**
+   * Focus follows the stage only when the player is using the wheel from the keyboard, or asked for a
+   * box: a ring the pointer brought out never takes focus from the field the player is typing in.
+   */
+  const placeFocus = (prev: Stage): void => {
+    if (stage.kind === 'idle') circle.node.focus();
+    else if (stage.kind === 'open') {
+      const field = stage.ring === 'tools' ? box.body.querySelector<HTMLElement>('textarea, input') : null;
+      (field ?? box.back).focus();
+    } else if (prev.kind === 'idle' || prev.kind === 'open' || prev.ring !== stage.ring) rings[stage.ring].menu.focus(); // stage 2: no slice lit until an arrow is pressed
+  };
+  /** Moves the wheel on by `e`. `focus`: whether focus goes with it; by default when focus is in the wheel already. */
+  const go = (e: StageEvent, focus = node.contains(document.activeElement)): void => {
+    const prev = stage;
     const next = nextStage(stage, e, TOOLS_SLICE);
-    if (next.kind === stage.kind && next.ring === stage.ring && next.slice === stage.slice) return;
+    if (next.kind === prev.kind && next.ring === prev.ring && next.slice === prev.slice) return;
     stage = next;
     render();
+    if (focus) placeFocus(prev);
   };
 
   // The pointer: entering the circle brings the ring out; moving only works out an angle; leaving the
@@ -201,9 +215,14 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
       // A click that comes up from a slice or the hub button is the keyboard: those buttons act for themselves.
       if (e.target !== r.node) return;
       const at = r.pointed(e);
-      go(at === null ? { type: 'outside' } : at < 0 ? { type: 'hub' } : { type: 'choose', slice: at });
+      if (at === null) go({ type: 'outside' });
+      else if (at < 0) go({ type: 'hub' });
+      else go({ type: 'choose', slice: at }, true);
     });
-    r.items.forEach((b, i) => b.addEventListener('click', () => go({ type: 'choose', slice: i })));
+    r.items.forEach((b, i) => {
+      b.addEventListener('click', () => go({ type: 'choose', slice: i }, true));
+      b.addEventListener('focus', () => go({ type: 'point', slice: i })); // stage 3 on focus
+    });
     r.hub.addEventListener('click', () => go({ type: 'hub' }));
   }
   // A mouse click on the circle while the ring is out does nothing: the pointer brought it out on the way in.
@@ -213,6 +232,8 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
   });
   box.back.addEventListener('click', () => go({ type: 'back' }));
   box.close.addEventListener('click', () => go({ type: 'close' }));
+  // Tab stays inside an open box once focus is in it. On a ring, Tab walks the slices (ringKey).
+  trapFocus(box.node);
 
   // Keys inside the wheel: on a ring the shared ring keys (arrows and Tab walk the slices, a number
   // chooses, Esc goes back); anywhere else in it Esc goes back one stage. Handled keys stop here, so they
@@ -234,8 +255,8 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
     if (e.target instanceof Element && e.target.closest('input, textarea, select, [contenteditable="true"], .tutorial')) return;
     const digit = Number(e.key);
     if (e.key === 'Escape' && stage.kind !== 'idle') go({ type: 'back' });
-    else if (Number.isInteger(digit) && digit >= 1 && digit <= SIDE_INFO.length) go({ type: 'jump', slice: digit - 1 });
-    else if (e.key.toLowerCase() === 't') go({ type: 'tools' });
+    else if (Number.isInteger(digit) && digit >= 1 && digit <= SIDE_INFO.length) go({ type: 'jump', slice: digit - 1 }, true);
+    else if (e.key.toLowerCase() === 't') go({ type: 'tools' }, true);
     else return;
     e.preventDefault();
     e.stopPropagation();
