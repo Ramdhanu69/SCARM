@@ -218,3 +218,23 @@ export function sliceCentre(i: number, count: number): { left: number; top: numb
   const reach = ((HUB_RADIUS + RIM_RADIUS) / 2 / WHEEL_SIZE) * 100;
   return { left: 50 + Math.sin(angle) * reach, top: 50 - Math.cos(angle) * reach };
 }
+
+// ---------------------------------------------------------------- the wheel
+
+export interface WheelOptions {
+  /** One slice per entry, up to MAX_SLICES, in wheel order. */
+  items: readonly ToolInfo[];
+  /** Where the wheel is mounted. It covers the screen, so any element of the console will do. */
+  host: HTMLElement;
+  /** The button that opens the wheel. Focus goes back to it when the wheel closes. */
+  button: HTMLElement;
+  /** A slice was chosen. The wheel is already closed. */
+  onChoose(id: ToolId): void;
+}
+
+export interface Wheel {
+  /** From the keyboard, focus goes to the first slice. Otherwise it goes to the wheel, so no slice lights up for a mouse that is elsewhere. */
+  open(byKeyboard: boolean): void;
+  close(): void;
+  readonly isOpen: boolean;
+}
