@@ -365,6 +365,7 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
     if (e.key === 'Escape') close();
     else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1);
     else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1);
+    else if (e.key === 'Tab') move(e.shiftKey ? -1 : 1); // Tab walks the slices too, so focus never leaves the wheel
     else if (digit >= 1 && digit <= count) choose(digit - 1);
     else return; // Enter and Space press the focused slice button themselves
     e.preventDefault();
