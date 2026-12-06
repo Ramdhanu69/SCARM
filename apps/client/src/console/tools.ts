@@ -8,13 +8,6 @@ import { createWheel, TOOL_INFO, toolsButton, type ToolId } from './wheel';
 const NOTES_MAX = 4000;
 const HISTORY = 4;
 
-function section(store: ConsoleStore, id: string, title: string, openByDefault: boolean, ...body: HTMLElement[]): HTMLDetailsElement {
-  const d = el('details', { class: 'tool', 'data-tool': id }, el('summary', { class: 'tool-sum', text: title }), el('div', { class: 'tool-body' }, ...body));
-  d.open = store.get<boolean>(`tool:${id}`) ?? openByDefault;
-  d.addEventListener('toggle', () => store.set(`tool:${id}`, d.open));
-  return d;
-}
-
 function notes(store: ConsoleStore): HTMLElement[] {
   const area = el('textarea', { class: 'input tool-notes', 'aria-label': 'Notes for this console' });
   area.name = 'notes';
