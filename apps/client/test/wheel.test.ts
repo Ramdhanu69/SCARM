@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createRing, ringKey, RING, sliceAt, stepSlice, TOOL_INFO, type ToolId } from '../src/console/wheel';
 
+// happy-dom has no 2D canvas. createRing paints its layers through createImageData and putImageData,
+// so a stand-in that takes the pixels and draws nothing is enough to build a ring here.
+HTMLCanvasElement.prototype.getContext = (() => ({
+  imageSmoothingEnabled: false,
+  createImageData: (w: number, h: number) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+  putImageData: () => undefined,
+})) as unknown as HTMLCanvasElement['getContext'];
+
 // Typed so that adding a ToolId without listing it here is a compile error.
 const TOOL_IDS = Object.keys({ notes: true, calc: true, convert: true } satisfies Record<ToolId, true>) as ToolId[];
 
