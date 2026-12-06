@@ -239,7 +239,7 @@ export interface Wheel {
   readonly isOpen: boolean;
 }
 
-export function createWheel({ items, host }: WheelOptions): Wheel {
+export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
   const list = items.slice(0, MAX_SLICES);
   const count = list.length;
   let isOpen = false;
@@ -299,15 +299,36 @@ export function createWheel({ items, host }: WheelOptions): Wheel {
     refresh();
   });
 
+  const close = (): void => {
+    if (!isOpen) return;
+    isOpen = false;
+    back.hidden = true;
+    hover = -1;
+    refresh();
+  };
+  const choose = (i: number): void => {
+    close();
+    onChoose(list[i]!.id);
+  };
+  // A press on the dark backdrop, or on the wheel's box outside the ring, closes it. A press on the ring chooses.
+  back.addEventListener('click', (e) => {
+    if (e.target === back) close();
+  });
+  stage.addEventListener('click', (e) => {
+    // A click that comes up from a slice button is the keyboard (Enter or Space): that button chooses for itself.
+    if (e.target !== stage) return;
+    const { slice, outside } = pointed(e);
+    if (slice >= 0) choose(slice);
+    else if (outside) close();
+  });
+  slices.forEach((b, i) => b.addEventListener('click', () => choose(i)));
+
   return {
     open() {
       isOpen = true;
       back.hidden = false;
     },
-    close() {
-      isOpen = false;
-      back.hidden = true;
-    },
+    close,
     get isOpen() {
       return isOpen;
     },
