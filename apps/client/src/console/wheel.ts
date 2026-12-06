@@ -232,13 +232,14 @@ const LIT = { rim: PAL.white, side: PAL.white, fill: PAL.cyan, fleck: PAL.ice };
 
 /**
  * The ring as a small canvas, drawn once. `lit` null draws every slice idle; a slice number draws only
- * that slice in the lit colours and leaves the rest clear, to be stacked over the idle ring and shown
- * by toggling it, so hovering never redraws anything.
+ * that slice in the lit colours, reaching `g.reach` pixels past the rim, and leaves the rest clear, to
+ * be stacked over the idle ring and shown by toggling it, so hovering never redraws anything.
  */
 export function drawRing(g: RingGeometry, count: number, lit: number | null): HTMLCanvasElement {
   const set = lit === null ? IDLE : LIT;
+  const outer = lit === null ? g.rim : g.rim + g.reach;
   return paint(g.size, (x, y) => {
-    const p = ringPart(x, y, count, g, g.rim);
+    const p = ringPart(x, y, count, g, outer);
     if (!p || (lit !== null && (p.slice !== lit || p.part === 'gap'))) return null;
     if (p.part === 'gap') return IDLE.gap;
     if (p.part === 'fill') return x % 4 === 0 && y % 4 === 0 ? set.fleck : set.fill;
