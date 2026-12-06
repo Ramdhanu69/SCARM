@@ -27,4 +27,10 @@ describe('sliceAt', () => {
     expect(slice(100, 3, 500)).toBe(1);
     expect(slice(20, 3, 15)).toBe(0);
   });
+
+  it('returns -1 inside the hub and a slice just outside it', () => {
+    expect(sliceAt(0, 0, 3, 10)).toBe(-1);
+    expect(slice(90, 3, 9.5, 10)).toBe(-1);
+    expect(slice(90, 3, 10.5, 10)).toBe(1);
+  });
 });
