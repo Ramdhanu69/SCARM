@@ -168,9 +168,17 @@ export function toolsPanel(store: ConsoleStore): ToolsPanel {
   };
   const wheel = createWheel({ items: TOOL_INFO, host: node, button, onChoose: (id) => show(id, true) });
   button.addEventListener('click', (e) => wheel.open(e.detail === 0)); // detail 0: Enter or Space, not the mouse
-  close.addEventListener('click', () => {
+  const hide = (): void => {
     show(null, false);
     button.focus();
+  };
+  close.addEventListener('click', hide);
+  // Esc inside the panel closes the panel only; the console behind it stays open.
+  panel.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    hide();
   });
 
   const saved = TOOL_INFO.find((t) => t.id === store.get<string>('tool:open'))?.id;
