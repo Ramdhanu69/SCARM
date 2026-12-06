@@ -57,6 +57,7 @@ graph, connections, arrow routing, the view), `calc` (calculator and base conver
 | 1 2 3 4                | Use an ability (only the one of your console works) |
 | M                      | Mute / unmute                                       |
 | H                      | Controls help                                       |
+| T                      | Tools wheel (in a console, when no field has focus) |
 | F3 or backtick         | Debug overlay                                       |
 
 Typing in a form field never moves the character. Every HUD control is also a real button, so the
