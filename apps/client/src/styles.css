@@ -2453,6 +2453,23 @@ tr[data-mark='3'] .tbl-mark {
   position: relative;
 }
 
+/* Hover, keyboard focus and an open wheel light the button the same way a slice lights: cyan with dark text. */
+.tools-fab-lit {
+  display: none;
+}
+
+.tools-fab:hover .tools-fab-lit,
+.tools-fab:focus-visible .tools-fab-lit,
+.tools-fab[aria-expanded='true'] .tools-fab-lit {
+  display: block;
+}
+
+.tools-fab:hover,
+.tools-fab:focus-visible,
+.tools-fab[aria-expanded='true'] {
+  color: var(--ink0);
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
