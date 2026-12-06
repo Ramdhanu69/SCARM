@@ -2982,12 +2982,6 @@ tr[data-mark='3'] .tbl-mark {
 @media (max-width: 940px) {
   .console-body {
     grid-template-columns: 210px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-  }
-
-  .console-side {
-    grid-column: 1 / -1;
-    max-height: 30vh;
   }
 }
 
