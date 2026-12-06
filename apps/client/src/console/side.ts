@@ -135,6 +135,65 @@ export const ICON_BACK: Bitmap = [
   '............',
 ];
 
+// ---------------------------------------------------------------- the slices
+
+export interface SideInfo {
+  id: SideId;
+  /** Short name on the ring. */
+  label: string;
+  /** Full name, on the description box and the section box. */
+  fullName: string;
+  icon: Bitmap;
+  /** One or two short lines for the description box, from the live status. */
+  describe(s: SideStatus): string;
+  /** The few characters on the slice; empty for none. */
+  badge(s: SideStatus): string;
+}
+
+/** The texts of the console wheel, one entry per slice in ring order: TEAM at the top, then clockwise. */
+export const SIDE_INFO: readonly SideInfo[] = [
+  {
+    id: 'team',
+    label: 'Team',
+    fullName: 'Your team',
+    icon: ICON_TEAM,
+    describe: (s) => `Who plays which console, and who is at it now. ${s.online} of ${s.seats} online.`,
+    badge: (s) => String(s.online),
+  },
+  {
+    id: 'mother',
+    label: 'MOTHER',
+    fullName: 'Hints from MOTHER',
+    icon: ICON_MOTHER,
+    describe: (s) => `${s.hintsLeft} of ${s.hintsLimit} team hints left. Ask when stuck; each hint uses one and adds instability.`,
+    badge: (s) => `${s.hintsLeft}/${s.hintsLimit}`,
+  },
+  {
+    id: 'items',
+    label: 'Items',
+    fullName: 'Items on this console',
+    icon: ICON_ITEMS,
+    describe: (s) => (s.items === 0 ? 'Nothing yet. Solved puzzles deliver fragments here, solved zones a SCRAM key.' : `Fragments and SCRAM keys delivered here, ${s.items} so far. Copy them into answers.`),
+    badge: (s) => (s.items > 0 ? String(s.items) : ''),
+  },
+  {
+    id: 'manual',
+    label: 'Manual',
+    fullName: 'Manual',
+    icon: ICON_MANUAL,
+    describe: (s) => (s.records === 0 ? 'Empty. Solved puzzles add records that later puzzles ask for by name.' : `Records your team unlocked, ${s.records} so far. Later puzzles ask for them by name.`),
+    badge: (s) => (s.records > 0 ? String(s.records) : ''),
+  },
+  {
+    id: 'tools',
+    label: 'Tools',
+    fullName: 'Tools',
+    icon: ICON_TOOLS,
+    describe: () => 'Notes, calculator and base converter. Only you see them; T opens them.',
+    badge: () => '',
+  },
+];
+
 /** A cross: close. */
 export const ICON_CLOSE: Bitmap = [
   '............',
