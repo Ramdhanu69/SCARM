@@ -1,6 +1,6 @@
 // The console wheel's data: its five slices, their pixel icons and texts, the stage it is in, and how a
 // section is cut into pages. All pure; the DOM is in sideWheel.ts.
-import type { Bitmap } from './wheel';
+import type { Bitmap, SliceConfig } from './wheel';
 
 /** One id per slice of the console wheel, in ring order. */
 export type SideId = 'team' | 'mother' | 'items' | 'manual' | 'tools';
@@ -193,6 +193,14 @@ export const SIDE_INFO: readonly SideInfo[] = [
     badge: () => '',
   },
 ];
+
+/** The slice that opens the tools ring instead of a box. */
+export const TOOLS_SLICE = SIDE_INFO.findIndex((s) => s.id === 'tools');
+
+/** The slice configs of the console ring for the live status. */
+export function sideSlices(s: SideStatus): SliceConfig<SideId>[] {
+  return SIDE_INFO.map((info) => ({ id: info.id, label: info.label, fullName: info.fullName, icon: info.icon, description: info.describe(s), badge: info.badge(s) }));
+}
 
 /** A cross: close. */
 export const ICON_CLOSE: Bitmap = [
