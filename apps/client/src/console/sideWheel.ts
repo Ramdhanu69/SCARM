@@ -4,7 +4,7 @@
 // the chosen section. The sections are built and kept up to date by overlay.ts and tools.ts; this file
 // only moves their nodes into its box.
 import { el } from '../ui/dom';
-import { ICON_BACK, ICON_CLOSE, ICON_HUB, IDLE, nextStage, SIDE_INFO, sideSlices, TOOLS_SLICE, type RingName, type SideId, type SideStatus, type Stage, type StageEvent } from './side';
+import { ICON_BACK, ICON_CLOSE, ICON_HUB, IDLE, nextStage, pageCount, pageOfItem, PAGING, SIDE_INFO, sideSlices, TOOLS_SLICE, type Paging, type RingName, type SideId, type SideStatus, type Stage, type StageEvent } from './side';
 import type { ConsoleStore } from './store';
 import { toolBodies } from './tools';
 import { createRing, drawDisc, iconSvg, RING, TOOL_INFO, type Ring } from './wheel';
@@ -53,16 +53,42 @@ interface Box {
   body: HTMLElement;
   back: HTMLButtonElement;
   close: HTMLButtonElement;
+  /** The page controls under the section: PREV, one dot per page, NEXT. Hidden for a section of one page. */
+  pager: HTMLElement;
+  prev: HTMLButtonElement;
+  next: HTMLButtonElement;
+  dots: HTMLElement;
+  /** "Page 2 of 3", for screen readers. */
+  where: HTMLElement;
 }
 
-/** The square box a section opens in: BACK at the top left, the section's name, a close button, and the section under them. */
+/** The square box a section opens in: BACK at the top left, the section's name, a close button, the section, and its pages. */
 function sectionBox(): Box {
   const back = el('button', { class: 'btn btn-small side-box-back', type: 'button', title: 'Back to the wheel (Esc)' }, iconSvg(ICON_BACK), el('span', { text: 'Back' }));
   const title = el('h4', { class: 'side-box-title', id: 'side-box-title' });
   const close = el('button', { class: 'btn btn-ghost btn-small side-box-close', type: 'button', title: 'Close', 'aria-label': 'Close' }, iconSvg(ICON_CLOSE));
   const body = el('div', { class: 'side-box-body' });
-  const node = el('section', { class: 'side-box', role: 'group', 'aria-labelledby': 'side-box-title', tabindex: -1, hidden: true }, el('header', { class: 'side-box-head' }, back, title, close), body);
-  return { node, title, body, back, close };
+  const prev = el('button', { class: 'btn btn-ghost btn-small', type: 'button', text: 'Prev' });
+  const next = el('button', { class: 'btn btn-ghost btn-small', type: 'button', text: 'Next' });
+  const dots = el('span', { class: 'side-dots', 'aria-hidden': 'true' });
+  const where = el('span', { class: 'sr-only', 'aria-live': 'polite' });
+  const pager = el('div', { class: 'side-pager', hidden: true }, prev, dots, where, next);
+  const node = el('section', { class: 'side-box', role: 'group', 'aria-labelledby': 'side-box-title', tabindex: -1, hidden: true }, el('header', { class: 'side-box-head' }, back, title, close), body, pager);
+  return { node, title, body, back, close, pager, prev, next, dots, where };
+}
+
+/**
+ * Shows page `page` of `section` by hiding what is on other pages: the items `p` matches, and with lead
+ * pages the rest of the section too. Returns the page shown, clamped when the section got shorter, and the count.
+ */
+function showPage(section: HTMLElement, p: Paging | undefined, page: number): { page: number; count: number } {
+  if (!p) return { page: 0, count: 1 };
+  const items = [...section.querySelectorAll<HTMLElement>(p.items)];
+  const count = pageCount(items.length, p);
+  const at = Math.min(Math.max(page, 0), count - 1);
+  items.forEach((n, i) => (n.hidden = pageOfItem(i, p) !== at));
+  if (p.lead > 0) for (const n of section.children) if (!items.includes(n as HTMLElement)) (n as HTMLElement).hidden = at >= p.lead;
+  return { page: at, count };
 }
 
 /** The sections of the console ring that open in the box. Tools opens the tools ring instead. */
@@ -103,14 +129,40 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
   const expanded = (): boolean => stage.kind === 'ring' || stage.kind === 'preview';
   const shownSection = (): SectionId | null => (stage.kind === 'open' && stage.ring === 'side' ? (SIDE_INFO[stage.slice]!.id as SectionId) : null);
 
+  let page = 0;
+  /** Shows the page the box is on again, after a page turn or after the console re-rendered the section. */
+  const repage = (): void => {
+    const section = shownSection();
+    const content = box.body.firstElementChild as HTMLElement | null;
+    const r = section && content ? showPage(content, PAGING[section], page) : { page: 0, count: 1 };
+    page = r.page;
+    box.pager.hidden = r.count < 2;
+    box.prev.disabled = page === 0;
+    box.next.disabled = page >= r.count - 1;
+    box.dots.replaceChildren(...Array.from({ length: r.count }, (_, i) => el('span', { class: i === page ? 'side-dot-on' : 'side-dot-off' })));
+    box.where.textContent = r.count > 1 ? `Page ${page + 1} of ${r.count}` : '';
+  };
+  box.prev.addEventListener('click', () => {
+    page -= 1;
+    repage();
+  });
+  box.next.addEventListener('click', () => {
+    page += 1;
+    repage();
+  });
+
   /** Puts the open section, or the open tool, into the box. The node is moved, not copied: it keeps what was typed in it. */
   const fillBox = (): void => {
     const tool = stage.ring === 'tools' ? TOOL_INFO[stage.slice]! : null;
     const section = shownSection();
     const content = tool ? bodies[tool.id] : sections[section!];
     content.hidden = false;
-    if (box.body.firstElementChild !== content) box.body.replaceChildren(content);
+    if (box.body.firstElementChild !== content) {
+      box.body.replaceChildren(content);
+      page = 0; // a section opens on its first page
+    }
     box.title.textContent = tool ? tool.fullName : SIDE_INFO[stage.slice]!.fullName;
+    repage();
     if (section) onShow(section);
   };
 
@@ -173,6 +225,7 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
       circle.hints.textContent = `${s.hintsLeft}/${s.hintsLimit}`;
       circle.dot.hidden = !(s.newHint || s.newRecord);
       circle.node.setAttribute('aria-label', circleLabel(s));
+      if (stage.kind === 'open') repage();
     },
     get shown() {
       return shownSection();
