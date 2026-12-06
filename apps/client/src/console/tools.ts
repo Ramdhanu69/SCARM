@@ -181,6 +181,21 @@ export function toolsPanel(store: ConsoleStore): ToolsPanel {
     hide();
   });
 
+  // T opens the wheel from anywhere in this console, unless the player is typing or the tutorial is on top.
+  const onKey = (e: KeyboardEvent): void => {
+    if (!node.isConnected) {
+      document.removeEventListener('keydown', onKey); // this console was replaced or closed
+      return;
+    }
+    if (e.key.toLowerCase() !== 't' || e.ctrlKey || e.metaKey || e.altKey || e.repeat || wheel.isOpen) return;
+    const target = e.target;
+    if (!(target instanceof Element) || !node.closest('.overlay')?.contains(target)) return;
+    if (target.closest('input, textarea, select, [contenteditable="true"], .tutorial')) return;
+    e.preventDefault();
+    wheel.open(true);
+  };
+  document.addEventListener('keydown', onKey);
+
   const saved = TOOL_INFO.find((t) => t.id === store.get<string>('tool:open'))?.id;
   if (saved) show(saved, false);
 
