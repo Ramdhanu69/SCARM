@@ -267,7 +267,25 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
     return c;
   });
   const stage = el('div', { class: 'wheel' }, idle, ...lits, menu);
-  const back = el('div', { class: 'wheel-back', hidden: true }, el('div', { class: 'wheel-wrap' }, stage));
+
+  // The tooltip beside the wheel: a line to invite pointing, and one block of text per tool. A block is
+  // shown by clearing its `hidden`, which is what starts its fade-in again each time.
+  const idleText = el('p', { class: 'wheel-tip-idle', text: 'Point at a tool to see what it does.' });
+  const texts = list.map((info) =>
+    el(
+      'dl',
+      { class: 'wheel-tip-text', hidden: true },
+      el('dt', { text: 'What' }),
+      el('dd', { text: info.what }),
+      el('dt', { text: 'Does' }),
+      el('dd', { text: info.does }),
+      el('dt', { text: 'Use it' }),
+      el('dd', { text: info.useIt }),
+    ),
+  );
+  const tip = el('div', { class: 'wheel-tip' }, idleText, ...texts);
+
+  const back = el('div', { class: 'wheel-back', hidden: true }, el('div', { class: 'wheel-wrap' }, stage, tip));
   host.append(back);
 
   // The lit slice is the one under the pointer. Moving the pointer only works out an angle and flips
@@ -276,6 +294,8 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
   const refresh = (): void => {
     lits.forEach((c, i) => (c.hidden = i !== hover));
     slices.forEach((b, i) => b.classList.toggle('is-lit', i === hover));
+    texts.forEach((t, i) => (t.hidden = i !== hover));
+    idleText.hidden = hover >= 0;
   };
   /** The slice under the pointer, by its angle from the centre of the wheel; -1 in the hub, or outside the ring. */
   const pointed = (e: MouseEvent): { slice: number; outside: boolean } => {
