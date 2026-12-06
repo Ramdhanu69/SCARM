@@ -2222,25 +2222,7 @@ tr[data-mark='3'] .tbl-mark {
   color: var(--ice);
 }
 
-/* ------------------------------------------------------------------ console: the tools wheel */
-
-.wheel-back {
-  position: fixed;
-  inset: 0;
-  z-index: 30;
-  display: grid;
-  place-items: center;
-  background: rgba(3, 5, 11, 0.74);
-}
-
-/* The wheel and its tooltip are centred as one group; only the wheel itself takes the pointer. */
-.wheel-wrap {
-  position: relative;
-  display: grid;
-  justify-items: center;
-  gap: 16px;
-  pointer-events: none;
-}
+/* ------------------------------------------------------------------ console: the console wheel */
 
 /* 160 is WHEEL_SIZE in console/wheel.ts: the ring is drawn at that size and scaled by a whole number. */
 .wheel {
