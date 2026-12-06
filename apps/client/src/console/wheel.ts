@@ -235,10 +235,9 @@ const LIT = { rim: PAL.white, side: PAL.white, fill: PAL.cyan, fleck: PAL.ice };
  * that slice in the lit colours and leaves the rest clear, to be stacked over the idle ring and shown
  * by toggling it, so hovering never redraws anything.
  */
-export function drawRing(count: number, lit: number | null): HTMLCanvasElement {
+export function drawRing(g: RingGeometry, count: number, lit: number | null): HTMLCanvasElement {
   const set = lit === null ? IDLE : LIT;
-  const g: RingGeometry = { size: WHEEL_SIZE, hub: HUB_RADIUS, rim: RIM_RADIUS, reach: 0 };
-  return paint(WHEEL_SIZE, (x, y) => {
+  return paint(g.size, (x, y) => {
     const p = ringPart(x, y, count, g, g.rim);
     if (!p || (lit !== null && (p.slice !== lit || p.part === 'gap'))) return null;
     if (p.part === 'gap') return IDLE.gap;
@@ -343,10 +342,11 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
   const menu = el('div', { class: 'wheel-menu', role: 'menu', 'aria-label': 'Tools', tabindex: -1 }, ...slices);
 
   // The idle ring, and on top of it one lit ring per slice, each shown by toggling `hidden`. All drawn once.
-  const idle = drawRing(count, null);
+  const geometry: RingGeometry = { size: WHEEL_SIZE, hub: HUB_RADIUS, rim: RIM_RADIUS, reach: 0 };
+  const idle = drawRing(geometry, count, null);
   idle.className = 'wheel-canvas pix';
   const lits = list.map((_, i) => {
-    const c = drawRing(count, i);
+    const c = drawRing(geometry, count, i);
     c.className = 'wheel-canvas wheel-lit pix';
     c.hidden = true;
     return c;
