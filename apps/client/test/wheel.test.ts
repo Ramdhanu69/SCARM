@@ -56,11 +56,14 @@ describe('sliceAt', () => {
 });
 
 describe('TOOL_INFO', () => {
-  it('has a label and the what, does and use-it text for every tool id', () => {
+  it('has a label, a full name and the what, does and use-it text for every tool id', () => {
     for (const id of TOOL_IDS) {
       const info = TOOL_INFO.find((t) => t.id === id);
       if (!info) throw new Error(`TOOL_INFO has no entry for ${id}`);
-      for (const key of ['label', 'what', 'does', 'useIt'] as const) expect(info[key].trim().length, `${id}.${key}`).toBeGreaterThan(0);
+      for (const key of ['label', 'fullName'] as const) expect(info[key].trim().length, `${id}.${key}`).toBeGreaterThan(0);
+      if (typeof info.description === 'string') throw new Error(`${id} describes itself in one line, not in terms`);
+      expect(info.description.map(([term]) => term), `${id} terms`).toEqual(['What', 'Does', 'Use it']);
+      for (const [term, text] of info.description) expect(text.trim().length, `${id}.${term}`).toBeGreaterThan(0);
     }
   });
 

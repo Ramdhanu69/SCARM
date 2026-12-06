@@ -27,17 +27,8 @@ export interface SliceConfig<Id extends string = string> {
   badge?: string;
 }
 
-export interface ToolInfo {
-  id: ToolId;
-  label: string;
-  icon: Bitmap;
-  /** What the tool is. */
-  what: string;
-  /** What it does. */
-  does: string;
-  /** Where in the game it helps. */
-  useIt: string;
-}
+/** A tool slice. Its description is three terms: what the tool is, what it does, and where in the game it helps. */
+export type ToolInfo = SliceConfig<ToolId>;
 
 /** The wheel takes 2 to 8 slices; the layout is worked out from the count. */
 export const MIN_SLICES = 2;
@@ -103,26 +94,35 @@ export const TOOL_INFO: readonly ToolInfo[] = [
   {
     id: 'notes',
     label: 'Notes',
+    fullName: 'Notes',
     icon: ICON_NOTES,
-    what: 'Private scratchpad.',
-    does: 'Keeps your text after a reload; teammates cannot see it.',
-    useIt: 'Write down codes, readings and what MOTHER said.',
+    description: [
+      ['What', 'Private scratchpad.'],
+      ['Does', 'Keeps your text after a reload; teammates cannot see it.'],
+      ['Use it', 'Write down codes, readings and what MOTHER said.'],
+    ],
   },
   {
     id: 'calc',
     label: 'Calculator',
+    fullName: 'Calculator',
     icon: ICON_CALC,
-    what: 'Expression calculator.',
-    does: 'Handles + - * / ^ mod xor and or << >> and brackets; 0x and 0b numbers; shows hex and binary of the result.',
-    useIt: 'Any puzzle that needs arithmetic or a record from your Manual.',
+    description: [
+      ['What', 'Expression calculator.'],
+      ['Does', 'Handles + - * / ^ mod xor and or << >> and brackets; 0x and 0b numbers; shows hex and binary of the result.'],
+      ['Use it', 'Any puzzle that needs arithmetic or a record from your Manual.'],
+    ],
   },
   {
     id: 'convert',
     label: 'Converter',
+    fullName: 'Base converter',
     icon: ICON_CONVERT,
-    what: 'Hex, decimal and binary converter.',
-    does: 'Type in any field and the others follow; several values at once work.',
-    useIt: 'Binary and hex puzzles. Select text in a puzzle to load it here.',
+    description: [
+      ['What', 'Hex, decimal and binary converter.'],
+      ['Does', 'Type in any field and the others follow; several values at once work.'],
+      ['Use it', 'Binary and hex puzzles. Select text in a puzzle to load it here.'],
+    ],
   },
 ];
 
@@ -269,6 +269,15 @@ export function toolsButton(): HTMLButtonElement {
 
 // ---------------------------------------------------------------- the wheel
 
+/** The text of one slice for the description box: its full name, then its description as a line or as terms. Hidden until the slice is lit. */
+function tipText(info: SliceConfig, id: string): HTMLElement {
+  const body =
+    typeof info.description === 'string'
+      ? el('p', { class: 'wheel-tip-line', text: info.description })
+      : el('dl', { class: 'wheel-tip-terms' }, ...info.description.flatMap(([term, text]) => [el('dt', { text: term }), el('dd', { text })]));
+  return el('div', { class: 'wheel-tip-text', id, hidden: true }, el('p', { class: 'wheel-tip-name', text: info.fullName }), body);
+}
+
 export interface WheelOptions {
   /** One slice per entry, up to MAX_SLICES, in wheel order. */
   items: readonly ToolInfo[];
@@ -329,18 +338,7 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
   // The tooltip beside the wheel: a line to invite pointing, and one block of text per tool. A block is
   // shown by clearing its `hidden`, which is what starts its fade-in again each time.
   const idleText = el('p', { class: 'wheel-tip-idle', text: 'Point at a tool to see what it does.' });
-  const texts = list.map((info) =>
-    el(
-      'dl',
-      { class: 'wheel-tip-text', id: `wheel-tip-${info.id}`, hidden: true },
-      el('dt', { text: 'What' }),
-      el('dd', { text: info.what }),
-      el('dt', { text: 'Does' }),
-      el('dd', { text: info.does }),
-      el('dt', { text: 'Use it' }),
-      el('dd', { text: info.useIt }),
-    ),
-  );
+  const texts = list.map((info) => tipText(info, `wheel-tip-${info.id}`));
   const tip = el('div', { class: 'wheel-tip' }, idleText, ...texts);
 
   const back = el('div', { class: 'wheel-back', hidden: true }, el('div', { class: 'wheel-wrap' }, stage, tip));
