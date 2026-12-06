@@ -2341,6 +2341,30 @@ tr[data-mark='3'] .tbl-mark {
   outline-color: var(--ink0);
 }
 
+/*
+ * The tooltip is a pixel box. Its border is copies of the box moved one step (3px) up, down, left and
+ * right as box-shadows, which leaves the corners notched; a dimmer second step sits outside the first.
+ */
+.wheel-tip {
+  --step: 3px;
+  width: min(340px, 90vw);
+  padding: 12px 14px;
+  background: var(--ink1);
+  color: var(--ice);
+  font-family: var(--pixel);
+  font-size: 16px;
+  line-height: 20px;
+  box-shadow:
+    calc(var(--step) * -1) 0 0 0 var(--ice),
+    var(--step) 0 0 0 var(--ice),
+    0 calc(var(--step) * -1) 0 0 var(--ice),
+    0 var(--step) 0 0 var(--ice),
+    calc(var(--step) * -2) 0 0 0 var(--blue),
+    calc(var(--step) * 2) 0 0 0 var(--blue),
+    0 calc(var(--step) * -2) 0 0 var(--blue),
+    0 calc(var(--step) * 2) 0 0 var(--blue);
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
