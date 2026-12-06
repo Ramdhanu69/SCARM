@@ -13,13 +13,36 @@ const CIRCLE_SIZE = 32;
 /** A status with nothing in it, for the texts until the first update. */
 const NO_STATUS: SideStatus = { online: 0, seats: 4, hintsLeft: 0, hintsLimit: 0, items: 0, records: 0, newHint: false, newRecord: false };
 
-/** The idle circle: a calm pixel disc with the wheel's icon, and the lit disc that CSS shows on hover, focus and while the wheel is out. */
-function idleCircle(): HTMLButtonElement {
+interface Circle {
+  node: HTMLButtonElement;
+  /** Teammates online, top left. */
+  team: HTMLElement;
+  /** Team hints left, like 7/10, under the circle. */
+  hints: HTMLElement;
+  /** Top right, when MOTHER has a new hint or the Manual a new record. */
+  dot: HTMLElement;
+}
+
+/**
+ * The idle circle: a calm pixel disc with the wheel's icon and three badges, and the lit disc that CSS
+ * shows on hover, focus and while the wheel is out. The badges are read out through the button's label.
+ */
+function idleCircle(): Circle {
   const idle = drawDisc(CIRCLE_SIZE, false);
   idle.className = 'side-fab-disc pix';
   const lit = drawDisc(CIRCLE_SIZE, true);
   lit.className = 'side-fab-disc side-fab-lit pix';
-  return el('button', { class: 'side-fab', type: 'button', 'aria-label': 'Console wheel', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, idle, lit, iconSvg(ICON_HUB));
+  const team = el('span', { class: 'side-badge side-badge-team', 'aria-hidden': 'true' });
+  const hints = el('span', { class: 'side-badge side-badge-hints', 'aria-hidden': 'true' });
+  const dot = el('span', { class: 'side-dot', 'aria-hidden': 'true', hidden: true });
+  const node = el('button', { class: 'side-fab', type: 'button', 'aria-label': 'Console wheel', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, idle, lit, iconSvg(ICON_HUB), team, hints, dot);
+  return { node, team, hints, dot };
+}
+
+/** What a screen reader says for the idle circle: its name and what its badges show. */
+function circleLabel(s: SideStatus): string {
+  const news = [s.newHint && 'new hint from MOTHER', s.newRecord && 'new Manual record'].filter(Boolean);
+  return `Console wheel: ${s.online} of ${s.seats} online, ${s.hintsLeft} of ${s.hintsLimit} hints left${news.length ? `, ${news.join(', ')}` : ''}`;
 }
 
 export interface SideWheelOptions {
@@ -40,7 +63,7 @@ export function createSideWheel({ host }: SideWheelOptions): SideWheel {
     tools: createRing({ name: 'tools', label: 'Tools', slices: TOOL_INFO, geometry: RING, hub: { icon: ICON_BACK, text: 'Back', label: 'Back to the console wheel' } }),
   };
   const circle = idleCircle();
-  const node = el('div', { class: 'side-wheel', 'data-stage': 'idle', 'data-ring': 'side' }, rings.side.node, rings.tools.node, circle, rings.side.tip, rings.tools.tip);
+  const node = el('div', { class: 'side-wheel', 'data-stage': 'idle', 'data-ring': 'side' }, rings.side.node, rings.tools.node, circle.node, rings.side.tip, rings.tools.tip);
   host.append(node);
 
   let stage: Stage = IDLE;
@@ -55,7 +78,7 @@ export function createSideWheel({ host }: SideWheelOptions): SideWheel {
       rings[name].node.classList.toggle('is-shown', on);
       rings[name].light(on && stage.kind === 'preview' ? stage.slice : -1);
     }
-    circle.setAttribute('aria-expanded', String(stage.kind !== 'idle'));
+    circle.node.setAttribute('aria-expanded', String(stage.kind !== 'idle'));
   };
   const go = (e: StageEvent): void => {
     const next = nextStage(stage, e, TOOLS_SLICE);
@@ -66,7 +89,7 @@ export function createSideWheel({ host }: SideWheelOptions): SideWheel {
 
   // The pointer: entering the circle brings the ring out; moving only works out an angle; leaving the
   // wheel's box (the ring, the circle and the gap between them) puts it away.
-  circle.addEventListener('pointerenter', () => go({ type: 'enter' }));
+  circle.node.addEventListener('pointerenter', () => go({ type: 'enter' }));
   node.addEventListener('pointerleave', () => go({ type: 'leave' }));
   node.addEventListener('pointermove', (e) => {
     if (!expanded()) return;
@@ -85,7 +108,7 @@ export function createSideWheel({ host }: SideWheelOptions): SideWheel {
     r.hub.addEventListener('click', () => go({ type: 'hub' }));
   }
   // A mouse click on the circle while the ring is out does nothing: the pointer brought it out on the way in.
-  circle.addEventListener('click', (e) => {
+  circle.node.addEventListener('click', (e) => {
     if (e.detail !== 0 && expanded()) return;
     go({ type: 'hub' });
   });
@@ -97,6 +120,10 @@ export function createSideWheel({ host }: SideWheelOptions): SideWheel {
   return {
     update(s) {
       rings.side.setTexts(sideSlices(s));
+      circle.team.textContent = String(s.online);
+      circle.hints.textContent = `${s.hintsLeft}/${s.hintsLimit}`;
+      circle.dot.hidden = !(s.newHint || s.newRecord);
+      circle.node.setAttribute('aria-label', circleLabel(s));
     },
     remove() {
       host.removeEventListener('pointerdown', onDown);
