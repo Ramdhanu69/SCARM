@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { sliceAt } from '../src/console/wheel';
+import { sliceAt, TOOL_INFO, type ToolId } from '../src/console/wheel';
+
+// Typed so that adding a ToolId without listing it here is a compile error.
+const TOOL_IDS = Object.keys({ notes: true, calc: true, convert: true } satisfies Record<ToolId, true>) as ToolId[];
 
 /** The offset (right, down) of a point `r` away from the centre at `deg` degrees clockwise from straight up. */
 const at = (deg: number, r = 50): [number, number] => {
@@ -49,5 +52,15 @@ describe('sliceAt', () => {
     expect(slice(23, 8)).toBe(1);
     expect(slice(337, 8)).toBe(7);
     expect(slice(338, 8)).toBe(0);
+  });
+});
+
+describe('TOOL_INFO', () => {
+  it('has a label and the what, does and use-it text for every tool id', () => {
+    for (const id of TOOL_IDS) {
+      const info = TOOL_INFO.find((t) => t.id === id);
+      if (!info) throw new Error(`TOOL_INFO has no entry for ${id}`);
+      for (const key of ['label', 'what', 'does', 'useIt'] as const) expect(info[key].trim().length, `${id}.${key}`).toBeGreaterThan(0);
+    }
   });
 });
