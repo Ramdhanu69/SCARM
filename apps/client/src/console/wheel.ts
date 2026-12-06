@@ -352,6 +352,22 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
   });
   slices.forEach((b, i) => b.addEventListener('click', () => choose(i)));
 
+  /** Focus the next (1) or previous (-1) slice, wrapping around. From no slice, 1 starts at the first and -1 at the last. */
+  const move = (delta: number): void => {
+    const next = focused < 0 ? (delta > 0 ? 0 : count - 1) : (focused + delta + count) % count;
+    hover = -1; // the keyboard takes over from a pointer that is resting somewhere
+    slices[next]!.focus();
+  };
+  // Keys the wheel handles do not reach the console behind it or the game.
+  back.addEventListener('keydown', (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') move(1);
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') move(-1);
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+  });
+
   return {
     open() {
       isOpen = true;
