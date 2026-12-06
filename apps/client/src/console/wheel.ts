@@ -256,7 +256,10 @@ const LIT = { rim: PAL.white, side: PAL.white, fill: PAL.cyan, fleck: PAL.ice };
 export function drawRing(g: RingGeometry, count: number, lit: number | null): HTMLCanvasElement {
   const set = lit === null ? IDLE : LIT;
   const outer = lit === null ? g.rim : g.rim + g.reach;
+  const mid = g.size / 2;
   return paint(g.size, (x, y) => {
+    // The idle ring fills its hub, so whatever is under the wheel never shows through the hub button.
+    if (lit === null && Math.hypot(x + 0.5 - mid, y + 0.5 - mid) < g.hub) return IDLE.gap;
     const p = ringPart(x, y, count, g, outer);
     if (!p || (lit !== null && (p.slice !== lit || p.part === 'gap'))) return null;
     if (p.part === 'gap') return IDLE.gap;
