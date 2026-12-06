@@ -3,6 +3,7 @@
 import { confirmDialog, el } from '../ui/dom';
 import { calc, convert, formatNumber, guessBase, type Base } from './calc';
 import type { ConsoleStore } from './store';
+import type { ToolId } from './wheel';
 
 const NOTES_MAX = 4000;
 const HISTORY = 4;
@@ -118,6 +119,23 @@ function converter(): Converter {
       }
       f.input.focus();
     },
+  };
+}
+
+export interface ToolBodies {
+  /** The content of each tool in a `.tool-body` box, hidden until it is shown. The wheel's floating panel holds them. */
+  bodies: Record<ToolId, HTMLElement>;
+  /** Puts `seed` into the converter and focuses the field it fits. */
+  loadConverter(seed: string): void;
+}
+
+/** The three tools, built once per console: what is typed in one stays there while another is shown. */
+export function toolBodies(store: ConsoleStore): ToolBodies {
+  const conv = converter();
+  const body = (id: ToolId, nodes: HTMLElement[]): HTMLElement => el('div', { class: 'tool-body', 'data-tool': id, hidden: true }, ...nodes);
+  return {
+    bodies: { notes: body('notes', notes(store)), calc: body('calc', calculator()), convert: body('convert', conv.nodes) },
+    loadConverter: conv.load,
   };
 }
 
