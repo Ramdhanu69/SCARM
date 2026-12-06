@@ -1,25 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { manualTab, newManualEntry } from '../src/console/manual';
+import { manualRecords, newManualEntry } from '../src/console/manual';
 
 const coolant = { name: 'Coolant Constant', value: 7 };
 const turbine = { name: 'Turbine Offset', value: 3 };
 
-describe('Manual tab', () => {
-  it('lists every record with its name and value', () => {
-    const tab = manualTab([coolant, turbine], true);
-    const rows = [...tab.querySelectorAll('.manual-list li')].map((li) => [li.querySelector('span')?.textContent, li.querySelector('code')?.textContent]);
+describe('Manual records', () => {
+  it('lists every record with its name and value, one list item each for the pages of the box', () => {
+    const list = manualRecords([coolant, turbine]);
+    expect(list.matches('.manual-list')).toBe(true);
+    const rows = [...list.querySelectorAll(':scope > li')].map((li) => [li.querySelector('span')?.textContent, li.querySelector('code')?.textContent]);
     expect(rows).toEqual([['Coolant Constant', '7'], ['Turbine Offset', '3']]);
-    expect(tab.querySelector('.brief-tag')?.textContent).toBe('Manual');
-    expect(tab.querySelector('summary')?.textContent).toContain('2 entries');
-    expect(tab.open).toBe(true);
   });
 
-  it('says it is empty and keeps the open state it is given', () => {
-    const tab = manualTab([], false);
-    expect(tab.querySelector('.manual-list')).toBeNull();
-    expect(tab.textContent).toContain('Empty.');
-    expect(tab.querySelector('summary')?.textContent).toContain('0 entries');
-    expect(tab.open).toBe(false);
+  it('says it is empty', () => {
+    const body = manualRecords([]);
+    expect(body.querySelector('li')).toBeNull();
+    expect(body.textContent).toContain('Empty.');
   });
 
   it('toasts only for a record the player has not seen yet', () => {

@@ -12,19 +12,6 @@ export function manualRecords(manual: Manual): HTMLElement {
     : el('ul', { class: 'manual-list' }, ...manual.map((r) => el('li', { class: 'inv-item' }, el('span', { text: r.name }), el('code', { text: String(r.value) }))));
 }
 
-/** The Manual tab: a pull-down listing every record this console sees, name and value. */
-export function manualTab(manual: Manual, open: boolean): HTMLDetailsElement {
-  const body = manualRecords(manual);
-  const details = el(
-    'details',
-    { class: 'brief manual' },
-    el('summary', { class: 'brief-sum' }, el('span', { class: 'brief-tag', text: 'Manual' }), el('span', { class: 'muted', text: `${manual.length} ${manual.length === 1 ? 'entry' : 'entries'}` })),
-    el('div', { class: 'brief-body' }, body),
-  );
-  details.open = open;
-  return details;
-}
-
 /**
  * Whether the view shows a record this player has not seen yet; `seen` grows with every record shown.
  * The first view (`seen` null, as after a reload or a reconnect) only fills it, so old entries never toast.
