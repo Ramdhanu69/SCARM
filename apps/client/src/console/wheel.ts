@@ -2,7 +2,7 @@
 // the table of tools with their pixel icons, and the DOM of the wheel. Nothing here touches the server.
 import { ctx2d, makeCanvas } from '../engine/canvas';
 import { PAL } from '../gfx/palette';
-import { svg } from '../ui/dom';
+import { el, svg } from '../ui/dom';
 
 /** One id per tool. The wheel shows one slice per entry of TOOL_INFO, in table order. */
 export type ToolId = 'notes' | 'calc' | 'convert';
@@ -237,4 +237,50 @@ export interface Wheel {
   open(byKeyboard: boolean): void;
   close(): void;
   readonly isOpen: boolean;
+}
+
+export function createWheel({ items, host }: WheelOptions): Wheel {
+  const list = items.slice(0, MAX_SLICES);
+  const count = list.length;
+  let isOpen = false;
+
+  // Each slice is a real button in the middle of its wedge. Pointer hits are decided by angle (sliceAt),
+  // not by these buttons, so they let the pointer through.
+  const slices = list.map((info, i) => {
+    const { left, top } = sliceCentre(i, count);
+    return el(
+      'button',
+      { class: 'wheel-slice', type: 'button', role: 'menuitem', tabindex: -1, 'data-slice': String(i), style: { left: `${left}%`, top: `${top}%` } },
+      iconSvg(info.icon),
+      el('span', { class: 'wheel-label', text: info.label }),
+    );
+  });
+  const menu = el('div', { class: 'wheel-menu', role: 'menu', 'aria-label': 'Tools', tabindex: -1 }, ...slices);
+
+  // The idle ring, and on top of it one lit ring per slice, each shown by toggling `hidden`. All drawn once.
+  const idle = drawRing(count, null);
+  idle.className = 'wheel-canvas pix';
+  const lits = list.map((_, i) => {
+    const c = drawRing(count, i);
+    c.className = 'wheel-canvas wheel-lit pix';
+    c.hidden = true;
+    return c;
+  });
+  const stage = el('div', { class: 'wheel' }, idle, ...lits, menu);
+  const back = el('div', { class: 'wheel-back', hidden: true }, el('div', { class: 'wheel-wrap' }, stage));
+  host.append(back);
+
+  return {
+    open() {
+      isOpen = true;
+      back.hidden = false;
+    },
+    close() {
+      isOpen = false;
+      back.hidden = true;
+    },
+    get isOpen() {
+      return isOpen;
+    },
+  };
 }
