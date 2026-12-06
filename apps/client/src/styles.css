@@ -2365,6 +2365,29 @@ tr[data-mark='3'] .tbl-mark {
     0 calc(var(--step) * 2) 0 0 var(--blue);
 }
 
+.wheel-tip-idle {
+  margin: 0;
+}
+
+.wheel-tip-text {
+  margin: 0;
+}
+
+.wheel-tip-text dt {
+  margin-top: 8px;
+  color: var(--cyan);
+  text-transform: uppercase;
+}
+
+.wheel-tip-text dt:first-child {
+  margin-top: 0;
+}
+
+.wheel-tip-text dd {
+  margin: 0;
+  color: var(--white);
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
