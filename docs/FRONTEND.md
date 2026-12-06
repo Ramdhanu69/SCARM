@@ -150,18 +150,12 @@ tools are behind the console wheel (see [The console wheel](#the-console-wheel))
   without presence (a bot, a hidden tab) is just "Online". A role nobody claimed says "Nobody.
   Open it as an Aux console.", or names the player covering it as an Aux console. Refreshed four
   times a second. No protocol was added for this (`console/team.ts`).
-- **Tools** (`console/tools.ts`, `console/wheel.ts`), all local to the player. A round `Tools`
-  button in the bottom-right corner of the console panel opens a pixel wheel (Notes at the top, then
-  Calculator and Converter clockwise). Click or tap the button, or press `T` when no field has
-  focus. Pointing at a slice, or focusing it, lights it cyan and shows a box beside the wheel with
-  what the tool is, what it does and where in the game it helps (text from `TOOL_INFO`; it fades in
-  over 120 ms unless `prefers-reduced-motion` is set). Click or tap a slice, press its number
-  key or Enter to open that tool in a floating panel above the button; one tool is open at a time.
-  Arrow keys and Tab move between slices. Esc, a click outside the ring or choosing a slice closes
-  the wheel and focus returns to the button; Esc inside the panel closes the panel. The wheel is
-  data-driven: one slice per `TOOL_INFO` entry (2 to 8 work), found by the angle from the centre
-  (`sliceAt`, with a dead zone in the hub), and the ring is drawn once on a 160x160 canvas, scaled
-  by a whole number, with no animation loop. The three tools:
+- **Tools** (`console/tools.ts`), all local to the player. The TOOLS slice of the console wheel,
+  or `T` when no field has focus, opens the tools ring in the same place (Notes at the top, then
+  Calculator and Converter clockwise). Pointing at a tool, or focusing it, shows what the tool is,
+  what it does and where in the game it helps (text from `TOOL_INFO`). Choosing a tool opens it
+  in the wheel's box; one tool is open at a time, and it stays open while you work on the puzzle.
+  The hub of the tools ring (Back) and Esc return to the console ring. The three tools:
   - *Notes*: a scratchpad of up to 4000 characters, saved as you type.
   - *Calculator*: the result appears as you type, with its hex and binary form. `+ - * / ^ mod xor
     and or << >>` and brackets; numbers as `42`, `0x2A` or `0b101010`. `Keep` (or Enter) moves the
