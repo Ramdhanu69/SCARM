@@ -2300,6 +2300,33 @@ tr[data-mark='3'] .tbl-mark {
   pointer-events: none;
 }
 
+/* One slice: icon over label, centred on its wedge (left and top are set per slice). At least 44px for touch. */
+.wheel-slice {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px;
+  background: none;
+  border: 0;
+  color: var(--ice);
+  font-family: var(--pixel);
+  font-size: 16px;
+  line-height: 16px;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* The icon is 12 pixels square: one wheel pixel per icon pixel. */
+.wheel-icon {
+  width: calc(12px * var(--wheel-scale));
+  height: calc(12px * var(--wheel-scale));
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
