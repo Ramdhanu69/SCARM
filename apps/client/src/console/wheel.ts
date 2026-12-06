@@ -257,6 +257,7 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
         tabindex: -1,
         'aria-label': info.label,
         'aria-keyshortcuts': String(i + 1),
+        'aria-describedby': `wheel-tip-${info.id}`,
         'data-slice': String(i),
         style: { left: `${left}%`, top: `${top}%` },
       },
@@ -283,7 +284,7 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
   const texts = list.map((info) =>
     el(
       'dl',
-      { class: 'wheel-tip-text', hidden: true },
+      { class: 'wheel-tip-text', id: `wheel-tip-${info.id}`, hidden: true },
       el('dt', { text: 'What' }),
       el('dd', { text: info.what }),
       el('dt', { text: 'Does' }),
