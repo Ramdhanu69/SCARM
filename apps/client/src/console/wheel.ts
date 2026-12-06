@@ -248,9 +248,9 @@ export function drawRing(g: RingGeometry, count: number, lit: number | null): HT
 }
 
 /** Where the content of slice `i` sits: the middle of its wedge, as percentages of the wheel box. */
-export function sliceCentre(i: number, count: number): { left: number; top: number } {
+export function sliceCentre(g: RingGeometry, i: number, count: number): { left: number; top: number } {
   const angle = (i * Math.PI * 2) / count;
-  const reach = ((HUB_RADIUS + RIM_RADIUS) / 2 / WHEEL_SIZE) * 100;
+  const reach = ((g.hub + g.rim) / 2 / g.size) * 100;
   return { left: 50 + Math.sin(angle) * reach, top: 50 - Math.cos(angle) * reach };
 }
 
@@ -317,12 +317,13 @@ export interface Wheel {
 export function createWheel({ items, host, button, onChoose }: WheelOptions): Wheel {
   const list = items.slice(0, MAX_SLICES);
   const count = list.length;
+  const geometry: RingGeometry = { size: WHEEL_SIZE, hub: HUB_RADIUS, rim: RIM_RADIUS, reach: 0 };
   let isOpen = false;
 
   // Each slice is a real button in the middle of its wedge. Pointer hits are decided by angle (sliceAt),
   // not by these buttons, so they let the pointer through.
   const slices = list.map((info, i) => {
-    const { left, top } = sliceCentre(i, count);
+    const { left, top } = sliceCentre(geometry, i, count);
     return el(
       'button',
       {
@@ -343,7 +344,6 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
   const menu = el('div', { class: 'wheel-menu', role: 'menu', 'aria-label': 'Tools', tabindex: -1 }, ...slices);
 
   // The idle ring, and on top of it one lit ring per slice, each shown by toggling `hidden`. All drawn once.
-  const geometry: RingGeometry = { size: WHEEL_SIZE, hub: HUB_RADIUS, rim: RIM_RADIUS, reach: 0 };
   const idle = drawRing(geometry, count, null);
   idle.className = 'wheel-canvas pix';
   const lits = list.map((_, i) => {
