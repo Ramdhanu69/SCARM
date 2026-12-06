@@ -167,3 +167,26 @@ function paint(size: number, colour: (x: number, y: number) => string | null): H
   ctx.putImageData(img, 0, 0);
   return canvas;
 }
+
+type Part = 'rim' | 'side' | 'gap' | 'fill';
+
+/**
+ * What the ring pixel (x, y) is made of, and which slice owns it: the gap between two slices, the
+ * stripe on either side of a gap, the rim along the hub and the outer edge, or plain fill.
+ * Null for a pixel in the hub or outside the ring.
+ */
+function ringPart(x: number, y: number, count: number): { part: Part; slice: number } | null {
+  const dx = x + 0.5 - WHEEL_SIZE / 2;
+  const dy = y + 0.5 - WHEEL_SIZE / 2;
+  const r = Math.hypot(dx, dy);
+  if (r < HUB_RADIUS || r >= RIM_RADIUS) return null;
+  const slice = sliceAt(dx, dy, count, 0);
+  const turn = Math.PI * 2;
+  const width = turn / count;
+  // Angle from the centre of the wedge, wrapped to 0..PI, and from it the distance in pixels to the nearest boundary line.
+  const off = Math.abs((((Math.atan2(dx, -dy) - slice * width) + Math.PI * 3) % turn) - Math.PI);
+  const edge = r * Math.sin(width / 2 - Math.min(off, width / 2));
+  if (edge < 1) return { part: 'gap', slice };
+  if (r >= RIM_RADIUS - 1 || r < HUB_RADIUS + 1) return { part: 'rim', slice };
+  return { part: edge < 2 ? 'side' : 'fill', slice };
+}
