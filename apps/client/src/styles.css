@@ -2224,6 +2224,30 @@ tr[data-mark='3'] .tbl-mark {
 
 /* ------------------------------------------------------------------ console: the console wheel */
 
+/*
+ * The console wheel is fixed over the game at the right of the console: a box as tall as a ring, with
+ * the ring on its left and the 64 px idle circle at the middle of its right edge. --dock is the circle's
+ * distance from the right of the screen, 20 px clear of the console panel (see .console-panel). Until
+ * the ring is out only the circle takes the pointer. It stacks inside the console overlay, under the
+ * tutorial, dialogs and MURPHY.
+ */
+.side-wheel {
+  --dock: max(20px, calc((100vw - 1448px) / 2 + 4px));
+  --wheel-scale: 2;
+  position: fixed;
+  z-index: 4;
+  right: var(--dock);
+  top: calc(50% - 124px);
+  width: 312px;
+  height: 248px;
+  pointer-events: none;
+}
+
+.side-wheel[data-stage='ring'],
+.side-wheel[data-stage='preview'] {
+  pointer-events: auto;
+}
+
 /* 160 is WHEEL_SIZE in console/wheel.ts: the ring is drawn at that size and scaled by a whole number. */
 .wheel {
   --wheel-scale: 2;
