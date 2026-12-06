@@ -110,12 +110,14 @@ export interface SideWheel {
   update(s: SideStatus): void;
   /** The section the box shows, if any. */
   readonly shown: SectionId | null;
+  /** Opens the converter in the box and loads `seed` (the text the player selected) into it. */
+  openConverter(seed: string): void;
   /** Takes the wheel out of the console. */
   remove(): void;
 }
 
 export function createSideWheel({ host, sections, store, onShow }: SideWheelOptions): SideWheel {
-  const { bodies } = toolBodies(store);
+  const { bodies, loadConverter } = toolBodies(store);
   const rings: Record<RingName, Ring<string>> = {
     side: createRing({ name: 'side', label: 'Console', slices: sideSlices(NO_STATUS), geometry: RING, hub: { icon: ICON_HUB, text: '', label: 'Close the wheel' } }),
     tools: createRing({ name: 'tools', label: 'Tools', slices: TOOL_INFO, geometry: RING, hub: { icon: ICON_BACK, text: 'Back', label: 'Back to the console wheel' } }),
@@ -178,6 +180,9 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
     circle.node.setAttribute('aria-expanded', String(stage.kind !== 'idle'));
     box.node.hidden = stage.kind !== 'open';
     if (stage.kind === 'open') fillBox();
+    // The open tool is kept in the console's store, so a reload brings it back.
+    const tool = stage.kind === 'open' && stage.ring === 'tools' ? TOOL_INFO[stage.slice]!.id : undefined;
+    if (store.get<string>('tool:open') !== tool) store.set('tool:open', tool);
   };
   /**
    * Focus follows the stage only when the player is using the wheel from the keyboard, or asked for a
@@ -268,7 +273,19 @@ export function createSideWheel({ host, sections, store, onShow }: SideWheelOpti
   };
   host.addEventListener('pointerdown', onDown);
 
+  /** Opens tool `i` of the tools ring in the box, from outside the wheel. */
+  const openTool = (i: number): void => {
+    stage = { kind: 'open', ring: 'tools', slice: i };
+    render();
+  };
+  const saved = TOOL_INFO.findIndex((t) => t.id === store.get<string>('tool:open'));
+  if (saved >= 0) openTool(saved);
+
   return {
+    openConverter(seed) {
+      openTool(TOOL_INFO.findIndex((t) => t.id === 'convert'));
+      loadConverter(seed);
+    },
     update(s) {
       rings.side.setTexts(sideSlices(s));
       circle.team.textContent = String(s.online);
