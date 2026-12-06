@@ -22,3 +22,8 @@ export interface ToolInfo {
 /** The wheel takes 2 to 8 slices; the layout is worked out from the count. */
 export const MIN_SLICES = 2;
 export const MAX_SLICES = 8;
+
+/** The ring is drawn on a canvas of WHEEL_SIZE logical pixels; the hub (a dead zone) and the rim are radii in the same units. */
+export const WHEEL_SIZE = 160;
+export const HUB_RADIUS = 28;
+export const RIM_RADIUS = 76;
