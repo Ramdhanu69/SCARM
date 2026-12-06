@@ -2137,10 +2137,6 @@ tr[data-mark='3'] .tbl-mark {
   height: 56px;
 }
 
-.tools .section-title {
-  margin-bottom: 2px;
-}
-
 .tool {
   background: var(--ink1);
   border-left: 3px solid var(--blue);
