@@ -2624,6 +2624,31 @@ tr[data-mark='3'] .tbl-mark {
   padding: 0;
 }
 
+/* PREV and NEXT either side of one square per page; the page shown is cyan. */
+.side-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--steel);
+}
+
+.side-dots {
+  display: flex;
+  gap: 6px;
+}
+
+.side-dots span {
+  width: 8px;
+  height: 8px;
+  background: var(--steel);
+}
+
+.side-dots .side-dot-on {
+  background: var(--cyan);
+}
+
 .b-raw {
   margin: 0;
   white-space: pre-wrap;
