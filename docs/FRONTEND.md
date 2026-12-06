@@ -202,8 +202,7 @@ tutorial and MURPHY. Its five slices, clockwise from the top: TEAM, MOTHER, ITEM
    anchor. Moving the pointer out of the wheel puts the ring away again.
 3. **Preview.** Pointing at a slice, or focusing it, makes that slice reach 12 px further out (a
    pre-drawn layer) and fades in a pixel box left of the ring with its full name and a line or two
-   from `SIDE_INFO`, such as "7 of 10 team hints left. Ask when stuck; each hint uses one and adds
-   instability."
+   from `SIDE_INFO`, such as "7 of 10 team hints left. Ask when stuck; each one adds instability."
 4. **Box.** Clicking a slice opens a square box (360 x 360, smaller on a small screen) left of the
    circle, with BACK at the top left, the section's name and a close button. BACK and Esc return
    to the ring; close returns to the idle circle. The box stays open while you click on the puzzle,

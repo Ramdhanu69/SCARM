@@ -165,7 +165,7 @@ export const SIDE_INFO: readonly SideInfo[] = [
     label: 'MOTHER',
     fullName: 'Hints from MOTHER',
     icon: ICON_MOTHER,
-    describe: (s) => `${s.hintsLeft} of ${s.hintsLimit} team hints left. Ask when stuck; each hint uses one and adds instability.`,
+    describe: (s) => `${s.hintsLeft} of ${s.hintsLimit} team hints left. Ask when stuck; each one adds instability.`,
     badge: (s) => `${s.hintsLeft}/${s.hintsLimit}`,
   },
   {
