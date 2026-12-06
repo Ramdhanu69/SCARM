@@ -1,5 +1,5 @@
 // The role console: puzzle list, a briefing, the puzzle's blocks (one at a time, behind tabs), the
-// answer steps, MOTHER hints and the console's inventory. Re-rendered in pieces keyed by signatures
+// answer steps; behind the console wheel the team, MOTHER hints, items and the Manual. Re-rendered in pieces keyed by signatures
 // so a new `room:view` never steals focus, typed text or scroll position.
 import type { PlayerView, Role } from '@scram/shared';
 import { sfx } from '../engine/audio';
@@ -270,7 +270,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     checkBox.append(details);
   }
 
-  // ---- right: who is on which console. Refreshed by the timer too, because presence changes between views.
+  // ---- wheel: who is on which console. Refreshed by the timer too, because presence changes between views.
   function renderTeam(v: PlayerView): void {
     const rows = teamStatus(v, client.presence.sample(now()));
     const s = JSON.stringify(rows);
@@ -482,7 +482,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     main.scrollTop = keepScroll;
   }
 
-  // ---- right: hints
+  // ---- wheel: hints
   function renderHints(v: PlayerView, p: Puzzle | undefined): void {
     const mine = v.hints.delivered.filter((h) => h.puzzleId === selected);
     const pending = v.hints.pending.find((h) => h.puzzleId === selected);
@@ -533,7 +533,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     hintsBox.append(btn, el('p', { class: 'muted', text: `Cost: +${cost} instability. Hints share one team cooldown.` }));
   }
 
-  // ---- right: inventory
+  // ---- wheel: inventory
   function renderInventory(v: PlayerView): void {
     const s = JSON.stringify([v.inventory, v.you.console]);
     if (s === sig.inv) return;
@@ -553,7 +553,7 @@ export function openConsole(client: PlayClient, toast: (text: string, kind: Toas
     }
   }
 
-  // ---- right: the Manual (records this console sees)
+  // ---- wheel: the Manual (records this console sees)
   function renderManual(v: PlayerView): void {
     const s = JSON.stringify([v.manual, v.you.console]);
     if (s === sig.manual) return;
