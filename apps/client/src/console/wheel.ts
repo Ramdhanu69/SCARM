@@ -211,3 +211,10 @@ export function drawRing(count: number, lit: number | null): HTMLCanvasElement {
     return set[p.part];
   });
 }
+
+/** Where the content of slice `i` sits: the middle of its wedge, as percentages of the wheel box. */
+export function sliceCentre(i: number, count: number): { left: number; top: number } {
+  const angle = (i * Math.PI * 2) / count;
+  const reach = ((HUB_RADIUS + RIM_RADIUS) / 2 / WHEEL_SIZE) * 100;
+  return { left: 50 + Math.sin(angle) * reach, top: 50 - Math.cos(angle) * reach };
+}
