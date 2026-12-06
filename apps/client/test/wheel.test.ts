@@ -63,4 +63,14 @@ describe('TOOL_INFO', () => {
       for (const key of ['label', 'what', 'does', 'useIt'] as const) expect(info[key].trim().length, `${id}.${key}`).toBeGreaterThan(0);
     }
   });
+
+  it('gives every tool id an icon: rows of one width with at least one pixel', () => {
+    for (const id of TOOL_IDS) {
+      const icon = TOOL_INFO.find((t) => t.id === id)?.icon;
+      if (!icon) throw new Error(`TOOL_INFO has no icon for ${id}`);
+      expect(icon.length, `${id} rows`).toBeGreaterThan(0);
+      expect(new Set(icon.map((row) => row.length)).size, `${id} row widths`).toBe(1);
+      expect(icon.some((row) => row.includes('#')), `${id} pixels`).toBe(true);
+    }
+  });
 });
