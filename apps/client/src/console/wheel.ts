@@ -288,15 +288,23 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
   const back = el('div', { class: 'wheel-back', hidden: true }, el('div', { class: 'wheel-wrap' }, stage, tip));
   host.append(back);
 
-  // The lit slice is the one under the pointer. Moving the pointer only works out an angle and flips
-  // two flags: nothing is redrawn.
+  // The lit slice is the one under the pointer, or else the one that has keyboard focus. Moving the
+  // pointer only works out an angle and flips a few flags: nothing is redrawn.
   let hover = -1;
+  let focused = -1;
   const refresh = (): void => {
-    lits.forEach((c, i) => (c.hidden = i !== hover));
-    slices.forEach((b, i) => b.classList.toggle('is-lit', i === hover));
-    texts.forEach((t, i) => (t.hidden = i !== hover));
-    idleText.hidden = hover >= 0;
+    const lit = hover >= 0 ? hover : focused;
+    lits.forEach((c, i) => (c.hidden = i !== lit));
+    slices.forEach((b, i) => b.classList.toggle('is-lit', i === lit));
+    texts.forEach((t, i) => (t.hidden = i !== lit));
+    idleText.hidden = lit >= 0;
   };
+  slices.forEach((b, i) =>
+    b.addEventListener('focus', () => {
+      focused = i;
+      refresh();
+    }),
+  );
   /** The slice under the pointer, by its angle from the centre of the wheel; -1 in the hub, or outside the ring. */
   const pointed = (e: MouseEvent): { slice: number; outside: boolean } => {
     const box = stage.getBoundingClientRect();
@@ -324,6 +332,7 @@ export function createWheel({ items, host, onChoose }: WheelOptions): Wheel {
     isOpen = false;
     back.hidden = true;
     hover = -1;
+    focused = -1;
     refresh();
   };
   const choose = (i: number): void => {
