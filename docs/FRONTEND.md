@@ -192,7 +192,7 @@ console/puzzle pairs whose briefing has been opened).
 #### What a console remembers
 
 Notes, checklist ticks, row marks, table sort and search, the picked diagram node, the table or
-diagram view and which tool sections are open are kept in `sessionStorage` under
+diagram view and which tool is open are kept in `sessionStorage` under
 `scram.console.<teamKey>.<ROLE>`, one flat JSON object per console (`console/store.ts`). So they
 survive a reload, belong to this tab only, are never sent to the server, and end when the tab
 closes. An Aux console has its own entry, so notes written on the
