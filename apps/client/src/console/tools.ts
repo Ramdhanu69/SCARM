@@ -3,7 +3,7 @@
 import { confirmDialog, el } from '../ui/dom';
 import { calc, convert, formatNumber, guessBase, type Base } from './calc';
 import type { ConsoleStore } from './store';
-import type { ToolId } from './wheel';
+import { TOOL_INFO, type ToolId } from './wheel';
 
 const NOTES_MAX = 4000;
 const HISTORY = 4;
@@ -137,6 +137,19 @@ export function toolBodies(store: ConsoleStore): ToolBodies {
     bodies: { notes: body('notes', notes(store)), calc: body('calc', calculator()), convert: body('convert', conv.nodes) },
     loadConverter: conv.load,
   };
+}
+
+/** The floating panel next to the Tools button: a title bar with a Close button over the tool bodies. Hidden until a tool is shown. */
+export function toolWindow(bodies: Record<ToolId, HTMLElement>): { node: HTMLElement; title: HTMLElement; close: HTMLButtonElement } {
+  const title = el('h4', { class: 'section-title tool-panel-title', id: 'tool-panel-title' });
+  const close = el('button', { class: 'btn btn-ghost btn-small', type: 'button', text: 'Close', title: 'Close (Esc)' });
+  const node = el(
+    'section',
+    { class: 'tool-panel', role: 'group', 'aria-labelledby': 'tool-panel-title', hidden: true },
+    el('header', { class: 'panel-head tool-panel-head' }, title, el('span', { class: 'spacer' }), close),
+    ...TOOL_INFO.map((t) => bodies[t.id]),
+  );
+  return { node, title, close };
 }
 
 export interface ToolsPanel {
