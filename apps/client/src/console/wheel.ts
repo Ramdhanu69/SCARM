@@ -250,7 +250,16 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
     const { left, top } = sliceCentre(i, count);
     return el(
       'button',
-      { class: 'wheel-slice', type: 'button', role: 'menuitem', tabindex: -1, 'data-slice': String(i), style: { left: `${left}%`, top: `${top}%` } },
+      {
+        class: 'wheel-slice',
+        type: 'button',
+        role: 'menuitem',
+        tabindex: -1,
+        'aria-label': info.label,
+        'aria-keyshortcuts': String(i + 1),
+        'data-slice': String(i),
+        style: { left: `${left}%`, top: `${top}%` },
+      },
       iconSvg(info.icon),
       el('span', { class: 'wheel-label', text: info.label }),
     );
