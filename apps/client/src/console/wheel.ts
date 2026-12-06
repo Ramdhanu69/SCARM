@@ -344,6 +344,7 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
     hover = -1;
     focused = -1;
     refresh();
+    button.setAttribute('aria-expanded', 'false');
     button.focus();
   };
   const choose = (i: number): void => {
@@ -388,6 +389,7 @@ export function createWheel({ items, host, button, onChoose }: WheelOptions): Wh
       if (isOpen) return;
       isOpen = true;
       back.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
       // Focus has to move in, or Esc and the arrows would go to the button instead of the wheel.
       if (byKeyboard) slices[0]?.focus();
       else menu.focus();
