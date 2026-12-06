@@ -374,7 +374,7 @@ src/
     game.ts          the loop; wires server events to HUD, effects and overlays
   hud/               login screen, in-game HUD (with the MURPHY popup), overlay shell, wardrobe, help, debrief
   console/
-    overlay.ts       the role console: puzzle list, briefing, checklist, block tabs, answer steps, team, hints, items, tools
+    overlay.ts       the role console: puzzle list, briefing, checklist, block tabs, answer steps, and the team, hints, items and Manual sections of the wheel
     blocks.ts        the ten block renderers
     table.ts         sortable, searchable tables with row marks
     diagram.ts       node-and-arrow diagrams: graph blocks and tables that are graphs, layout, highlight
@@ -383,8 +383,10 @@ src/
     guide.ts         puzzle type lookup, briefing copy and checklist steps per type and role
     store.ts         what a console remembers (sessionStorage, one entry per team and console)
     team.ts          teammate status from room:view members and presence
-    tools.ts         notes, calculator, hex/dec/bin converter, and the floating panel that shows one
-    wheel.ts         the tools wheel: sliceAt (hit test by angle), TOOL_INFO, pixel icons, ring canvas, DOM
+    tools.ts         notes, calculator, hex/dec/bin converter
+    wheel.ts         the ring engine: slice config, sliceAt (hit test by angle), ring keys, ring canvas, createRing, TOOL_INFO
+    side.ts          the console wheel's data: SIDE_INFO, icons, the stage machine, paging
+    sideWheel.ts     the console wheel: idle circle and badges, both rings, the section box, keys and focus
     calc.ts          pure logic: expression parser and base conversion
     tutorial.ts      first-time tutorial
     scram.ts         SCRAM panel
