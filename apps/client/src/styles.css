@@ -1425,10 +1425,6 @@ code.example {
 }
 
 /* The console's Manual: records unlocked by solved puzzles. */
-.manual {
-  margin-top: 10px;
-}
-
 .manual-list {
   margin: 0;
   padding: 0;
