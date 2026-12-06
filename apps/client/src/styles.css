@@ -2338,6 +2338,26 @@ tr[data-mark='3'] .tbl-mark {
   outline-color: var(--ink0);
 }
 
+/* The hub: the wheel's icon on the console ring, an arrow and Back on the tools ring. Like the slices, it is pointed at by angle. */
+.wheel-hub {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--ice);
+  font-family: var(--pixel);
+  font-size: 16px;
+  line-height: 16px;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
 /* A count on a slice (7/10 hints, 3 online) sits at the top right of its icon, dark on light so it reads on both the idle and the lit wedge. */
 .wheel-badge {
   position: absolute;
