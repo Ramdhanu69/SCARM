@@ -270,6 +270,35 @@ export function createWheel({ items, host }: WheelOptions): Wheel {
   const back = el('div', { class: 'wheel-back', hidden: true }, el('div', { class: 'wheel-wrap' }, stage));
   host.append(back);
 
+  // The lit slice is the one under the pointer. Moving the pointer only works out an angle and flips
+  // two flags: nothing is redrawn.
+  let hover = -1;
+  const refresh = (): void => {
+    lits.forEach((c, i) => (c.hidden = i !== hover));
+    slices.forEach((b, i) => b.classList.toggle('is-lit', i === hover));
+  };
+  /** The slice under the pointer, by its angle from the centre of the wheel; -1 in the hub, or outside the ring. */
+  const pointed = (e: MouseEvent): { slice: number; outside: boolean } => {
+    const box = stage.getBoundingClientRect();
+    const toLogical = WHEEL_SIZE / box.width;
+    const dx = (e.clientX - box.left - box.width / 2) * toLogical;
+    const dy = (e.clientY - box.top - box.height / 2) * toLogical;
+    const outside = Math.hypot(dx, dy) >= RIM_RADIUS;
+    return { slice: outside ? -1 : sliceAt(dx, dy, count, HUB_RADIUS), outside };
+  };
+  const track = (e: PointerEvent): void => {
+    const { slice } = pointed(e);
+    if (slice === hover) return;
+    hover = slice;
+    refresh();
+  };
+  stage.addEventListener('pointermove', track);
+  stage.addEventListener('pointerdown', track);
+  stage.addEventListener('pointerleave', () => {
+    hover = -1;
+    refresh();
+  });
+
   return {
     open() {
       isOpen = true;
