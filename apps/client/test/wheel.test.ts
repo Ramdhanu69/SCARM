@@ -14,4 +14,11 @@ describe('sliceAt', () => {
     expect(slice(120, 3)).toBe(1);
     expect(slice(240, 3)).toBe(2);
   });
+
+  it('switches slice at the boundary angle, also across the top where the last wedge meets the first', () => {
+    expect(slice(59, 3)).toBe(0);
+    expect(slice(61, 3)).toBe(1);
+    expect(slice(299, 3)).toBe(2);
+    expect(slice(301, 3)).toBe(0);
+  });
 });
